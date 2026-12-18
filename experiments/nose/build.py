@@ -1,4 +1,4 @@
-"""Build the A0.2 clay study from scratch with Blender 5.2 LTS (background mode)."""
+"""Build the skin study (or the accepted clay reference) in Blender 5.2 LTS."""
 import argparse
 import hashlib
 from math import cos, radians, sin
@@ -13,6 +13,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 import sculpt
+from bake import make_maps
+from game_mesh import make_game_mesh
+from skin import skin_material
 
 ANGLES = (0, 45, 60)
 TARGET = Vector((0, -11, 7))
@@ -99,7 +102,18 @@ def studio(scene, size, samples):
     scene.frame_set(1)
 
 
-def build(output, size, samples):
+def use_optix(scene):
+    prefs = bpy.context.preferences.addons["cycles"].preferences
+    prefs.compute_device_type = "OPTIX"
+    devices = prefs.get_devices_for_type("OPTIX")
+    if not any(d.type == "OPTIX" for d in devices):
+        raise RuntimeError("No OptiX GPU available. Run without --optix for CPU rendering.")
+    for device in devices:
+        device.use = device.type == "OPTIX"
+    scene.cycles.device = "GPU"
+
+
+def build(output, size, samples, clay, optix):
     if not bpy.app.background:
         raise RuntimeError("Run in background mode (-b) to preserve the open workspace")
     if size < 4 or samples < 1:
@@ -108,6 +122,16 @@ def build(output, size, samples):
     scene = bpy.context.scene
     studio(scene, size, samples)
     nose = make_nose(scene)
+    if not clay:
+        high = nose
+        nose = make_game_mesh(scene, high)
+        material = bpy.data.materials.new("Skin")
+        nose.data.materials.append(material)
+        make_maps(scene, high, nose, output / "Maps")
+        skin_material(material, output / "Maps")
+        for image in bpy.data.images:
+            if image.source == "FILE" and image.filepath:
+                image.filepath = "//Maps/" + Path(image.filepath).name
     bpy.context.view_layer.objects.active = nose
     for area in bpy.context.screen.areas:
         if area.type == "VIEW_3D":
@@ -116,17 +140,25 @@ def build(output, size, samples):
             view.region_3d.view_distance = 85
             view.region_3d.view_perspective = "CAMERA"
             view.overlay.show_overlays = False
+            if not clay:
+                view.shading.type = "MATERIAL"
 
     views = output / "views"
     views.mkdir(parents=True, exist_ok=True)
     scene.render.filepath = "//views/"
-    if "FINISHED" not in bpy.ops.wm.save_as_mainfile(filepath=str(output / "nose.blend"), compress=True):
+    filename = "clay.blend" if clay else "nose.blend"
+    result = bpy.ops.wm.save_as_mainfile(filepath=str(output / filename), compress=True,
+                                         relative_remap=False)
+    if "FINISHED" not in result:
         raise RuntimeError("Could not save nose.blend")
+    if optix:
+        use_optix(scene)
+    prefix = "nose" if clay else "skin"
     for frame, angle in enumerate(ANGLES, 1):
         scene.frame_set(frame)
         if scene.camera.name != f"View {angle:02d}":
             raise RuntimeError(f"Wrong active camera at frame {frame}")
-        scene.render.filepath = str(views / f"nose-{angle:02d}.png")
+        scene.render.filepath = str(views / f"{prefix}-{angle:02d}.png")
         if "FINISHED" not in bpy.ops.render.render(write_still=True):
             raise RuntimeError(f"Failed to render {angle} degrees")
 
@@ -136,5 +168,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, default=HERE)
     parser.add_argument("--size", type=int, default=1024)
     parser.add_argument("--samples", type=int, default=48)
+    parser.add_argument("--optix", action="store_true", help="Render stills on an NVIDIA GPU")
+    parser.add_argument("--clay", action="store_true", help="Only rebuild the grey A0.2 reference")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
-    build(args.output.resolve(), args.size, args.samples)
+    build(args.output.resolve(), args.size, args.samples, args.clay, args.optix)

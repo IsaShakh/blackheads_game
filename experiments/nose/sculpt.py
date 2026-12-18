@@ -75,24 +75,26 @@ def anatomy(x, d, z, masks=False):
                     + (np.maximum(-h-5.9, 0)/3.9)**2) - 1)*3.7
     if masks:
         lumen = np.clip((depth-1)/5,0,1)*np.clip(1-np.maximum(0,hole)/1.8,0,1)
-        oil = np.clip(.24 + .88*g((v-7)/11)*g((h-1)/14) + .33*g(u/8)*g((h-17)/12),0,1)
+        oil = np.clip(.19 + .78*g((v-7)/11)*g((h-1)/14) + .33*g(u/8)*g((h-17)/12)
+                      + .22*g((v-14)/6)*g((h+2)/7),0,1)
         blush = .50*g(v/14)*g((h+1)/7) + .53*g((v-16)/4)*g((h+2)/6)
         blush += .42*g((v-29)/13)*g((h-1)/14)
         return lumen, oil, blush
     return -join(-field, hole, 1.65)
 
 
-def axis(step, tight, extent):
+def axis(step, tight, extent, outer_step):
     """Sparse outer sampling for the cheek without a seam in the mesh."""
     a = np.arange(0, tight+step, step)
     while a[-1] < extent:
-        a = np.append(a, a[-1]+min(.85, step + (a[-1]-tight)*.06))
+        a = np.append(a, a[-1]+min(outer_step, step + (a[-1]-tight)*.06))
     return np.r_[-a[:0:-1], a].astype('f')
 
 
-def surface(step=.18):
+def surface(step=.18, outer_step=.85, extent=(86, 45, 72)):
     """Surface nets with quads wound toward positive field values."""
-    axes = [axis(step, 20, 86), axis(step, 23, 45), axis(step, 12, 72)]
+    axes = [axis(step, tight, limit, outer_step)
+            for tight, limit in zip((20, 23, 12), extent)]
     axes[1] = axes[1][axes[1] < 28]
     # Only cells near the surface need vertices.
     x,d,z = axes

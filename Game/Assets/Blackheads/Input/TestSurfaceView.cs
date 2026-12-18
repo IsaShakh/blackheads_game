@@ -32,6 +32,14 @@ namespace Blackheads.Gestures
             router = GetComponent<GestureInput>().Router;
         }
 
+        private void Start()
+        {
+            // InputTest uses the full viewport at URP render scale 1.
+            Debug.Log($"[InputTest] {Application.version} | {SystemInfo.deviceModel} | " +
+                      $"{SystemInfo.operatingSystem} | {SystemInfo.systemMemorySize} MB RAM | " +
+                      $"{SystemInfo.graphicsDeviceName} | {view.scaledPixelWidth}x{view.scaledPixelHeight}");
+        }
+
         private void OnEnable()
         {
             router.Rotate += Orbit;
@@ -48,7 +56,7 @@ namespace Blackheads.Gestures
             router.Focus -= Focus;
             router.ToolContact -= Mark;
             zoomRatio = 1f;
-            marker.gameObject.SetActive(false);
+            HideMarker();
         }
 
         private void Orbit(Vector2 pixels)
@@ -99,7 +107,13 @@ namespace Blackheads.Gestures
                 marker.position = hit.point;
                 marker.gameObject.SetActive(true);
             }
-            else marker.gameObject.SetActive(false);
+            else HideMarker();
+        }
+
+        private void HideMarker()
+        {
+            // Scene unload can destroy the marker before the input prefab is disabled.
+            if (marker) marker.gameObject.SetActive(false);
         }
     }
 }

@@ -1,3 +1,4 @@
+using Blackheads.Session;
 using UnityEngine;
 using Phase = UnityEngine.InputSystem.TouchPhase;
 
@@ -17,9 +18,13 @@ namespace Blackheads.Gestures
         private float yaw, pitch;
         private float zoomRatio = 1f;
 
+        private TestLoop loop;
+        public LoopResult LastStep => loop.LastStep;
+
         private void Awake()
         {
             pivot = surface.bounds.center;
+            loop = new TestLoop(surface.transform, marker);
             distance = Vector3.Distance(view.transform.position, pivot);
             router = GetComponent<GestureInput>().Router;
         }
@@ -34,6 +39,7 @@ namespace Blackheads.Gestures
 
         private void OnDisable()
         {
+            loop.Release();
             router.Rotate -= Orbit;
             router.Zoom -= Zoom;
             router.Focus -= Focus;
@@ -55,6 +61,7 @@ namespace Blackheads.Gestures
 
         private void Update()
         {
+            loop.Tick(Time.deltaTime);
             // Both fingers may move in the same frame. Clamp only their combined scale.
             if (zoomRatio == 1f) return;
             view.fieldOfView = Mathf.Clamp(view.fieldOfView / zoomRatio, 12f, 45f);
@@ -74,6 +81,15 @@ namespace Blackheads.Gestures
         }
 
         private void Mark(int id, Phase phase, Vector2 point)
+        {
+            MoveMarker(phase, point);
+            if (marker && marker.gameObject.activeSelf)
+                loop.Touch(marker.position);
+            else
+                loop.Release();
+        }
+
+        private void MoveMarker(Phase phase, Vector2 point)
         {
             if ((phase == Phase.Began || phase == Phase.Moved) && Hit(point, out var hit))
             {

@@ -230,6 +230,65 @@ namespace Blackheads.Tests
         }
 
         [UnityTest]
+        public IEnumerator LoopIgnoresOtherGuidesAndCancelsWhenSecondFingerArrives()
+        {
+            yield return TapToolButton(1);
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            Vector2 other = view.WorldToScreenPoint(GameObject.Find("Reference 1").transform.position);
+            Vector2 tip = view.WorldToScreenPoint(GameObject.Find("Reference 2").transform.position);
+            Send(2, Phase.Began, other);
+            yield return null;
+            Assert.That(scene.LastStep.PoreId, Is.Zero);
+            Assert.That(scene.LastStep.Pressure, Is.Positive);
+            Send(2, Phase.Ended, other);
+            yield return null;
+
+            Send(3, Phase.Began, tip);
+            yield return null;
+            Assert.That(scene.LastStep.PoreId, Is.EqualTo(2));
+            Assert.That(scene.LastStep.Pressure, Is.Positive);
+            Send(4, Phase.Began, other);
+            yield return null;
+            Assert.That(scene.LastStep.Pressure, Is.Zero);
+            Assert.That(scene.LastStep.DetachedThisStep, Is.False);
+            Send(4, Phase.Ended, other);
+            Send(3, Phase.Moved, tip);
+            yield return null;
+            Assert.That(scene.LastStep.Pressure, Is.Zero);
+            Send(3, Phase.Ended, tip);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator StationaryTouchExtractsOnceEvenAfterChangingMode()
+        {
+            yield return TapToolButton(1);
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var target = GameObject.Find("Reference 2").transform;
+            Vector2 tip = view.WorldToScreenPoint(target.position);
+            int pulses = 0;
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                Send(2, Phase.Began, tip);
+                float until = Time.time + 1.5f;
+                do
+                {
+                    yield return null;
+                    if (scene.LastStep.DetachedThisStep) pulses++;
+                } while (Time.time < until);
+                Assert.That(scene.LastStep.Progress, Is.EqualTo(1));
+                Assert.That(pulses, Is.EqualTo(1));
+                Send(3, Phase.Began, ButtonCenter("Camera Mode"));
+                yield return null;
+                Assert.That(scene.LastStep.Pressure, Is.Zero);
+                Send(2, Phase.Ended, tip);
+                Send(3, Phase.Ended, ButtonCenter("Camera Mode"));
+                yield return null;
+                yield return TapToolButton(4);
+            }
+        }
+
+        [UnityTest]
         public IEnumerator DragOrbitsAndDoubleTapCentersTheHitPoint()
         {
             var initial = view.transform.rotation;

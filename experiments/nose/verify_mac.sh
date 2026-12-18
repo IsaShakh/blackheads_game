@@ -39,7 +39,11 @@ shasum -a 256 "$face/Nose.fbx" "$out/export-1/Nose.fbx"
 run_blender -P "$src/build.py" -- --output "$out/build" --face "$out/rebuilt"
 run_blender "$out/build/nose.blend" -P "$src/check_skin.py" -P "$src/check_scene.py" \
     -P "$src/check_export.py" -- --face "$out/rebuilt"
-cmp "$face/Anchors.json" "$out/rebuilt/Anchors.json" || echo "Check rebuilt mesh version and positions" >&2
+expected=$(grep -F '"meshVersion":' "$face/Anchors.json")
+actual=$(grep -F '"meshVersion":' "$out/rebuilt/Anchors.json")
+if [[ "$expected" != "$actual" ]]; then
+    echo "Rebuilt mesh differs. Expected $expected got $actual" >&2
+fi
 
 # Check the actual committed assets, never replace them with a fresh bake.
 xml="$out/FaceScaleTests.xml"
@@ -51,6 +55,8 @@ echo "FaceScaleTests $result ($passed passed)"
 [[ "$result" == Passed && "$passed" -eq 9 ]]
 BLACKHEADS_PREVIEW_DIR="$out" "$unity" -batchmode -projectPath "$PWD/Game" -quit \
     -executeMethod Blackheads.Face.Editor.NosePreview.Render -logFile "$out/preview.log"
-run_blender -P "$src/review_export.py" -- --views "$out" --unity
+run_blender -P "$src/review_export.py" -- --views "$out" --rebuilt "$out/build" --unity
 git status --short -- Game
 echo "Review $out/unity-comparison.png and $xml"
+# Report differences after collecting the independent Unity evidence.
+diff -u "$face/Anchors.json" "$out/rebuilt/Anchors.json"

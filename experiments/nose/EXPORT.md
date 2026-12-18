@@ -4,7 +4,7 @@
 
 ## Что проверено на Windows
 
-Blender 5.2.6 LTS, Cycles и OptiX. Вверху показана принятая А0.4. Внизу показан FBX, открытый встроенным импортёром Blender. Для проверки формы возвращены материалы, свет и камеры из `nose.blend`. На обоих рядах крыло с точкой находится справа при 0°. При 45° и 60° совпадают складка, просвет ноздрей и положение пробок.
+Blender 5.2.6 LTS, Cycles и OptiX. Вверху показана принятая А0.4. В центре — повторная сборка из пустой сцены. Внизу показан FBX, открытый встроенным импортёром Blender. Для проверки формы возвращены материалы, свет и камеры из `nose.blend`. Во всех трёх рядах крыло с точкой находится справа при 0°. При 45° и 60° совпадают складка, просвет ноздрей и положение пробок.
 
 ![А0.4 и обратный импорт FBX при 0°, 45° и 60°](views/fbx-comparison.png)
 
@@ -25,7 +25,7 @@ Blender 5.2.6 LTS, Cycles и OptiX. Вверху показана принята
 - В FBX также переданы пустые узлы `Bridge`, `Tip`, `Wing` для сверки позиций и две служебные метки `ScaleA` и `ScaleB`. Нормали берите из [Anchors.json](../../Game/Assets/Blackheads/Face/Anchors.json). Поворот пустого узла в FBX не задаёт нормаль.
 - [Maps](../../Game/Assets/Blackheads/Face/Maps/) содержит `Albedo.png` (sRGB), `Normal.png` (OpenGL +Y), `Surface.png` (R затенение, G шероховатость, B кривизна), `Zones.png` (R доступность от 0,5, G мягкость, B жирный блеск) по 2048² и `MicroHeight.png` 512² (Repeat, 12 повторов). Кроме Albedo все данные линейные. Маски уже упакованы в Zones. [Описание карт](README.md#карты).
 - [NoseImporter.cs](../../Game/Assets/Blackheads/Face/Editor/NoseImporter.cs) задаёт параметры только для этой модели и пяти карт. Масштаб модели 1, единицы из файла, без оптимизации индексов, сварки и сжатия, импорт нормалей, расчёт касательных MikkTSpace. На этапе сверки карты без сжатия. Оптимизацию памяти проверяем отдельно на устройствах. Сохраняйте все парные `.meta`, в том числе `Face.meta`.
-- [NosePreview.cs](../../Game/Assets/Blackheads/Face/Editor/NosePreview.cs) создаёт временную сцену редактора. Команда **Blackheads → Render imported nose** снимает три кадра в `Game/Logs/A05/`. Обычный просмотр FBX не подключает карты автоматически. В проверочном кадре используются URP Lit, Albedo, Normal и однотонные тёмные кончики. Блики, цвет и тени могут отличаться от Cycles. В Unity здесь ещё нет рассеяния в коже, микровысоты, зонального блеска, анимации и контакта с инструментом. Общая сцена и механика не меняются.
+- [NosePreview.cs](../../Game/Assets/Blackheads/Face/Editor/NosePreview.cs) создаёт временную сцену редактора. Команда **Blackheads → Render imported nose** снимает три кадра TGA в `Game/Logs/A05/`. Обычный просмотр FBX не подключает карты автоматически. В проверочном кадре используются URP Lit, Albedo, Normal и однотонные тёмные кончики. Блики, цвет и тени могут отличаться от Cycles. В Unity здесь ещё нет рассеяния в коже, микровысоты, зонального блеска, анимации и контакта с инструментом. Общая сцена и механика не меняются.
 
 ### Контрольные значения
 
@@ -64,7 +64,7 @@ bash experiments/nose/verify_mac.sh
 
 - SHA коммита, версии Mac, Blender и Unity. При успехе в журнале есть `PASS` для кожи, независимых пор и обратного импорта. Сравните `meshVersion`, три ID, позиции и нормали. При отличии версии остановите перенос привязок, сохраните оба JSON и журналы. Расхождение в двоичной упаковке на разных ОС проверяйте отдельно по сетке, UV и результатам тестов.
 - Приложите `FaceScaleTests.xml` и `tests.log`. Ожидаются 9 успешных случаев, 0 ошибок, между метками **0,010000 м ± 0,000010 м**, направление от A к B вдоль +X. Проверяются размеры, ориентация, UV, нормали, первая видимая поверхность, совпадение пяти карт с исходниками и повторный импорт с теми же индексами и вершинами. Три пробки не входят в 48 638 треугольников кожи.
-- Приложите `unity-comparison.png`, при ошибке также `preview.log` и результат `git status --short -- Game`. Сравните профиль под 60°, просвет обеих ноздрей, складку и положение Wing. Укажите первый шаг расхождения. Не выравнивайте модель вручную, не меняйте патч редактора или настройки проекта.
+- Приложите `unity-comparison.png` с четырьмя рядами (эталон, новая сборка Mac, FBX в Blender, FBX в Unity). При различиях с новым `Anchors.json` сценарий напечатает разницу и завершится с ошибкой. Пришлите также `preview.log` и результат `git status --short -- Game`. Сравните профиль под 60°, просвет обеих ноздрей, складку и положение Wing. Укажите первый шаг расхождения. Не выравнивайте модель вручную, не меняйте патч редактора или настройки проекта.
 
 ### Как повторить отдельный шаг
 
@@ -76,7 +76,7 @@ bash experiments/nose/verify_mac.sh
 "$BLENDER" -b --factory-startup --python-exit-code 1 -P experiments/nose/build.py -- --output Game/Logs/A05/build --face Game/Logs/A05/rebuilt
 "$UNITY_EDITOR" -batchmode -projectPath "$PWD/Game" -runTests -testPlatform EditMode -testFilter Blackheads.Tests.FaceScaleTests -testResults "$PWD/Game/Logs/A05/FaceScaleTests.xml" -logFile "$PWD/Game/Logs/A05/tests.log"
 "$UNITY_EDITOR" -batchmode -projectPath "$PWD/Game" -quit -executeMethod Blackheads.Face.Editor.NosePreview.Render -logFile "$PWD/Game/Logs/A05/preview.log"
-"$BLENDER" -b --factory-startup --python-exit-code 1 -P experiments/nose/review_export.py -- --unity
+"$BLENDER" -b --factory-startup --python-exit-code 1 -P experiments/nose/review_export.py -- --rebuilt Game/Logs/A05/build --unity
 ```
 
 В PowerShell на ПК Исы для вызова Blender используйте `& 'D:\apps\Blender 5.2\blender.exe'`. Для запуска тестов через установленный Unity CLI из корня проекта подходит `unity test ./Game --mode EditMode --filter Blackheads.Tests.FaceScaleTests --editor-version 6000.3.31f1 --output Game/Logs/A05/FaceScaleTests.xml`. Не ставьте `-quit` в команду с `-runTests`. При отсутствии XML проверка не подтверждена.

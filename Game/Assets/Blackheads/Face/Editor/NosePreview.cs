@@ -70,9 +70,8 @@ namespace Blackheads.Face.Editor
                     RenderTexture.active = target;
                     image.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);
                     image.Apply();
-                    ValidateImage(image, angle);
-                    var path = Path.Combine(output, $"unity-{angle:00}.png");
-                    File.WriteAllBytes(path, image.EncodeToPNG());
+                    var path = Path.Combine(output, $"unity-{angle:00}.tga");
+                    WriteCapture(path, image.GetPixels32());
                     Debug.Log($"Nose import preview {Path.GetFullPath(path)}");
                 }
 
@@ -96,18 +95,29 @@ namespace Blackheads.Face.Editor
             }
         }
 
-        static void ValidateImage(Texture2D image, int angle)
+        // The project omits Unity's image conversion module. Uncompressed TGA
+        // stores rows bottom-up, exactly like Texture2D.GetPixels32().
+        static void WriteCapture(string path, Color32[] pixels)
         {
-            var pixels = image.GetPixels32();
+            var bytes = new byte[18 + pixels.Length * 3];
+            bytes[2] = 2; // True color, no palette.
+            bytes[12] = bytes[14] = (byte)(Size & 255);
+            bytes[13] = bytes[15] = (byte)(Size >> 8);
+            bytes[16] = 24;
+            int offset = 18;
             int low = 255, high = 0, magenta = 0;
             foreach (var p in pixels)
             {
+                bytes[offset++] = p.b;
+                bytes[offset++] = p.g;
+                bytes[offset++] = p.r;
                 low = Math.Min(low, p.r);
                 high = Math.Max(high, p.r);
                 if (p.r > 240 && p.b > 240 && p.g < 15) magenta++;
             }
             if (high - low < 20 || magenta > pixels.Length / 100)
-                throw new InvalidOperationException($"Empty or invalid URP capture at {angle} degrees");
+                throw new InvalidOperationException($"Empty or invalid URP capture for {path}");
+            File.WriteAllBytes(path, bytes);
         }
 
         static T Create<T>(Scene scene, string name) where T : Component

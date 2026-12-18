@@ -15,6 +15,7 @@ sys.dont_write_bytecode = True
 import sculpt
 from bake import make_maps
 from game_mesh import make_game_mesh
+from pores import make_pores
 from skin import skin_material
 
 ANGLES = (0, 45, 60)
@@ -132,7 +133,9 @@ def build(output, size, samples, clay, optix):
         for image in bpy.data.images:
             if image.source == "FILE" and image.filepath:
                 image.filepath = "//Maps/" + Path(image.filepath).name
-    bpy.context.view_layer.objects.active = nose
+        make_pores(scene, nose)
+    else:
+        bpy.context.view_layer.objects.active = nose
     for area in bpy.context.screen.areas:
         if area.type == "VIEW_3D":
             view = area.spaces.active
@@ -153,7 +156,7 @@ def build(output, size, samples, clay, optix):
         raise RuntimeError("Could not save nose.blend")
     if optix:
         use_optix(scene)
-    prefix = "nose" if clay else "skin"
+    prefix = "nose" if clay else "pores"
     for frame, angle in enumerate(ANGLES, 1):
         scene.frame_set(frame)
         if scene.camera.name != f"View {angle:02d}":

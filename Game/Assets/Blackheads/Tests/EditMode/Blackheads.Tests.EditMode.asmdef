@@ -1,6 +1,9 @@
 {
     "name": "Blackheads.Tests.EditMode",
     "references": [
+        "Blackheads.Input",
+        "Unity.InputSystem",
+        "UnityEngine.UI",
         "Unity.RenderPipelines.Universal.Runtime"
     ],
     "includePlatforms": ["Editor"],

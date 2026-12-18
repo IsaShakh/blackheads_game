@@ -17,13 +17,13 @@
 
 ## Сборки из одного коммита
 
-На Mac используйте Unity 6000.3.31f1 с iOS Build Support и Android Build Support, включая SDK, NDK и OpenJDK. Закройте редактор. Из корня чистой копии выполните команды по очереди. Сохраните SHA перед сборкой и проверьте, что файлы проекта не изменились.
+На Mac используйте Unity 6000.3.31f1 с iOS Build Support и Android Build Support, включая SDK, NDK и OpenJDK. Закройте редактор. Для каждой платформы возьмите чистую копию одного коммита. Из корня репозитория проверьте SHA, убедитесь в отсутствии изменений и выполните команду для нужной платформы. При сборке Unity автоматически перезаписывает настройки URP и целевой платформы. Оставьте эти изменения в сборочной копии.
 
 ```sh
 git rev-parse HEAD
+git status --short -- Game
 unity build ./Game --target iOS --execute-method Blackheads.Builds.MobileBuild.BuildInputTest --output "$PWD/Game/Builds/B0.4/iOS"
 unity build ./Game --target Android --execute-method Blackheads.Builds.MobileBuild.BuildInputTest --output "$PWD/Game/Builds/B0.4/Android/Blackheads.apk"
-git status --short -- Game
 ```
 
 [Скрипт сборки](Assets/Blackheads/Editor/MobileBuild.cs) включает только `InputTest.unity`. Результаты остаются локально в `Game/Builds/B0.4/`. Для повторного экспорта укажите свободный каталог в `--output`, чтобы сохранить локальные настройки подписи предыдущего проекта.

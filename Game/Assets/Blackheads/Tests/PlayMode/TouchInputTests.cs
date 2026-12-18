@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using Blackheads.Gestures;
+using Blackheads.Session;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -227,6 +228,208 @@ namespace Blackheads.Tests
             Send(1, Phase.Ended, center);
             Send(2, Phase.Ended, center + 3 * offset);
             yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator LoopIgnoresOtherGuidesAndCancelsWhenSecondFingerArrives()
+        {
+            yield return TapToolButton(1);
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            Vector2 other = view.WorldToScreenPoint(GameObject.Find("Reference 1").transform.position);
+            Vector2 tip = view.WorldToScreenPoint(GameObject.Find("Reference 2").transform.position);
+            Send(2, Phase.Began, other);
+            yield return null;
+            Assert.That(scene.LastStep.PoreId, Is.Zero);
+            Assert.That(scene.LastStep.Pressure, Is.Positive);
+            Send(2, Phase.Ended, other);
+            yield return null;
+
+            Send(3, Phase.Began, tip);
+            yield return null;
+            Assert.That(scene.LastStep.PoreId, Is.EqualTo(2));
+            Assert.That(scene.LastStep.Pressure, Is.Positive);
+            Send(4, Phase.Began, other);
+            yield return null;
+            Assert.That(scene.LastStep.Pressure, Is.Zero);
+            Assert.That(scene.LastStep.DetachedThisStep, Is.False);
+            Send(4, Phase.Ended, other);
+            Send(3, Phase.Moved, tip);
+            yield return null;
+            Assert.That(scene.LastStep.Pressure, Is.Zero);
+            Send(3, Phase.Ended, tip);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator MovingOffTipResetsResistanceEvenWhenReturningInTheSameFrame()
+        {
+            yield return TapToolButton(1);
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var router = scene.GetComponent<GestureInput>().Router;
+            var target = GameObject.Find("Reference 2").transform;
+            Vector2 tip = view.WorldToScreenPoint(target.position);
+            Vector2 miss = view.WorldToScreenPoint(target.position + Vector3.right * 0.007f);
+            float previous = Time.captureDeltaTime;
+            try
+            {
+                foreach (int fps in new[] { 30, 60 })
+                {
+                    Time.captureDeltaTime = 1f / fps;
+                    yield return null;
+                    router.Handle(2, Phase.Began, tip, 0);
+                    for (int frame = 0; frame < fps * 2 / 5; frame++) yield return null;
+                    Assert.That(scene.LastStep.Pressure, Is.GreaterThan(0.99f));
+                    Assert.That(scene.LastStep.Progress, Is.Zero);
+
+                    // Same excursion at 0.410–0.425 s, sampled in one or two updates.
+                    router.Handle(2, Phase.Moved, miss, 0.410);
+                    if (fps == 60) yield return null;
+                    router.Handle(2, Phase.Moved, tip, 0.425);
+                    for (int frame = 0; frame < fps / 10; frame++) yield return null;
+                    Assert.That(scene.LastStep.PoreId, Is.EqualTo(2));
+                    Assert.That(scene.LastStep.Progress, Is.Zero, $"Preload carried over at {fps} Hz");
+                    router.Handle(2, Phase.Ended, tip, 0.55);
+                }
+            }
+            finally
+            {
+                Time.captureDeltaTime = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator PausingImmediatelyAfterExtractionDoesNotRepeatPulse()
+        {
+            yield return TapToolButton(1);
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            Vector2 tip = view.WorldToScreenPoint(GameObject.Find("Reference 2").transform.position);
+            Send(2, Phase.Began, tip);
+            float deadline = Time.time + 2;
+            while (!scene.LastStep.DetachedThisStep && Time.time < deadline) yield return null;
+            Assert.That(scene.LastStep.DetachedThisStep, Is.True);
+
+            var previous = Time.timeScale;
+            try
+            {
+                Time.timeScale = 0;
+                yield return null;
+                Assert.That(scene.LastStep.DetachedThisStep, Is.False);
+                Assert.That(scene.LastStep.Progress, Is.EqualTo(1));
+            }
+            finally
+            {
+                Time.timeScale = previous;
+            }
+            Send(2, Phase.Ended, tip);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator FeedbackFollowsOnlyTheBoundSessionWhileEnabled()
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var feedback = scene.GetComponent<LoopFeedback>();
+            var source = scene.GetComponent<AudioSource>();
+            LoopSession NewLoop() => new(new LoopState(2)) { HapticsEnabled = false };
+
+            scene.Session.HapticsEnabled = false;
+            scene.Session.Step(2, 1, 1, false);
+            Assert.That(source.isPlaying, Is.True, "InputTest must bind the live loop");
+            source.Stop();
+
+            var previous = NewLoop();
+            feedback.Bind(previous);
+            var current = NewLoop();
+            feedback.Bind(current);
+            previous.Step(2, 1, 1, false);
+            Assert.That(source.isPlaying, Is.False, "Unbound loop");
+            feedback.enabled = false;
+            current.Step(2, 1, 1, false);
+            Assert.That(source.isPlaying, Is.False, "Disabled feedback");
+
+            var next = NewLoop();
+            feedback.Bind(next);
+            feedback.enabled = true;
+            Assert.That(source.isPlaying, Is.False, "No delayed pulse on re-enable");
+            next.Step(2, 1, 1, false);
+            Assert.That(source.isPlaying, Is.True, "Re-enabled feedback");
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator RecordTipHoldAndCheckFeedback()
+        {
+            var previous = Time.captureDeltaTime;
+            try
+            {
+                Time.captureDeltaTime = 1f / 60;
+                yield return TapToolButton(1);
+                var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+                Vector2 tip = view.WorldToScreenPoint(GameObject.Find("Reference 2").transform.position);
+                int sounds = 0, haptics = 0, pulses = 0;
+                scene.Session.SoundRequested += () => sounds++;
+                scene.Session.HapticRequested += () => haptics++;
+                scene.Session.Stepped += step =>
+                {
+                    if (step.DetachedThisStep) pulses++;
+                };
+                var samples = new List<string> { "frame60,poreId,pressure,alignment,released" };
+                Send(2, Phase.Began, tip);
+                for (int frame = 1; frame <= 72; frame++)
+                {
+                    yield return null;
+                    var step = scene.LastStep;
+                    Assert.That(step.PoreId, Is.EqualTo(2));
+                    Assert.That(sounds, Is.EqualTo(pulses));
+                    Assert.That(haptics, Is.EqualTo(pulses));
+                    if (step.DetachedThisStep) TestContext.WriteLine($"Tip detached on frame {frame}");
+                    samples.Add(System.FormattableString.Invariant(
+                        $"{frame},{step.PoreId},{step.Pressure:R},{scene.Alignment:R},0"));
+                }
+                Send(2, Phase.Ended, tip);
+                yield return null;
+                Assert.That(scene.LastStep.Pressure, Is.Zero);
+                samples.Add($"73,{scene.LastStep.PoreId},0,0,1");
+                TestContext.WriteLine(string.Join("\n", samples));
+                Assert.That(scene.GetComponent<AudioSource>(), Is.Not.Null);
+                Assert.That(pulses, Is.EqualTo(1));
+                Assert.That(scene.Session.Score, Is.EqualTo(1));
+                Assert.That(sounds, Is.EqualTo(1));
+                Assert.That(haptics, Is.EqualTo(1));
+            }
+            finally
+            {
+                Time.captureDeltaTime = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator StationaryTouchExtractsOnceEvenAfterChangingMode()
+        {
+            yield return TapToolButton(1);
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var target = GameObject.Find("Reference 2").transform;
+            Vector2 tip = view.WorldToScreenPoint(target.position);
+            int pulses = 0;
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                Send(2, Phase.Began, tip);
+                float until = Time.time + 1.5f;
+                do
+                {
+                    yield return null;
+                    if (scene.LastStep.DetachedThisStep) pulses++;
+                } while (Time.time < until);
+                Assert.That(scene.LastStep.Progress, Is.EqualTo(1));
+                Assert.That(pulses, Is.EqualTo(1));
+                Send(3, Phase.Began, ButtonCenter("Camera Mode"));
+                yield return null;
+                Assert.That(scene.LastStep.Pressure, Is.Zero);
+                Send(2, Phase.Ended, tip);
+                Send(3, Phase.Ended, ButtonCenter("Camera Mode"));
+                yield return null;
+                yield return TapToolButton(4);
+            }
         }
 
         [UnityTest]

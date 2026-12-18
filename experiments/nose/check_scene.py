@@ -29,7 +29,9 @@ def check_anchors(scene, skin, controls):
     indices = np.empty(len(mesh.loops), dtype=np.int32)
     mesh.loops.foreach_get("vertex_index", indices)
     assert len(mesh.polygons) == 48638
-    assert hashlib.sha256(xyz.tobytes() + indices.tobytes()).hexdigest() == skin["geometry_sha256"]
+    digest = hashlib.sha256(xyz.tobytes() + indices.tobytes()).hexdigest()
+    print("Nose_Game geometry SHA256:", digest)
+    assert digest == skin["geometry_sha256"], "Saved mesh differs from the generated mesh"
     mask = load_pixels("Zones")[:, :, 0]
     for a, b in combinations(TARGETS, 2):
         assert (scene.objects[a].location-scene.objects[b].location).length > 9, (a, b)

@@ -18,6 +18,12 @@ STATES = {0: "Покой", 36: "Давление", 72: "Очищено"}
 FPS = 24
 
 
+def render(path, *, movie=False):
+    bpy.context.scene.render.filepath = str(path)
+    if "FINISHED" not in bpy.ops.render.render(animation=movie, write_still=not movie):
+        raise RuntimeError(f"Render did not finish: {path}")
+
+
 def closeups(folder, optix, movie):
     scene = bpy.context.scene
     if optix:
@@ -40,9 +46,7 @@ def closeups(folder, optix, movie):
                 controls[name] = frame / 72
                 controls.update_tag()
                 bpy.context.view_layer.update()
-                scene.render.filepath = str(folder / f"{name}-{angle}-{frame}.png")
-                if "FINISHED" not in bpy.ops.render.render(write_still=True):
-                    raise RuntimeError(scene.render.filepath)
+                render(folder / f"{name}-{angle}-{frame}.png")
         controls[name] = 0.
     print("PASS: close-ups", flush=True)
 
@@ -96,8 +100,7 @@ def sheets(folder, views):
                     label(name, 32, y+HEIGHT/2, 34, 6+row)
                 panel(folder / f"{name}-{angle}-{frame}.png", x, y, 9+row*3+col)
         scene.frame_set(1)
-        scene.render.filepath = str(views / f"states-{angle:02d}.png")
-        bpy.ops.render.render(write_still=True)
+        render(views / f"states-{angle:02d}.png")
 
 
 def video(folder, views):
@@ -122,8 +125,7 @@ def video(folder, views):
     scene.render.ffmpeg.codec = "H264"
     scene.render.ffmpeg.constant_rate_factor = "HIGH"
     scene.render.use_file_extension = False
-    scene.render.filepath = str(views / "pores.mp4")
-    bpy.ops.render.render(animation=True)
+    render(views / "pores.mp4", movie=True)
 
 
 if __name__ == "__main__":

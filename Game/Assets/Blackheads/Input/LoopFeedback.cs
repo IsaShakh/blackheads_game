@@ -23,22 +23,30 @@ namespace Blackheads.Gestures
 
         public void Bind(LoopSession loop)
         {
-            if (session != null)
-            {
-                session.SoundRequested -= PlaySound;
-                session.HapticRequested -= Pulse;
-            }
+            if (session == loop) return;
+            Unsubscribe();
             session = loop;
+            if (isActiveAndEnabled) Subscribe();
+        }
+
+        private void OnEnable() => Subscribe();
+        private void OnDisable() => Unsubscribe();
+
+        private void Subscribe()
+        {
             if (session == null) return;
             session.SoundRequested += PlaySound;
             session.HapticRequested += Pulse;
         }
 
-        private void OnDestroy()
+        private void Unsubscribe()
         {
-            Bind(null);
-            Destroy(pop);
+            if (session == null) return;
+            session.SoundRequested -= PlaySound;
+            session.HapticRequested -= Pulse;
         }
+
+        private void OnDestroy() => Destroy(pop);
 
         private void PlaySound() => source.PlayOneShot(pop);
 

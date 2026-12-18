@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using Blackheads.Gestures;
+using Blackheads.Session;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -320,6 +321,38 @@ namespace Blackheads.Tests
                 Time.timeScale = previous;
             }
             Send(2, Phase.Ended, tip);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator FeedbackFollowsOnlyTheBoundSessionWhileEnabled()
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var feedback = scene.GetComponent<LoopFeedback>();
+            var source = scene.GetComponent<AudioSource>();
+            LoopSession NewLoop() => new(new LoopState(2)) { HapticsEnabled = false };
+
+            scene.Session.HapticsEnabled = false;
+            scene.Session.Step(2, 1, 1, false);
+            Assert.That(source.isPlaying, Is.True, "InputTest must bind the live loop");
+            source.Stop();
+
+            var previous = NewLoop();
+            feedback.Bind(previous);
+            var current = NewLoop();
+            feedback.Bind(current);
+            previous.Step(2, 1, 1, false);
+            Assert.That(source.isPlaying, Is.False, "Unbound loop");
+            feedback.enabled = false;
+            current.Step(2, 1, 1, false);
+            Assert.That(source.isPlaying, Is.False, "Disabled feedback");
+
+            var next = NewLoop();
+            feedback.Bind(next);
+            feedback.enabled = true;
+            Assert.That(source.isPlaying, Is.False, "No delayed pulse on re-enable");
+            next.Step(2, 1, 1, false);
+            Assert.That(source.isPlaying, Is.True, "Re-enabled feedback");
             yield return null;
         }
 

@@ -21,10 +21,13 @@ namespace Blackheads.Gestures
         private float heldSeconds;
         private float pathMeters;
 
-        public LoopResult LastStep { get; private set; }
+        public LoopSession Session { get; }
+        private LoopResult LastStep => Session.LastStep;
+        public float Alignment => alignment;
 
         public TestLoop(Transform surface, Transform marker)
         {
+            Session = new LoopSession(state);
             this.surface = surface;
             tip = surface.Find("Reference 2");
             initialScale = tip.localScale;
@@ -57,16 +60,17 @@ namespace Blackheads.Gestures
             float distance = Vector3.Distance(point, tip.position);
             alignment = 1 - Mathf.SmoothStep(0, 1, distance / Radius);
             // A finger can leave and return between two Update calls.
-            if (alignment == 0) LastStep = state.Step(0, LastStep.Pressure, 0, false);
+            if (alignment == 0) Session.Step(0, LastStep.Pressure, 0, false);
             rim.transform.rotation = Quaternion.FromToRotation(Vector3.forward, point - surface.position);
         }
 
         public void Release()
         {
             touching = false;
+            alignment = 0;
             heldSeconds = 0;
             pathMeters = 0;
-            LastStep = state.Step(LastStep.PoreId, 0, 0, true);
+            Session.Step(LastStep.PoreId, 0, 0, true);
         }
 
         public void Tick(float seconds)
@@ -75,7 +79,7 @@ namespace Blackheads.Gestures
             if (seconds <= 0)
             {
                 // Update still runs while paused. Consume the one-frame pulse.
-                LastStep = state.Step(LastStep.PoreId, LastStep.Pressure, 0, false);
+                Session.Step(LastStep.PoreId, LastStep.Pressure, 0, false);
                 return;
             }
 
@@ -86,7 +90,7 @@ namespace Blackheads.Gestures
             // Only the aligned fraction of the contact contributes to extraction.
             // Skin pressure remains visible even on a miss.
             int id = alignment > 0 ? state.PoreId : 0;
-            LastStep = state.Step(id, pressure, seconds * alignment, false);
+            Session.Step(id, pressure, seconds, false, alignment);
             rim.widthMultiplier = Mathf.Lerp(0.00035f, 0.0012f, pressure);
             ShowProgress();
         }

@@ -19,12 +19,15 @@ namespace Blackheads.Gestures
         private float zoomRatio = 1f;
 
         private TestLoop loop;
-        public LoopResult LastStep => loop.LastStep;
+        public LoopSession Session => loop.Session;
+        public LoopResult LastStep => Session.LastStep;
+        public float Alignment => loop.Alignment;
 
         private void Awake()
         {
             pivot = surface.bounds.center;
             loop = new TestLoop(surface.transform, marker);
+            gameObject.AddComponent<LoopFeedback>().Bind(Session);
             distance = Vector3.Distance(view.transform.position, pivot);
             router = GetComponent<GestureInput>().Router;
         }

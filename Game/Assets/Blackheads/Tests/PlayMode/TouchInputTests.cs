@@ -324,6 +324,53 @@ namespace Blackheads.Tests
         }
 
         [UnityTest]
+        public IEnumerator RecordTipHoldAndCheckFeedback()
+        {
+            var previous = Time.captureDeltaTime;
+            try
+            {
+                Time.captureDeltaTime = 1f / 60;
+                yield return TapToolButton(1);
+                var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+                Vector2 tip = view.WorldToScreenPoint(GameObject.Find("Reference 2").transform.position);
+                int sounds = 0, haptics = 0, pulses = 0;
+                scene.Session.SoundRequested += () => sounds++;
+                scene.Session.HapticRequested += () => haptics++;
+                scene.Session.Stepped += step =>
+                {
+                    if (step.DetachedThisStep) pulses++;
+                };
+                var samples = new List<string> { "frame60,poreId,pressure,alignment,released" };
+                Send(2, Phase.Began, tip);
+                for (int frame = 1; frame <= 72; frame++)
+                {
+                    yield return null;
+                    var step = scene.LastStep;
+                    Assert.That(step.PoreId, Is.EqualTo(2));
+                    Assert.That(sounds, Is.EqualTo(pulses));
+                    Assert.That(haptics, Is.EqualTo(pulses));
+                    if (step.DetachedThisStep) TestContext.WriteLine($"Tip detached on frame {frame}");
+                    samples.Add(System.FormattableString.Invariant(
+                        $"{frame},{step.PoreId},{step.Pressure:R},{scene.Alignment:R},0"));
+                }
+                Send(2, Phase.Ended, tip);
+                yield return null;
+                Assert.That(scene.LastStep.Pressure, Is.Zero);
+                samples.Add($"73,{scene.LastStep.PoreId},0,0,1");
+                TestContext.WriteLine(string.Join("\n", samples));
+                Assert.That(scene.GetComponent<AudioSource>(), Is.Not.Null);
+                Assert.That(pulses, Is.EqualTo(1));
+                Assert.That(scene.Session.Score, Is.EqualTo(1));
+                Assert.That(sounds, Is.EqualTo(1));
+                Assert.That(haptics, Is.EqualTo(1));
+            }
+            finally
+            {
+                Time.captureDeltaTime = previous;
+            }
+        }
+
+        [UnityTest]
         public IEnumerator StationaryTouchExtractsOnceEvenAfterChangingMode()
         {
             yield return TapToolButton(1);

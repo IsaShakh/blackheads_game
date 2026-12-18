@@ -16,6 +16,7 @@ namespace Blackheads.Gestures
         [SerializeField] private RectTransform safeAreaPanel;
 
         private readonly List<RaycastResult> uiHits = new();
+        private readonly Dictionary<int, Button> buttonPresses = new();
         private GestureRouter router;
         private Rect safeArea;
         private Vector2Int resolution;
@@ -26,8 +27,6 @@ namespace Blackheads.Gestures
         private void OnEnable()
         {
             FitControls();
-            cameraButton.onClick.AddListener(SelectCamera);
-            toolButton.onClick.AddListener(SelectTool);
             SelectMode(Router.Mode);
             EnhancedTouchSupport.Enable();
             // The callbacks also deliver short taps that begin and end in one frame.
@@ -42,42 +41,66 @@ namespace Blackheads.Gestures
             Touch.onFingerMove -= ReadTouch;
             Touch.onFingerUp -= ReadTouch;
             EnhancedTouchSupport.Disable();
-            cameraButton.onClick.RemoveListener(SelectCamera);
-            toolButton.onClick.RemoveListener(SelectTool);
-            Router.Reset();
+            ResetInput();
+        }
+
+        private void ResetInput()
+        {
+            buttonPresses.Clear();
+            router?.Reset();
         }
 
         private void OnApplicationFocus(bool focused)
         {
-            if (!focused) router?.Reset();
+            if (!focused) ResetInput();
         }
 
         private void OnApplicationPause(bool paused)
         {
-            if (paused) router?.Reset();
+            if (paused) ResetInput();
         }
 
         private void ReadTouch(Finger finger)
         {
+#if UNITY_EDITOR
+            if (UnityEngine.InputSystem.LowLevel.InputState.currentUpdateType ==
+                UnityEngine.InputSystem.LowLevel.InputUpdateType.Editor) return;
+#endif
             var touch = finger.lastTouch;
             if (touch.valid) Forward(touch.touchId, touch.phase, touch.screenPosition, touch.time);
         }
 
         private void Forward(int id, Phase phase, Vector2 point, double time)
         {
-            bool overUi = phase == Phase.Began && HitsInterface(point);
-            Router.Handle(id, phase, point, time, overUi);
+            // uGUI runs onClick later in Update. Resolve releases in input order
+            // so another finger arriving this frame sees the correct mode.
+            if (phase == Phase.Began)
+            {
+                var target = InterfaceAt(point);
+                var button = target ? target.GetComponentInParent<Button>() : null;
+                if (button && button.IsInteractable() && (button == cameraButton || button == toolButton))
+                    buttonPresses[id] = button;
+                Router.Handle(id, phase, point, time, overUi: target != null);
+                return;
+            }
+
+            Router.Handle(id, phase, point, time);
+            if (phase != Phase.Ended && phase != Phase.Canceled) return;
+            if (!buttonPresses.Remove(id, out var pressed) || phase == Phase.Canceled) return;
+            var released = InterfaceAt(point);
+            if (pressed && pressed.IsInteractable() && released && released.GetComponentInParent<Button>() == pressed)
+                SelectMode(pressed == cameraButton ? GestureMode.Camera : GestureMode.Tool);
         }
 
-        private bool HitsInterface(Vector2 point)
+        private GameObject InterfaceAt(Vector2 point)
         {
             var system = EventSystem.current;
-            if (!system) return false;
+            if (!system) return null;
             // Raycast the new position. The UI module may still have the previous frame's data.
             system.RaycastAll(new PointerEventData(system) { position = point }, uiHits);
             foreach (var hit in uiHits)
-                if (hit.module is GraphicRaycaster) return true;
-            return false;
+                if (hit.module is GraphicRaycaster) return hit.gameObject;
+            return null;
         }
 
         private void Update()
@@ -106,9 +129,6 @@ namespace Blackheads.Gestures
             safeAreaPanel.anchorMin = area.min / (Vector2)size;
             safeAreaPanel.anchorMax = area.max / (Vector2)size;
         }
-
-        private void SelectCamera() => SelectMode(GestureMode.Camera);
-        private void SelectTool() => SelectMode(GestureMode.Tool);
 
         private void SelectMode(GestureMode mode)
         {

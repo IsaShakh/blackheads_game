@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using Blackheads.Gestures;
 using NUnit.Framework;
 using UnityEngine;
@@ -70,6 +71,15 @@ namespace Blackheads.Tests
             return point;
         }
 
+        private IEnumerator TapToolButton(int id)
+        {
+            var button = ButtonCenter("Tool Mode");
+            Send(id, Phase.Began, button);
+            yield return null;
+            Send(id, Phase.Ended, button);
+            yield return null;
+        }
+
         [UnityTest]
         public IEnumerator PinchAndSwitchThroughButtonKeepCameraFixedUntilFreshContact()
         {
@@ -85,11 +95,7 @@ namespace Blackheads.Tests
             var rotation = view.transform.rotation;
             Send(2, Phase.Ended, center + offset * 2);
             yield return null;
-            var button = ButtonCenter("Tool Mode");
-            Send(3, Phase.Began, button);
-            yield return null;
-            Send(3, Phase.Ended, button);
-            yield return null;
+            yield return TapToolButton(3);
             Send(1, Phase.Moved, center + offset * 0.25f);
             yield return null;
             Assert.That(GameObject.Find("Contact Marker"), Is.Null);
@@ -111,11 +117,7 @@ namespace Blackheads.Tests
         public IEnumerator ButtonDragDoesNotApplyToolEvenWhenFingerReachesSurface()
         {
             var router = Object.FindFirstObjectByType<GestureInput>().Router;
-            var button = ButtonCenter("Tool Mode");
-            Send(1, Phase.Began, button);
-            yield return null;
-            Send(1, Phase.Ended, button);
-            yield return null;
+            yield return TapToolButton(1);
             Send(2, Phase.Began, center);
             yield return null;
             Assert.That(GameObject.Find("Contact Marker"), Is.Not.Null);
@@ -136,17 +138,14 @@ namespace Blackheads.Tests
         [UnityTest]
         public IEnumerator LosingFocusClearsMarkerAndDoesNotResumeFromMotion()
         {
-            var button = ButtonCenter("Tool Mode");
-            Send(1, Phase.Began, button);
-            yield return null;
-            Send(1, Phase.Ended, button);
-            yield return null;
+            yield return TapToolButton(1);
             Send(2, Phase.Began, center);
             yield return null;
             Assert.That(GameObject.Find("Contact Marker"), Is.Not.Null);
-            Object.FindFirstObjectByType<GestureInput>().SendMessage("OnApplicationFocus", false);
+            var input = Object.FindFirstObjectByType<GestureInput>();
+            input.SendMessage("OnApplicationFocus", false);
             Assert.That(GameObject.Find("Contact Marker"), Is.Null);
-            Object.FindFirstObjectByType<GestureInput>().SendMessage("OnApplicationFocus", true);
+            input.SendMessage("OnApplicationFocus", true);
             Send(2, Phase.Moved, center + Vector2.one);
             yield return null;
             Assert.That(GameObject.Find("Contact Marker"), Is.Null);
@@ -156,6 +155,77 @@ namespace Blackheads.Tests
             yield return null;
             Assert.That(GameObject.Find("Contact Marker"), Is.Not.Null);
             Send(3, Phase.Ended, center);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator ButtonReleasePrecedesNextTouchInSameFrame()
+        {
+            var router = Object.FindFirstObjectByType<GestureInput>().Router;
+            var contacts = new List<Phase>();
+            router.ToolContact += (_, phase, _) => contacts.Add(phase);
+            var toolButton = ButtonCenter("Tool Mode");
+
+            Send(1, Phase.Began, toolButton);
+            yield return null;
+            Send(1, Phase.Ended, toolButton);
+            Send(2, Phase.Began, center);
+            Send(2, Phase.Ended, center);
+            yield return null;
+            CollectionAssert.AreEqual(new[] { Phase.Began, Phase.Ended }, contacts);
+        }
+
+        [UnityTest]
+        public IEnumerator SwitchingToCameraDoesNotLeakFastTapIntoTool()
+        {
+            var router = Object.FindFirstObjectByType<GestureInput>().Router;
+            int contacts = 0;
+            router.ToolContact += (_, _, _) => contacts++;
+            var cameraButton = ButtonCenter("Camera Mode");
+            yield return TapToolButton(1);
+            Assert.That(router.Mode, Is.EqualTo(GestureMode.Tool));
+            Send(2, Phase.Began, cameraButton);
+            yield return null;
+            Send(2, Phase.Ended, cameraButton);
+            Send(3, Phase.Began, center);
+            Send(3, Phase.Ended, center);
+            yield return null;
+            Assert.That(router.Mode, Is.EqualTo(GestureMode.Camera));
+            Assert.That(contacts, Is.Zero);
+        }
+
+        [UnityTest]
+        public IEnumerator CanceledButtonPressDoesNotSelectTool()
+        {
+            var button = ButtonCenter("Tool Mode");
+            Send(1, Phase.Began, button);
+            yield return null;
+            Send(1, Phase.Canceled, button);
+            yield return null;
+            Assert.That(Object.FindFirstObjectByType<GestureInput>().Router.Mode, Is.EqualTo(GestureMode.Camera));
+        }
+
+        [UnityTest]
+        public IEnumerator ParallelMotionAtZoomLimitPreservesScaleInBothOrders()
+        {
+            var offset = Vector2.right * Screen.width * 0.1f;
+            Send(1, Phase.Began, center);
+            Send(2, Phase.Began, center + offset);
+            yield return null;
+            Send(2, Phase.Moved, center + 3 * offset);
+            yield return null;
+            float limit = view.fieldOfView;
+            Assert.That(limit, Is.LessThan(30f));
+            Send(1, Phase.Moved, center - offset);
+            Send(2, Phase.Moved, center + 2 * offset);
+            yield return null;
+            Assert.That(view.fieldOfView, Is.EqualTo(limit).Within(0.001f));
+            Send(2, Phase.Moved, center + 3 * offset);
+            Send(1, Phase.Moved, center);
+            yield return null;
+            Assert.That(view.fieldOfView, Is.EqualTo(limit).Within(0.001f));
+            Send(1, Phase.Ended, center);
+            Send(2, Phase.Ended, center + 3 * offset);
             yield return null;
         }
 

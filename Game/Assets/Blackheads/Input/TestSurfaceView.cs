@@ -15,6 +15,7 @@ namespace Blackheads.Gestures
         private Vector3 pivot;
         private float distance;
         private float yaw, pitch;
+        private float zoomRatio = 1f;
 
         private void Awake()
         {
@@ -37,6 +38,7 @@ namespace Blackheads.Gestures
             router.Zoom -= Zoom;
             router.Focus -= Focus;
             router.ToolContact -= Mark;
+            zoomRatio = 1f;
             marker.gameObject.SetActive(false);
         }
 
@@ -49,7 +51,15 @@ namespace Blackheads.Gestures
             view.transform.SetPositionAndRotation(pivot - rotation * Vector3.forward * distance, rotation);
         }
 
-        private void Zoom(float ratio) => view.fieldOfView = Mathf.Clamp(view.fieldOfView / ratio, 12f, 45f);
+        private void Zoom(float ratio) => zoomRatio *= ratio;
+
+        private void Update()
+        {
+            // Both fingers may move in the same frame. Clamp only their combined scale.
+            if (zoomRatio == 1f) return;
+            view.fieldOfView = Mathf.Clamp(view.fieldOfView / zoomRatio, 12f, 45f);
+            zoomRatio = 1f;
+        }
 
         private bool Hit(Vector2 point, out RaycastHit hit) =>
             surface.Raycast(view.ScreenPointToRay(point), out hit, view.farClipPlane);

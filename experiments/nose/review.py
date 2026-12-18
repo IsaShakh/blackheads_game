@@ -12,26 +12,29 @@ from build import ANGLES, use_optix
 from pores import PORES
 
 WIDTH, HEIGHT = 512, 432
+DETAIL = (768, 520)
 # Choose the clearest side view of each root for the continuous take.
 VIDEO = {"Bridge": 45, "Tip": 60, "Wing": 0}
-STATES = {0: "Покой", 24: "Давление", 48: "После отрыва", 96: "После сужения"}
+STATES = {0: "Покой", 24: "Давление", 40: "Выход корня", 80: "После отрыва", 148: "После сужения"}
 BEFORE = Path(__file__).resolve().parent / "views" / "before"
 FPS = 24
 # Hold the open state, without rerendering identical frames.
-TAKE = (*range(49), *range(57, 97))
-EXTRA_HOLD = FPS
-
-
-def video_frame(frame):
-    return frame + EXTRA_HOLD if frame > 48 else frame
+TAKE = (*range(81), *range(109, 149))
+CONTACT = (32, 40, 56, 62, 66)
+# Half-frame samples for the slow take are rendered directly from the mesh.
+SLOW = tuple(f/2 if f % 2 else f//2 for f in range(32, 161))
 
 
 def progress(frame):
-    if frame <= 36:
+    if frame <= 24:
         return frame / 48
-    if frame <= 48:
-        return .75 + .10 * (frame-36) / 12
-    return .85 + .15 * max(0, frame-56) / 40
+    if frame <= 40:
+        return .50 + .20 * (frame-24) / 16
+    if frame <= 68:
+        return .70 + .07 * (frame-40) / 28
+    if frame <= 80:
+        return .77 + .08 * (frame-68) / 12
+    return .85 + .15 * max(0, frame-108) / 40
 
 
 def render(path, *, movie=False):
@@ -58,6 +61,8 @@ def closeups(folder, optix, movie):
             cam.location = scene.objects[name].location + cam.rotation_euler.to_matrix().col[2]*19
             scene.camera = cam
             frames = TAKE if movie and angle == VIDEO[name] else STATES
+            if name == "Tip" and angle == 60:
+                frames = sorted(set(frames).union(SLOW if movie else CONTACT))
             for frame in frames:
                 controls[name] = progress(frame)
                 controls.update_tag()
@@ -65,6 +70,26 @@ def closeups(folder, optix, movie):
                 render(folder / f"{name}-{angle}-{frame}.png")
         controls[name] = 0.
     print("PASS: close-ups", flush=True)
+
+
+def detail(folder, optix):
+    """Render the contact point at 0.70 with a tighter crop of the 60° camera."""
+    scene = bpy.context.scene
+    if optix:
+        use_optix(scene)
+    scene.timeline_markers.clear()
+    controls = scene.objects["Pores"]
+    for name in PORES:
+        controls[name] = .70 if name == "Tip" else 0.
+    controls.update_tag()
+    cam = scene.objects["View 60"]
+    cam.location = scene.objects["Tip"].location + cam.rotation_euler.to_matrix().col[2]*19
+    cam.data.lens, cam.data.shift_x = 189, -.20
+    scene.camera = cam
+    scene.render.resolution_x, scene.render.resolution_y = DETAIL
+    scene.cycles.samples = 96
+    bpy.context.view_layer.update()
+    render(folder / "Tip-detail.png")
 
 
 def canvas(width, height, duration):
@@ -93,11 +118,11 @@ def canvas(width, height, duration):
         strip.use_shadow = False
         strip.blend_type = "ALPHA_OVER"
 
-    def panel(path, x, y, channel, start=1, length=1):
+    def panel(path, x, y, channel, start=1, length=1, size=(WIDTH, HEIGHT)):
         strip = strips.new_image(path.name, str(path), channel, start)
         strip.duration = length
-        strip.transform.offset_x = x + (WIDTH-width)/2
-        strip.transform.offset_y = (height-HEIGHT)/2 - y
+        strip.transform.offset_x = x + (size[0]-width)/2
+        strip.transform.offset_y = (height-size[1])/2 - y
         strip.blend_type = "ALPHA_OVER"
 
     return scene, label, panel
@@ -112,7 +137,7 @@ def sheet(angle, columns, path):
         for row, name in enumerate(PORES):
             y = 96 + row*(HEIGHT+6)
             if col == 0:
-                label(name, 32, y+HEIGHT/2, 34, 7+row)
+                label(name, 32, y+HEIGHT/2, 34, 8+row)
             source = folder / f"{name}-{angle}-{frame}.png"
             if not source.is_file():
                 raise FileNotFoundError(source)
@@ -128,25 +153,68 @@ def sheets(folder, views):
     # Actual cleared frames from eeb2da1 and shallow openings from 6197450.
     sheet(45, [(BEFORE, 72, "Было после очистки"), *columns[-2:]], views / "comparison.png")
     sheet(45, [(BEFORE, 48, "Было после отрыва"),
-               (folder, 48, "Стало после отрыва"), columns[-1]], views / "depth.png")
+               (folder, 80, "Стало после отрыва"), columns[-1]], views / "depth.png")
+    contact_sheet(folder, views)
+    detail_sheet(folder, views)
 
 
-def video(folder, views):
-    # Three fixed crops. Only one slider changes at a time, in ID order.
-    step = 5*FPS + EXTRA_HOLD
-    duration = len(VIDEO)*step
-    scene, label, panel = canvas(1600, 620, duration)
-    for col, (name, angle) in enumerate(VIDEO.items()):
+def detail_sheet(folder, views):
+    w, h = DETAIL
+    scene, label, panel = canvas(2*w+56, h+112, 1)
+    for col, (source, title) in enumerate(((BEFORE, "Было"), (folder, "Стало"))):
+        x = 24 + col*(w+8)
+        label(title, x, 45, 36, 2+col, accent=bool(col))
+        label("Tip   60°", x+w-155, 45, 26, 4+col)
+        panel(source / "Tip-detail.png", x, 88, 6+col, size=DETAIL)
+    scene.frame_set(1)
+    render(views / "contact-detail.png")
+
+
+def contact_sheet(folder, views):
+    # The same control values and 60° camera in b60c493 and the current file.
+    scene, label, panel = canvas(206 + len(CONTACT)*(WIDTH+6), 986, 1)
+    label("Tip 60°", 26, 54, 32, 2, accent=True)
+    for row, (source, title) in enumerate(((BEFORE, "Было"), (folder, "Стало"))):
+        y = 96 + row*(HEIGHT+6)
+        label(title, 26, y+HEIGHT/2, 34, 3+row, accent=bool(row))
+        for col, frame in enumerate(CONTACT):
+            x = 180 + col*(WIDTH+6)
+            if not row:
+                titles = ("Выход пробки", "Корень в поре", "Перед отрывом", "Отрыв", "После отрыва")
+                label(titles[col], x, 54, 34, 5+col)
+            file = source / f"Tip-60-{frame}.png"
+            if not file.is_file():
+                raise FileNotFoundError(file)
+            panel(file, x, y, 10+row*len(CONTACT)+col)
+    scene.frame_set(1)
+    render(views / "contact.png")
+
+
+def video(folder, views, *, slow=False):
+    shots = {"Tip": 60} if slow else VIDEO
+    step = 7*FPS
+    duration = 6*FPS if slow else len(shots)*step
+    scene, label, panel = canvas(560 if slow else 1600, 620, duration)
+    for col, (name, angle) in enumerate(shots.items()):
         x = 24 + col*(WIDTH+8)
-        start = 13 + col*step
-        label(f"0{col+1}   {name}", x, 48, 36, 2+col)
+        start = 1 if slow else 11 + col*step
+        frames = SLOW if slow else TAKE
+        speed = 2 if slow else 1
+        def at(frame):
+            return start + int((frame-frames[0])*speed)
+
+        title = "Tip   ×0,5" if slow else f"0{col+1}   {name}"
+        label(title, x, 48, 36, 2+col)
         label(f"{angle}°", x+444, 48, 30, 5+col, accent=True)
-        cuts = [1] + [start + video_frame(f) for f in TAKE[1:]] + [duration+1]
-        for frame, first, following in zip(TAKE, cuts, cuts[1:]):
+        cuts = [1] + [at(f) for f in frames[1:]] + [duration+1]
+        for frame, first, following in zip(frames, cuts, cuts[1:]):
             panel(folder / f"{name}-{angle}-{frame}.png", x, 94, 8+col, first, following-first)
-        phases = ((1, "Покой"), (start+1, "Давление"), (start+36, "Отрыв"),
-                  (start+45, "Открытая пора"), (start+video_frame(57), "Сужение"),
-                  (start+video_frame(96), "Очищено"), (duration+1, ""))
+        phases = [(1, "Давление")] if slow else [(1, "Покой"), (start+1, "Давление")]
+        phases += [(at(25), "Выход пробки"), (at(40), "Корень в поре"),
+                   (at(60), "Отрыв"), (at(76), "Открытая пора")]
+        if not slow:
+            phases += [(at(109), "Сужение"), (at(148), "Очищено")]
+        phases.append((duration+1, ""))
         for (first, text), (end, _) in zip(phases, phases[1:]):
             label(text, x, 570, 32, 11+col, first, end-first, text not in ("Покой", "Очищено"))
     scene.render.image_settings.media_type = "VIDEO"
@@ -154,7 +222,7 @@ def video(folder, views):
     scene.render.ffmpeg.codec = "H264"
     scene.render.ffmpeg.constant_rate_factor = "HIGH"
     scene.render.use_file_extension = False
-    render(views / "pores.mp4", movie=True)
+    render(views / ("contact.mp4" if slow else "pores.mp4"), movie=True)
 
 
 if __name__ == "__main__":
@@ -168,7 +236,9 @@ if __name__ == "__main__":
     views.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         closeups(Path(tmp), args.optix, args.movie)
+        detail(Path(tmp), args.optix)
         sheets(Path(tmp), views)
         if args.movie:
             video(Path(tmp), views)
+            video(Path(tmp), views, slow=True)
     print("PASS: review", views)

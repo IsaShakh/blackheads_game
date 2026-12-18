@@ -67,7 +67,7 @@ def snapshot(scene, skin, controls, values):
     for name in TARGETS:
         anchor = scene.objects[name]
         cavity = surface.modifiers["Cavity." + name]
-        assert cavity.show_render == cavity.show_viewport == (.74 < controls[name] < 1), (
+        assert cavity.show_render == cavity.show_viewport == (.36 < controls[name] < 1), (
             name, "Inconsistent cavity visibility")
         plug = scene.objects["Plug." + name].evaluated_get(graph)
         transform = anchor.matrix_world.inverted() @ plug.matrix_world
@@ -77,9 +77,10 @@ def snapshot(scene, skin, controls, values):
         hit, p, _, _ = surface.ray_cast(anchor.location + normal, -normal)
         assert hit, (name, "Missing skin at root")
         depth = (anchor.location - p).dot(normal)
-        if controls[name] <= .7:
+        if controls[name] <= .36:
             assert abs(depth) < .01, (name, "Skin shifted at root")
-            point = plug.matrix_world.inverted() @ p
+        if controls[name] <= .60:
+            point = plug.matrix_world.inverted() @ anchor.location
             direction = plug.matrix_world.to_3x3().inverted() @ normal
             # The skin contact must be inside the plug, with an exit on each side.
             for ray in (direction, -direction):
@@ -129,6 +130,35 @@ def cross_section(obj, origin, axes, depth):
     return np.array(widths)
 
 
+def visible_wall(scene, skin, name, radius):
+    """Fraction of mouth samples that see a wall beyond the lip, clear of the root."""
+    graph = bpy.context.evaluated_depsgraph_get()
+    surface = skin.evaluated_get(graph)
+    plug = scene.objects["Plug." + name].evaluated_get(graph)
+    anchor = scene.objects[name].matrix_world
+    axis, side, up = anchor.to_3x3().col
+    origin = anchor.translation
+    angle = {"Bridge": 45, "Tip": 60, "Wing": 0}[name]
+    camera = scene.objects[f"View {angle:02d}"]
+    eye = origin + camera.rotation_euler.to_matrix().col[2]*19
+    inverse = plug.matrix_world.inverted()
+    seen = total = 0
+    for i in range(-8, 9):
+        for j in range(-8, 9):
+            if i*i + j*j > 64:
+                continue
+            total += 1
+            target = origin - .08*up + (i*axis + j*side)*(radius/8)
+            ray = (target-eye).normalized()
+            hit, point, _, _ = surface.ray_cast(eye, ray)
+            if not hit or (origin-point).dot(up) < .16:
+                continue
+            blocked, _, _, _ = plug.ray_cast(inverse @ eye, inverse.to_3x3() @ ray,
+                                            distance=(point-eye).length)
+            seen += not blocked
+    return seen / total
+
+
 def exercise(scene, skin, controls):
     rest = dict.fromkeys(TARGETS, 0.)
     xyz, plugs = snapshot(scene, skin, controls, rest)
@@ -141,7 +171,10 @@ def exercise(scene, skin, controls):
         others = [n for n in TARGETS if n != name]
         centre = scene.objects[name].location
         axes = scene.objects[name].matrix_world.to_3x3()
-        normal = axes.col[2]
+        # Measure the pressure ring outside the pocket, even when the centre
+        # has been subdivided and the evaluated vertex indices have changed.
+        index = np.argmin(np.abs(np.linalg.norm(base - centre[:], axis=1) - 2.12))
+        sample_vertex = skin.data.vertices[int(index)]
         top = plugs[name][3][:, 2].max()
         assert .015 < top < .25, (name, top)
         plug_radius = np.linalg.norm(plugs[name][3][:, :2], axis=1).max()
@@ -157,7 +190,10 @@ def exercise(scene, skin, controls):
             remote = outside(before, centre, 4)
             relaxed = outside(before, centre, 2.5)
             recovery = []
-            for value in (0., .25, .5, .7, .78, .85, .89, .93, .97, 1., 0.):
+            emerging = []
+            root_path = []
+            for value in (0., .25, .40, .45, .5, .55, .60, .65, .70, .74, .75, .76, .78,
+                          .85, .89, .93, .97, 1., 0.):
                 after, current = snapshot(scene, skin, controls, {name: value})
                 assert np.array_equal(outside(after, centre, 4), remote), name
                 for other in others:
@@ -165,15 +201,38 @@ def exercise(scene, skin, controls):
                     assert a[:3] == b[:3] and np.array_equal(a[3], b[3]), (name, other, value)
                 render_off, view_off, profile, points = current[name]
                 rim, radius, flush, hollow = profile
-                if value <= .7:
+                if value <= .74:
                     assert not render_off and not view_off, (name, value)
                     assert points[:, 2].min() < 0 < points[:, 2].max(), "Lost contact"
-                    assert rim > 0 and flush == 0, (name, "Unexpected rim before release")
+                    assert rim > 0, (name, "Unexpected rim before release")
+                if .40 <= value <= .70:
+                    emerging.append(hollow)
+                if value == .70:
+                    assert all(a < b for a, b in zip(emerging, emerging[1:])), (name, emerging)
+                    assert max(np.diff(emerging)) < .28*length, (name, "Abrupt opening", emerging)
+                if start is rest and value in (.65, .70, .74):
+                    visible = visible_wall(scene, skin, name, radius)
+                    print(f"{name}: visible wall at {value:.2f} = {visible:.1%}")
+                    minimum = .10 if value == .65 else .25
+                    assert visible > minimum, (name, "Wall occluded until release", value, visible)
+                if .70 <= value <= .78:
+                    assert hollow > .9*length, (name, "Opening collapsed at release")
+                if .5 <= value <= .76:
+                    root = points[points[:, 2].argmin()]
+                    root_path.append(root[2])
+                    assert np.linalg.norm(root[:2]) < .8*radius, (name, "Root outside mouth", value)
+                if value == .76:
+                    assert min(np.diff(root_path)) > 0, (name, "Root reversed", root_path)
+                    assert root[2] > .02 and np.linalg.norm(root[:2]) < .3*radius, (name, root)
                 if value == .78:
                     assert not render_off and not view_off and points[:, 2].min() > 0, "Failed release"
                     assert hollow > .85 * length, (name, "Late opening")
                 if value == .5:
-                    depth = -((after-before) @ normal[:]).min()
+                    surface = skin.evaluated_get(bpy.context.evaluated_depsgraph_get())
+                    point, normal = sample_vertex.co, sample_vertex.normal
+                    hit, q, _, _ = surface.ray_cast(point + normal, -normal)
+                    assert hit, (name, "Missing pressure ring")
+                    depth = (point-q).dot(normal)
                     assert .15 < depth < .8, (name, "pressure", depth, start)
                     assert points[:, 2].max() > top + .5, (name, "height", points[:, 2].max(), start)
                 if value >= .85:

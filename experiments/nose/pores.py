@@ -40,13 +40,16 @@ def anchor_on_skin(collection, skin, name, identifier, x, z):
     return anchor, normal
 
 
-# Separate the short release from the slower relaxation of the empty pore.
-OPEN = "smoothstep(.74,.82,p)"
+# Reveal the walls as the tapered root emerges. The root must clear the lip
+# along the normal before the extracted plug can travel sideways.
+OPEN = "smoothstep(.36,.68,p)"
+LIFT = "smoothstep(.735,.785,p)"
+RELEASE = "smoothstep(.76,.82,p)"
 SETTLE = "smoothstep(.85,1,p)"
 
 
 def pressure(skin, anchor, normal, controls, radius):
-    # Keep the central triangle stationary until the root comes out.
+    # Keep the central triangle stationary during initial pressure.
     key = skin.shape_key_add(name=anchor.name, from_mix=False)
     hollow = skin.shape_key_add(name="Hollow." + anchor.name, from_mix=False)
     for vertex in skin.data.vertices:
@@ -73,7 +76,7 @@ def cavity(skin, anchor, normal, controls, radius, length):
     mod = skin.modifiers.new(group.name, "NODES")
     mod.node_group = group
     for field in ("show_render", "show_viewport"):
-        drive(mod, field, controls, name, ".74 < p < 1")
+        drive(mod, field, controls, name, ".36 < p < 1")
 
     def node(kind, x, y, operation=None):
         n = group.nodes.new(kind)
@@ -158,7 +161,7 @@ def cavity(skin, anchor, normal, controls, radius, length):
     depth = node("ShaderNodeMath", 1295, -180, "MULTIPLY")
     link(profile.outputs[0], depth.inputs[0])
     drive(depth.inputs[1], "default_value", controls, name,
-          f"{length*.955}*smoothstep(.74,.78,p)*(1-{SETTLE})**2")
+          f"{length*.955}*{OPEN}*(1-{SETTLE})**2")
     offset = node("ShaderNodeVectorMath", 1510, -180, "SCALE")
     offset.inputs[0].default_value = -normal
     link(depth.outputs[0], offset.inputs["Scale"])
@@ -385,6 +388,8 @@ def make_plug(collection, anchor, radius, length, material, controls):
     mesh.materials.append(material)
     plug.shape_key_add(name="Basis")
     emerge = plug.shape_key_add(name="Emerge", from_mix=False)
+    seat = plug.shape_key_add(name="SeatedRoot", from_mix=False)
+    clear = plug.shape_key_add(name="ClearLip", from_mix=False)
     release = plug.shape_key_add(name="Release", from_mix=False)
     for vertex in mesh.vertices:
         # Keep the narrow end seated until release, curve the exposed end.
@@ -395,10 +400,17 @@ def make_plug(collection, anchor, radius, length, material, controls):
         x, y, z = vertex.co
         lift = .94*length - .21*bend + (.66*x - .21*y)*bend
         emerge.data[vertex.index].co = vertex.co + Vector((lean - .25*x*bend, .31*bend, lift))
-        release.data[vertex.index].co = vertex.co + Vector((-5, 5, 3.8))
+        # The soft root trails along the lower wall while the upper rim
+        # separates. Its motion dies away toward the exposed cap.
+        root = (1 - min(1., max(0., t)))**2
+        seat.data[vertex.index].co = vertex.co + root * Vector((0, -.49*radius, -.15*length))
+        clear.data[vertex.index].co = vertex.co + Vector((0, 0, .34*length))
+        release.data[vertex.index].co = vertex.co + Vector((-5, 5, 3.8-.34*length))
     name = anchor.name
     drive(emerge, "value", controls, name, "smoothstep(.15,.74,p)")
-    drive(release, "value", controls, name, OPEN)
+    drive(seat, "value", controls, name, "smoothstep(.50,.625,p)*(1-smoothstep(.64,.765,p))")
+    drive(clear, "value", controls, name, LIFT)
+    drive(release, "value", controls, name, RELEASE)
     for field in ("hide_render", "hide_viewport"):
         drive(plug, field, controls, name, "p >= .82")
 
@@ -416,7 +428,7 @@ def make_pores(scene, skin):
     for name in PORES:
         controls[name] = 0.
         controls.id_properties_ui(name).update(min=0., max=1., default=0., precision=3,
-            description="0 — покой, 0.5 — давление, 0.85 — открытая пора, 1 — после сужения")
+            description="0 — покой, 0.5 — давление, 0.7 — выход корня, 0.85 — пустая пора, 1 — после сужения")
     controls.update_tag()
     anchors = []
     for name, (identifier, x, z, radius, depth) in PORES.items():

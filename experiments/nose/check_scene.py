@@ -6,6 +6,7 @@ import sys
 
 import bpy
 import numpy as np
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
@@ -65,6 +66,9 @@ def snapshot(scene, skin, controls, values):
     plugs = {}
     for name in TARGETS:
         anchor = scene.objects[name]
+        cavity = surface.modifiers["Cavity." + name]
+        assert cavity.show_render == cavity.show_viewport == (.74 < controls[name] < 1), (
+            name, "Inconsistent cavity visibility")
         plug = scene.objects["Plug." + name].evaluated_get(graph)
         transform = anchor.matrix_world.inverted() @ plug.matrix_world
         local = coordinates(plug.data) @ np.array(transform.to_3x3()).T + transform.translation[:]
@@ -105,6 +109,26 @@ def check_scene():
         scene.frame_set(frame)
 
 
+def outside(points, centre, radius):
+    # Local subdivision can change vertex order. Compare coordinate sets.
+    region = points[np.linalg.norm(points - centre[:], axis=1) > radius]
+    return region[np.lexsort(region.T)]
+
+
+def cross_section(obj, origin, axes, depth):
+    """Measure both diameters at the same depth in the plug and the vacant pore."""
+    at = origin - axes.col[2] * depth
+    widths = []
+    for axis in (axes.col[0], axes.col[1]):
+        width = 0.
+        for direction in (axis, -axis):
+            hit, point, _, _ = obj.ray_cast(at, direction, distance=1.0)
+            assert hit, (obj.name, "No side wall", depth)
+            width += (point-at).length
+        widths.append(width)
+    return np.array(widths)
+
+
 def exercise(scene, skin, controls):
     rest = dict.fromkeys(TARGETS, 0.)
     xyz, plugs = snapshot(scene, skin, controls, rest)
@@ -112,22 +136,30 @@ def exercise(scene, skin, controls):
     assert np.array_equal(xyz, base), "Rest changed the accepted mesh"
     # Test each control both alone and with the other two in different states.
     sizes = []
+    open_depths = {}
     for name in TARGETS:
         others = [n for n in TARGETS if n != name]
         centre = scene.objects[name].location
-        distance = np.linalg.norm(base - centre[:], axis=1)
-        normal = scene.objects[name].matrix_world.to_3x3().col[2]
+        axes = scene.objects[name].matrix_world.to_3x3()
+        normal = axes.col[2]
         top = plugs[name][3][:, 2].max()
         assert .015 < top < .25, (name, top)
         plug_radius = np.linalg.norm(plugs[name][3][:, :2], axis=1).max()
+        length = -plugs[name][3][:, 2].min()
+        snapshot(scene, skin, controls, rest)
+        plug = scene.objects["Plug." + name].evaluated_get(bpy.context.evaluated_depsgraph_get())
+        levels = (length * .18, length * .5, length * .80)
+        widths = np.array([cross_section(plug, Vector(), Matrix.Identity(3), d) for d in levels])
         reference = None
         for start in (rest, {name: 0., others[0]: .5, others[1]: .85},
                       {name: 0., others[0]: 1., others[1]: .5}):
             before, neighbours = snapshot(scene, skin, controls, start)
+            remote = outside(before, centre, 4)
+            relaxed = outside(before, centre, 2.5)
             recovery = []
             for value in (0., .25, .5, .7, .78, .85, .89, .93, .97, 1., 0.):
                 after, current = snapshot(scene, skin, controls, {name: value})
-                assert np.array_equal(after[distance > 4], before[distance > 4]), name
+                assert np.array_equal(outside(after, centre, 4), remote), name
                 for other in others:
                     a, b = neighbours[other], current[other]
                     assert a[:3] == b[:3] and np.array_equal(a[3], b[3]), (name, other, value)
@@ -139,14 +171,23 @@ def exercise(scene, skin, controls):
                     assert rim > 0 and flush == 0, (name, "Unexpected rim before release")
                 if value == .78:
                     assert not render_off and not view_off and points[:, 2].min() > 0, "Failed release"
+                    assert hollow > .85 * length, (name, "Late opening")
                 if value == .5:
                     depth = -((after-before) @ normal[:]).min()
                     assert .15 < depth < .8, (name, "pressure", depth, start)
                     assert points[:, 2].max() > top + .5, (name, "height", points[:, 2].max(), start)
                 if value >= .85:
                     assert render_off and view_off, (name, "Plug still visible")
-                    assert np.array_equal(before[distance > 2], after[distance > 2]), "Pressure remains"
-                    assert rim > 0 and .003 < hollow < .25, (name, "Empty pore depth", hollow)
+                    assert np.array_equal(relaxed, outside(after, centre, 2.5)), "Pressure remains"
+                    assert rim > 0 and .003 < hollow < 1.1 * length, (name, "Empty pore depth", hollow)
+                    if value == .85:
+                        assert .95 < hollow / length < 1.05, (name, "Depth vs plug", hollow, length)
+                        surface = skin.evaluated_get(bpy.context.evaluated_depsgraph_get())
+                        opening = np.array([cross_section(surface, centre, axes, d) for d in levels])
+                        assert np.all(np.abs(opening / widths - 1) < .08), (
+                            name, "Widths vs plug", opening, widths)
+                    if value == 1:
+                        assert hollow < .05, (name, "Permanent crater", hollow)
                     if recovery:
                         assert all(a > b for a, b in zip(recovery[-1], profile)), (
                             name, "Non-decreasing rim, radius, flush or depth", value, recovery[-1], profile)
@@ -161,9 +202,17 @@ def exercise(scene, skin, controls):
                 reference = recovery
             assert reference == recovery, (name, "Recovery depends on neighbours")
         sizes.append((plug_radius, recovery[0][1], recovery[-1][1]))
-        print(f"{name}: rest {top:.3f} mm, pressure depth {depth:.3f} mm, "
+        open_depths[name] = recovery[0][3]
+        print(f"{name}: hole {recovery[0][3]:.3f} mm vs plug {length:.3f} mm, "
+              f"width ratio {(opening/widths).round(2).tolist()}, pressure {depth:.3f} mm, "
               f"open to settled radius {recovery[0][1]:.3f} -> {recovery[-1][1]:.3f} mm")
     assert np.all(np.diff(np.array(sizes), axis=0) > 0), "Pore sizes must follow plug sizes"
+    # Stacking all three local modifiers must preserve their individual depths.
+    _, active = snapshot(scene, skin, controls, dict.fromkeys(TARGETS, .85))
+    for name in TARGETS:
+        assert abs(active[name][2][3] - open_depths[name]) < 1e-5, name
+    settled, _ = snapshot(scene, skin, controls, dict.fromkeys(TARGETS, 1.))
+    assert settled.shape == base.shape, "Temporary subdivisions remain after settling"
     print("PASS: three independent pores, single and mixed states")
 
 

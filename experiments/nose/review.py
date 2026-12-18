@@ -17,8 +17,13 @@ VIDEO = {"Bridge": 45, "Tip": 60, "Wing": 0}
 STATES = {0: "Покой", 24: "Давление", 48: "После отрыва", 96: "После сужения"}
 BEFORE = Path(__file__).resolve().parent / "views" / "before"
 FPS = 24
-# Hold the open state for eight more frames, without rerendering it.
+# Hold the open state, without rerendering identical frames.
 TAKE = (*range(49), *range(57, 97))
+EXTRA_HOLD = FPS
+
+
+def video_frame(frame):
+    return frame + EXTRA_HOLD if frame > 48 else frame
 
 
 def progress(frame):
@@ -120,25 +125,28 @@ def sheets(folder, views):
     columns = [(folder, frame, title) for frame, title in STATES.items()]
     for angle in ANGLES:
         sheet(angle, columns, views / f"states-{angle:02d}.png")
-    # Actual cleared frames from the previous revision, eeb2da1.
+    # Actual cleared frames from eeb2da1 and shallow openings from 6197450.
     sheet(45, [(BEFORE, 72, "Было после очистки"), *columns[-2:]], views / "comparison.png")
+    sheet(45, [(BEFORE, 48, "Было после отрыва"),
+               (folder, 48, "Стало после отрыва"), columns[-1]], views / "depth.png")
 
 
 def video(folder, views):
     # Three fixed crops. Only one slider changes at a time, in ID order.
-    duration = 15*FPS
+    step = 5*FPS + EXTRA_HOLD
+    duration = len(VIDEO)*step
     scene, label, panel = canvas(1600, 620, duration)
     for col, (name, angle) in enumerate(VIDEO.items()):
         x = 24 + col*(WIDTH+8)
-        start = 13 + col*5*FPS
+        start = 13 + col*step
         label(f"0{col+1}   {name}", x, 48, 36, 2+col)
         label(f"{angle}°", x+444, 48, 30, 5+col, accent=True)
-        for frame, following in zip(TAKE, (*TAKE[1:], duration+1-start)):
-            first = start+frame if frame else 1
-            panel(folder / f"{name}-{angle}-{frame}.png", x, 94, 8+col, first, start+following-first)
+        cuts = [1] + [start + video_frame(f) for f in TAKE[1:]] + [duration+1]
+        for frame, first, following in zip(TAKE, cuts, cuts[1:]):
+            panel(folder / f"{name}-{angle}-{frame}.png", x, 94, 8+col, first, following-first)
         phases = ((1, "Покой"), (start+1, "Давление"), (start+36, "Отрыв"),
-                  (start+45, "Открытая пора"), (start+57, "Сужение"),
-                  (start+96, "Очищено"), (duration+1, ""))
+                  (start+45, "Открытая пора"), (start+video_frame(57), "Сужение"),
+                  (start+video_frame(96), "Очищено"), (duration+1, ""))
         for (first, text), (end, _) in zip(phases, phases[1:]):
             label(text, x, 570, 32, 11+col, first, end-first, text not in ("Покой", "Очищено"))
     scene.render.image_settings.media_type = "VIDEO"

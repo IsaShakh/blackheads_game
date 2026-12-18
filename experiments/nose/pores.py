@@ -64,6 +64,134 @@ def pressure(skin, anchor, normal, controls, radius):
     drive(hollow, "value", controls, anchor.name, f"{OPEN}*(1-.76*{SETTLE})")
 
 
+def cavity(skin, anchor, normal, controls, radius, length):
+    """Temporarily refine a small patch and push a tapered pocket into it."""
+    name = anchor.name
+    group = bpy.data.node_groups.new("Cavity." + name, "GeometryNodeTree")
+    group.interface.new_socket(name="Mesh", in_out="INPUT", socket_type="NodeSocketGeometry")
+    group.interface.new_socket(name="Mesh", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    mod = skin.modifiers.new(group.name, "NODES")
+    mod.node_group = group
+    for field in ("show_render", "show_viewport"):
+        drive(mod, field, controls, name, ".74 < p < 1")
+
+    def node(kind, x, y, operation=None):
+        n = group.nodes.new(kind)
+        n.location = x, y
+        if operation:
+            n.operation = operation
+        return n
+
+    link = group.links.new
+    source = node("NodeGroupInput", -1510, 490)
+    normals = node("GeometryNodeInputNormal", -1510, 310)
+    capture = node("GeometryNodeCaptureAttribute", -1250, 490)
+    capture.domain = "POINT"
+    capture.capture_items.new("VECTOR", "Original")
+    link(source.outputs[0], capture.inputs["Geometry"])
+    link(normals.outputs[0], capture.inputs["Original"])
+    split = node("GeometryNodeSeparateGeometry", -780, 340)
+    split.domain = "FACE"
+    link(capture.outputs["Geometry"], split.inputs["Geometry"])
+    pos = node("GeometryNodeInputPosition", -1490, 0)
+    local = node("ShaderNodeVectorMath", -1270, 0, "SUBTRACT")
+    link(pos.outputs[0], local.inputs[0])
+    local.inputs[1].default_value = anchor.location
+    distance = node("ShaderNodeVectorMath", -1060, 70, "LENGTH")
+    link(local.outputs[0], distance.inputs[0])
+    near = node("ShaderNodeMath", -850, 70, "LESS_THAN")
+    link(distance.outputs["Value"], near.inputs[0])
+    near.inputs[1].default_value = 1.35
+    link(near.outputs[0], split.inputs["Selection"])
+    refine = node("GeometryNodeSubdivideMesh", -480, 340)
+    link(split.outputs["Selection"], refine.inputs["Mesh"])
+    refine.inputs["Level"].default_value = 5
+
+    # Project onto the tangent plane. Fit the stem at 18%, 50% and 80% of
+    # its length, rounding the transition between the inner wall and the lip.
+    align = node("ShaderNodeVectorRotate", -1060, -180)
+    align.rotation_type = "EULER_XYZ"
+    align.invert = True
+    link(local.outputs[0], align.inputs["Vector"])
+    align.inputs["Rotation"].default_value = anchor.rotation_euler
+    ellipse = node("ShaderNodeVectorMath", -850, -180, "MULTIPLY")
+    link(align.outputs[0], ellipse.inputs[0])
+    ellipse.inputs[1].default_value = (1, 1/.91, 0)
+    radial = node("ShaderNodeVectorMath", -640, -180, "LENGTH")
+    link(ellipse.outputs[0], radial.inputs[0])
+    # Echo the slight three-lobed asymmetry of the cap at the entrance.
+    xy = node("ShaderNodeSeparateXYZ", -660, -740)
+    link(ellipse.outputs[0], xy.inputs[0])
+    angle = node("ShaderNodeMath", -440, -740, "ARCTAN2")
+    link(xy.outputs["Y"], angle.inputs[0])
+    link(xy.outputs["X"], angle.inputs[1])
+    phase = node("ShaderNodeMath", -220, -740, "MULTIPLY_ADD")
+    phase.inputs[1].default_value = 3.
+    phase.inputs[2].default_value = anchor["pore_id"] * 2.3
+    link(angle.outputs[0], phase.inputs[0])
+    wave = node("ShaderNodeMath", 0, -740, "SINE")
+    link(phase.outputs[0], wave.inputs[0])
+    width = node("ShaderNodeMath", 220, -740, "MULTIPLY_ADD")
+    link(wave.outputs[0], width.inputs[0])
+    width.inputs[1].default_value = .038
+    width.inputs[2].default_value = 1.
+    size = node("ShaderNodeMath", -390, -180, "DIVIDE")
+    link(radial.outputs["Value"], size.inputs[0])
+    drive(size.inputs[1], "default_value", controls, name, f"{radius*.965}*(1-.52*{SETTLE})")
+    organic = node("ShaderNodeMath", 455, -180, "DIVIDE")
+    link(size.outputs[0], organic.inputs[0])
+    link(width.outputs[0], organic.inputs[1])
+    # Normalised radius -> depth below the lip. Horizontal extension keeps
+    # the surrounding skin at zero and the rounded root follows the plug.
+    profile = node("ShaderNodeFloatCurve", 820, -180)
+    profile.label = "Inner wall · radius to depth"
+    profile.mapping.initialize()
+    profile.mapping.extend = "HORIZONTAL"
+    points = profile.mapping.curves[0].points
+    points[0].location = (0., 1.)
+    points[-1].location = (1., 0.)
+    for r, z in ((.14, .988), (.32, .922), (.515, .79), (.665, .675),
+                 (.76, .60), (.837, .48), (.935, .145), (.983, .022)):
+        points.new(r, z)
+    profile.mapping.update()
+    link(organic.outputs[0], profile.inputs["Value"])
+    depth = node("ShaderNodeMath", 1295, -180, "MULTIPLY")
+    link(profile.outputs[0], depth.inputs[0])
+    drive(depth.inputs[1], "default_value", controls, name,
+          f"{length*.955}*smoothstep(.74,.78,p)*(1-{SETTLE})**2")
+    offset = node("ShaderNodeVectorMath", 1510, -180, "SCALE")
+    offset.inputs[0].default_value = -normal
+    link(depth.outputs[0], offset.inputs["Scale"])
+    wall = node("GeometryNodeStoreNamedAttribute", 1510, 340)
+    wall.data_type = "FLOAT"
+    wall.domain = "POINT"
+    wall.inputs["Name"].default_value = "WallDepth"
+    link(refine.outputs[0], wall.inputs["Geometry"])
+    link(depth.outputs[0], wall.inputs["Value"])
+    move = node("GeometryNodeSetPosition", 1730, 340)
+    link(wall.outputs[0], move.inputs["Geometry"])
+    link(offset.outputs[0], move.inputs["Offset"])
+    join = node("GeometryNodeJoinGeometry", 1950, 340)
+    link(split.outputs["Inverted"], join.inputs[0])
+    link(move.outputs[0], join.inputs[0])
+    # Keep the original interpolated surface normals across the patch boundary.
+    # Only the inside of the pocket needs normals from the new geometry.
+    mask = node("ShaderNodeMapRange", 1950, -150)
+    mask.inputs["From Max"].default_value = .012
+    link(depth.outputs[0], mask.inputs["Value"])
+    mix = node("ShaderNodeMix", 2170, -20)
+    mix.data_type = "VECTOR"
+    link(mask.outputs[0], mix.inputs[0])
+    link(capture.outputs["Original"], mix.inputs[4])
+    link(normals.outputs[0], mix.inputs[5])
+    smooth = node("GeometryNodeSetMeshNormal", 2390, 340)
+    smooth.mode = "FREE"
+    smooth.domain = "POINT"
+    link(join.outputs[0], smooth.inputs["Mesh"])
+    link(mix.outputs[1], smooth.inputs["Custom Normal"])
+    link(smooth.outputs[0], node("NodeGroupOutput", 2610, 340).inputs[0])
+
+
 def inner_wall(tree, mask, source, value, label, x, y):
     blend = tree.nodes.new("ShaderNodeMix")
     blend.data_type = "FLOAT"
@@ -158,6 +286,27 @@ def pore_rims(material, controls, anchors):
         tree.links.new(color, flush.inputs[1])
         tree.links.new(tint.outputs[0], flush.inputs[2])
         color = flush.outputs[0]
+    # UV detail would stretch into streaks on the steep walls. Soften it and
+    # approximate the warm light scattered into the pocket by surrounding skin.
+    depth = tree.nodes.new("ShaderNodeAttribute")
+    depth.attribute_name = "WallDepth"
+    depth.location = -1270, -4600
+    mask = tree.nodes.new("ShaderNodeMapRange")
+    mask.location = -1020, -4600
+    mask.inputs["From Max"].default_value = .075
+    mask.inputs["To Min"].default_value = bump.inputs["Strength"].default_value
+    mask.inputs["To Max"].default_value = 0.
+    tree.links.new(depth.outputs["Fac"], mask.inputs["Value"])
+    tree.links.new(mask.outputs[0], bump.inputs["Strength"])
+    bounce = tree.nodes.new("ShaderNodeValToRGB")
+    bounce.location = -720, -4950
+    bounce.color_ramp.elements[0].color = (0, 0, 0, 1)
+    bounce.color_ramp.elements.new(.23).color = (.084, .028, .018, 1)
+    bounce.color_ramp.elements[-1].color = (.042, .013, .008, 1)
+    tree.links.new(depth.outputs["Fac"], bounce.inputs[0])
+    tree.links.new(bounce.outputs[0], shader.inputs["Emission Color"])
+    shader.inputs["Emission Strength"].default_value = 1.
+    material.cycles.emission_sampling = 'NONE'
     tree.links.new(height, bump.inputs["Height"])
     tree.links.new(color, base)
     tree.links.new(rough, shader.inputs["Roughness"])
@@ -274,6 +423,7 @@ def make_pores(scene, skin):
         anchor, normal = anchor_on_skin(collection, skin, name, identifier, x, z)
         anchors.append((anchor, radius))
         pressure(skin, anchor, normal, controls, radius)
+        cavity(skin, anchor, normal, controls, radius, depth)
         make_plug(collection, anchor, radius, depth, material, controls)
     pore_rims(skin.active_material, controls, anchors)
     bpy.ops.object.select_all(action="DESELECT")

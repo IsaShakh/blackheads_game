@@ -1,0 +1,4 @@
+{
+    "name": "Blackheads.Tests.PlayMode",
+    "optionalUnityReferences": ["TestAssemblies"]
+}

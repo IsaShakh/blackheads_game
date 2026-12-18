@@ -1,0 +1,256 @@
+using System.Collections;
+using System.Collections.Generic;
+using Blackheads.Gestures;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+using Phase = UnityEngine.InputSystem.TouchPhase;
+
+namespace Blackheads.Tests
+{
+    // Exercise the real EnhancedTouch and uGUI paths in the same frames as a player.
+    public class TouchInputTests
+    {
+        private Touchscreen screen;
+        private Camera view;
+        private Vector2 center;
+#if UNITY_EDITOR
+        private InputSettings originalSettings;
+        private InputSettings testSettings;
+#endif
+
+        [UnitySetUp]
+        public IEnumerator OpenScene()
+        {
+#if UNITY_EDITOR
+            // Headless Unity has no focused Game view. Route the virtual pointer to
+            // the player loop so uGUI and EnhancedTouch receive the same input.
+            originalSettings = InputSystem.settings;
+            testSettings = Object.Instantiate(originalSettings);
+            testSettings.editorInputBehaviorInPlayMode =
+                InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            testSettings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            InputSystem.settings = testSettings;
+#endif
+            screen = InputSystem.AddDevice<Touchscreen>();
+            yield return SceneManager.LoadSceneAsync("Assets/Blackheads/Input/InputTest.unity");
+            yield return null;
+            Assert.That(screen.enabled, Is.True, "Virtual touchscreen is disabled");
+            view = Camera.main;
+            center = view.pixelRect.center;
+        }
+
+        [TearDown]
+        public void RemoveScreen()
+        {
+            if (screen != null) InputSystem.RemoveDevice(screen);
+#if UNITY_EDITOR
+            InputSystem.settings = originalSettings;
+            Object.Destroy(testSettings);
+#endif
+        }
+
+        private void Send(int id, Phase phase, Vector2 position)
+        {
+            InputSystem.QueueStateEvent(screen, new TouchState {
+                touchId = id, phase = phase, position = position
+            });
+        }
+
+        private static Vector2 ButtonCenter(string name)
+        {
+            var button = GameObject.Find(name)?.GetComponent<Button>();
+            Assert.That(button, Is.Not.Null, name);
+            var rect = (RectTransform)button.transform;
+            Vector2 point = RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center));
+            Assert.That(Screen.safeArea.Contains(point), Is.True);
+            return point;
+        }
+
+        private IEnumerator TapToolButton(int id)
+        {
+            var button = ButtonCenter("Tool Mode");
+            Send(id, Phase.Began, button);
+            yield return null;
+            Send(id, Phase.Ended, button);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator PinchAndSwitchThroughButtonKeepCameraFixedUntilFreshContact()
+        {
+            var offset = Vector2.right * Screen.width * 0.1f;
+            float initialFov = view.fieldOfView;
+            Send(1, Phase.Began, center);
+            Send(2, Phase.Began, center + offset);
+            yield return null;
+            Send(2, Phase.Moved, center + offset * 2);
+            yield return null;
+            Assert.That(view.fieldOfView, Is.LessThan(initialFov));
+            float zoomedFov = view.fieldOfView;
+            var rotation = view.transform.rotation;
+            Send(2, Phase.Ended, center + offset * 2);
+            yield return null;
+            yield return TapToolButton(3);
+            Send(1, Phase.Moved, center + offset * 0.25f);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Null);
+            Send(1, Phase.Ended, center);
+            yield return null;
+            Send(4, Phase.Began, center);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Not.Null);
+            Send(4, Phase.Moved, center + offset);
+            yield return null;
+            Assert.That(view.fieldOfView, Is.EqualTo(zoomedFov));
+            Assert.That(view.transform.rotation, Is.EqualTo(rotation));
+            Send(4, Phase.Canceled, center + offset);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Null);
+        }
+
+        [UnityTest]
+        public IEnumerator ButtonDragDoesNotApplyToolEvenWhenFingerReachesSurface()
+        {
+            var router = Object.FindFirstObjectByType<GestureInput>().Router;
+            yield return TapToolButton(1);
+            Send(2, Phase.Began, center);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Not.Null);
+            Send(2, Phase.Ended, center);
+            yield return null;
+            int events = 0;
+            router.ToolContact += (_, _, _) => events++;
+            Send(3, Phase.Began, ButtonCenter("Camera Mode"));
+            yield return null;
+            Send(3, Phase.Moved, center);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Null);
+            Send(3, Phase.Ended, center);
+            yield return null;
+            Assert.That(events, Is.Zero);
+        }
+
+        [UnityTest]
+        public IEnumerator LosingFocusClearsMarkerAndDoesNotResumeFromMotion()
+        {
+            yield return TapToolButton(1);
+            Send(2, Phase.Began, center);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Not.Null);
+            var input = Object.FindFirstObjectByType<GestureInput>();
+            input.SendMessage("OnApplicationFocus", false);
+            Assert.That(GameObject.Find("Contact Marker"), Is.Null);
+            input.SendMessage("OnApplicationFocus", true);
+            Send(2, Phase.Moved, center + Vector2.one);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Null);
+            Send(2, Phase.Ended, center);
+            yield return null;
+            Send(3, Phase.Began, center);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Not.Null);
+            Send(3, Phase.Ended, center);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator ButtonReleasePrecedesNextTouchInSameFrame()
+        {
+            var router = Object.FindFirstObjectByType<GestureInput>().Router;
+            var contacts = new List<Phase>();
+            router.ToolContact += (_, phase, _) => contacts.Add(phase);
+            var toolButton = ButtonCenter("Tool Mode");
+
+            Send(1, Phase.Began, toolButton);
+            yield return null;
+            Send(1, Phase.Ended, toolButton);
+            Send(2, Phase.Began, center);
+            Send(2, Phase.Ended, center);
+            yield return null;
+            CollectionAssert.AreEqual(new[] { Phase.Began, Phase.Ended }, contacts);
+        }
+
+        [UnityTest]
+        public IEnumerator SwitchingToCameraDoesNotLeakFastTapIntoTool()
+        {
+            var router = Object.FindFirstObjectByType<GestureInput>().Router;
+            int contacts = 0;
+            router.ToolContact += (_, _, _) => contacts++;
+            var cameraButton = ButtonCenter("Camera Mode");
+            yield return TapToolButton(1);
+            Assert.That(router.Mode, Is.EqualTo(GestureMode.Tool));
+            Send(2, Phase.Began, cameraButton);
+            yield return null;
+            Send(2, Phase.Ended, cameraButton);
+            Send(3, Phase.Began, center);
+            Send(3, Phase.Ended, center);
+            yield return null;
+            Assert.That(router.Mode, Is.EqualTo(GestureMode.Camera));
+            Assert.That(contacts, Is.Zero);
+        }
+
+        [UnityTest]
+        public IEnumerator CanceledButtonPressDoesNotSelectTool()
+        {
+            var button = ButtonCenter("Tool Mode");
+            Send(1, Phase.Began, button);
+            yield return null;
+            Send(1, Phase.Canceled, button);
+            yield return null;
+            Assert.That(Object.FindFirstObjectByType<GestureInput>().Router.Mode, Is.EqualTo(GestureMode.Camera));
+        }
+
+        [UnityTest]
+        public IEnumerator ParallelMotionAtZoomLimitPreservesScaleInBothOrders()
+        {
+            var offset = Vector2.right * Screen.width * 0.1f;
+            Send(1, Phase.Began, center);
+            Send(2, Phase.Began, center + offset);
+            yield return null;
+            Send(2, Phase.Moved, center + 3 * offset);
+            yield return null;
+            float limit = view.fieldOfView;
+            Assert.That(limit, Is.LessThan(30f));
+            Send(1, Phase.Moved, center - offset);
+            Send(2, Phase.Moved, center + 2 * offset);
+            yield return null;
+            Assert.That(view.fieldOfView, Is.EqualTo(limit).Within(0.001f));
+            Send(2, Phase.Moved, center + 3 * offset);
+            Send(1, Phase.Moved, center);
+            yield return null;
+            Assert.That(view.fieldOfView, Is.EqualTo(limit).Within(0.001f));
+            Send(1, Phase.Ended, center);
+            Send(2, Phase.Ended, center + 3 * offset);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator DragOrbitsAndDoubleTapCentersTheHitPoint()
+        {
+            var initial = view.transform.rotation;
+            var end = center + Vector2.right * Screen.width * 0.2f;
+            Send(1, Phase.Began, center);
+            yield return null;
+            Send(1, Phase.Moved, end);
+            yield return null;
+            Send(1, Phase.Ended, end);
+            yield return null;
+            Assert.That(Quaternion.Angle(initial, view.transform.rotation), Is.GreaterThan(1f));
+            var target = center + Vector2.right * Screen.height * 0.06f;
+            Assert.That(Physics.Raycast(view.ScreenPointToRay(target), out var hit), Is.True);
+            // Fast pairs can arrive between two Update calls.
+            Send(2, Phase.Began, target);
+            Send(2, Phase.Ended, target);
+            Send(3, Phase.Began, target);
+            Send(3, Phase.Ended, target);
+            yield return null;
+            var projected = (Vector2)view.WorldToScreenPoint(hit.point);
+            Assert.That(Vector2.Distance(projected, center), Is.LessThan(1f));
+        }
+    }
+}

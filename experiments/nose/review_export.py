@@ -12,10 +12,11 @@ from review import ANGLES, canvas, render
 
 
 def sheet(views, output, unity, rebuilt):
-    rows = [("А0.4   /   Blender", HERE / "views/pores"),
-            ("FBX   /   Blender", views / "fbx")]
+    rows = [("Blender   /   Cycles", HERE / "views/pores")]
     if rebuilt:
-        rows.insert(1, ("Сборка   /   Blender", rebuilt.resolve() / "views/pores"))
+        rows.append(("Сборка   /   Blender", rebuilt.resolve() / "views/pores"))
+    if rebuilt or not unity:
+        rows.append(("FBX   /   Blender", views / "fbx"))
     if unity:
         rows.append(("Unity   /   URP Lit", views / "unity"))
     size, pad, title = 480, 12, 62
@@ -45,7 +46,7 @@ if __name__ == "__main__":
         raise RuntimeError("Run in background mode")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--views", type=Path, default=HERE.parents[1] / "Game/Logs/A05")
-    parser.add_argument("--unity", action="store_true", help="Require all three Unity captures")
+    parser.add_argument("--unity", action="store_true", help="Compare the approved views with three Unity captures")
     parser.add_argument("--rebuilt", type=Path, help="Include the fresh build.py output")
     args = parser.parse_args(sys.argv[sys.argv.index("--")+1:] if "--" in sys.argv else [])
     name = "unity-comparison.png" if args.unity else "fbx-comparison.png"

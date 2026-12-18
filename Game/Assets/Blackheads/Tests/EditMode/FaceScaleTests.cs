@@ -83,6 +83,7 @@ namespace Blackheads.Tests
             Assert.That(importer.optimizeMeshPolygons || importer.optimizeMeshVertices, Is.False);
             Assert.That(mesh.blendShapeCount, Is.Zero);
             Assert.That(mesh.triangles.Length, Is.EqualTo(48638 * 3));
+            Assert.That(mesh.vertices.Distinct().Count(), Is.EqualTo(24613), "Unique positions before UV splits");
             Assert.That(Vector3.Distance(mesh.bounds.min, new Vector3(-.07121045f, -.06097203f, -.02299323f)),
                 Is.LessThan(Tolerance));
             Assert.That(Vector3.Distance(mesh.bounds.max, new Vector3(.07126652f, .06413870f, .02967846f)),
@@ -170,12 +171,13 @@ namespace Blackheads.Tests
         public void MapsMatchSource(string name)
         {
             var path = "Maps/" + name + ".png";
+            var importer = (TextureImporter)AssetImporter.GetAtPath(Folder + path);
+            Assert.That(importer.textureShape, Is.EqualTo(TextureImporterShape.Texture2D), path);
             var map = AssetDatabase.LoadAssetAtPath<Texture2D>(Folder + path);
             Assert.That(map, Is.Not.Null);
             var size = name == "MicroHeight" ? 512 : 2048;
             Assert.That(map.width, Is.EqualTo(size));
             Assert.That(map.height, Is.EqualTo(size));
-            var importer = (TextureImporter)AssetImporter.GetAtPath(Folder + path);
             Assert.That(importer.sRGBTexture, Is.EqualTo(name == "Albedo"));
             Assert.That(importer.textureType, Is.EqualTo(name == "Normal"
                 ? TextureImporterType.NormalMap : TextureImporterType.Default));

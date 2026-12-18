@@ -28,16 +28,22 @@ namespace Blackheads.Face.Editor
             Directory.CreateDirectory(output);
             var scene = EditorSceneManager.NewPreviewScene();
             var active = RenderTexture.active;
-            var target = RenderTexture.GetTemporary(Size, Size, 24, RenderTextureFormat.ARGB32);
-            var image = new Texture2D(Size, Size, TextureFormat.RGB24, false);
+            var target = RenderTexture.GetTemporary(Size, Size, 24, RenderTextureFormat.ARGBFloat, RenderTextureReadWrite.Linear);
+            var image = new Texture2D(Size, Size, TextureFormat.RGBAFloat, false, true);
             var skin = new Material(shader);
             var cap = new Material(shader);
+            Texture2D previewMap = null;
             try
             {
+                previewMap = PreviewMap(Load<Texture2D>("Maps/Surface.png"));
                 skin.SetTexture("_BaseMap", Load<Texture2D>("Maps/Albedo.png"));
+                skin.SetTexture("_MetallicGlossMap", previewMap);
+                skin.SetTexture("_OcclusionMap", previewMap);
+                skin.EnableKeyword("_METALLICSPECGLOSSMAP");
+                skin.EnableKeyword("_OCCLUSIONMAP");
+                skin.SetFloat("_Smoothness", .83f);
                 skin.SetTexture("_BumpMap", Load<Texture2D>("Maps/Normal.png"));
                 skin.EnableKeyword("_NORMALMAP");
-                skin.SetFloat("_Smoothness", .43f);
                 cap.SetColor("_BaseColor", new Color(.046f, .021f, .011f).gamma);
                 cap.SetFloat("_Smoothness", .5f);
                 var nose = (GameObject)PrefabUtility.InstantiatePrefab(Load<GameObject>("Nose.fbx"), scene);
@@ -51,14 +57,18 @@ namespace Blackheads.Face.Editor
                 camera.clearFlags = CameraClearFlags.SolidColor;
                 camera.backgroundColor = new Color(.23f, .23f, .23f);
                 camera.nearClipPlane = .001f;
-                camera.farClipPlane = 1;
+                camera.farClipPlane = .24f;
                 camera.fieldOfView = Camera.FocalLengthToFieldOfView(90, 36);
                 camera.aspect = 1;
                 camera.targetTexture = target;
-                LightAt("Key", new Vector3(-82, 105, -70), 2.5f);
-                LightAt("Fill", new Vector3(102, 50, -70), .85f);
-                LightAt("Bounce", new Vector3(0, -65, -66), .2f);
-                LightAt("Rim", new Vector3(70, 80, 32), 1.3f);
+                var light = Create<Light>(scene, "Studio");
+                light.type = LightType.Directional;
+                light.intensity = 3.7f;
+                light.color = new Color(.92f, .98f, 1);
+                light.shadows = LightShadows.Hard;
+                light.shadowNearPlane = .01f;
+                var sum = new Color[Size * Size];
+                var pixels = new Color32[sum.Length];
 
                 foreach (var angle in new[] { 0, 45, 60 })
                 {
@@ -66,22 +76,37 @@ namespace Blackheads.Face.Editor
                     var direction = new Vector3(Mathf.Sin(az), -.11f, -Mathf.Cos(az)).normalized;
                     camera.transform.position = focus + direction * .146f;
                     camera.transform.LookAt(focus);
-                    camera.Render();
-                    RenderTexture.active = target;
-                    image.ReadPixels(new Rect(0, 0, Size, Size), 0, 0);
-                    image.Apply();
+                    Array.Clear(sum, 0, sum.Length);
+                    int count = 0;
+                    // Only the main light casts shadows in the mobile profile.
+                    // Sample the four Blender light disks in turn for this still.
+                    Disk(new Vector3(-82, 105, -70), 42, 32);
+                    Disk(new Vector3(102, 50, -70), 44, 16);
+                    Disk(new Vector3(0, -65, -66), 57.5f, 3);
+                    Disk(new Vector3(70, 80, 32), 35, 13);
+                    for (int i = 0; i < pixels.Length; ++i) pixels[i] = (sum[i] / count).gamma;
                     var path = Path.Combine(output, $"unity-{angle:00}.tga");
-                    WriteCapture(path, image.GetPixels32());
+                    WriteCapture(path, pixels);
                     Debug.Log($"Nose import preview {Path.GetFullPath(path)}");
-                }
 
-                void LightAt(string name, Vector3 positionMm, float intensity)
-                {
-                    var light = Create<Light>(scene, name);
-                    light.type = LightType.Directional;
-                    light.intensity = intensity;
-                    light.transform.position = positionMm * .001f;
-                    light.transform.LookAt(focus);
+                    void Disk(Vector3 centerMm, float radiusMm, int samples)
+                    {
+                        var rotation = Quaternion.LookRotation(focus - centerMm * .001f);
+                        for (int s = 0; s < samples; ++s)
+                        {
+                            float phi = 2.399963f * s; // Golden angle, repeatable spiral.
+                            float radius = radiusMm * Mathf.Sqrt((s + .5f) / samples);
+                            var offset = new Vector3(Mathf.Cos(phi), Mathf.Sin(phi), 0) * radius;
+                            light.transform.position = (centerMm + rotation * offset) * .001f;
+                            light.transform.LookAt(focus);
+                            camera.Render();
+                            RenderTexture.active = target;
+                            image.ReadPixels(new Rect(0, 0, Size, Size), 0, 0, false);
+                            var frame = image.GetPixelData<Color>(0);
+                            for (int i = 0; i < sum.Length; ++i) sum[i] += frame[i];
+                            count++;
+                        }
+                    }
                 }
             }
             finally
@@ -92,6 +117,41 @@ namespace Blackheads.Face.Editor
                 Object.DestroyImmediate(image);
                 Object.DestroyImmediate(skin);
                 Object.DestroyImmediate(cap);
+                if (previewMap != null) Object.DestroyImmediate(previewMap);
+            }
+        }
+
+        // Adapt Surface to Lit in memory. R = non-metal, G = occlusion, A = smoothness.
+        static Texture2D PreviewMap(Texture2D surface)
+        {
+            int w = surface.width, h = surface.height;
+            var previous = RenderTexture.active;
+            var target = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.Linear);
+            var map = new Texture2D(w, h, TextureFormat.RGBA32, true, true) { wrapMode = TextureWrapMode.Clamp };
+            try
+            {
+                Graphics.Blit(surface, target);
+                RenderTexture.active = target;
+                map.ReadPixels(new Rect(0, 0, w, h), 0, 0, false);
+                var data = map.GetPixelData<Color32>(0);
+                for (int i = 0; i < data.Length; ++i)
+                {
+                    var c = data[i];
+                    // Reduce the default environment light in the preview scene.
+                    data[i] = new Color32(0, (byte)(c.r * .3f), 0, (byte)(255 - c.g));
+                }
+                map.Apply(true, true);
+                return map;
+            }
+            catch
+            {
+                Object.DestroyImmediate(map);
+                throw;
+            }
+            finally
+            {
+                RenderTexture.active = previous;
+                RenderTexture.ReleaseTemporary(target);
             }
         }
 

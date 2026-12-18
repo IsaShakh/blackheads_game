@@ -45,6 +45,7 @@ namespace Blackheads.Face.Editor
             var normal = assetPath == maps + "Normal.png";
             var micro = assetPath == maps + "MicroHeight.png";
             texture.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+            texture.textureShape = TextureImporterShape.Texture2D;
             texture.convertToNormalmap = false;
             texture.flipGreenChannel = false;
             texture.sRGBTexture = assetPath == maps + "Albedo.png";

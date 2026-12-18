@@ -56,6 +56,7 @@ echo "FaceScaleTests $result ($passed passed)"
 BLACKHEADS_PREVIEW_DIR="$out" "$unity" -batchmode -projectPath "$PWD/Game" -quit \
     -executeMethod Blackheads.Face.Editor.NosePreview.Render -logFile "$out/preview.log"
 run_blender -P "$src/review_export.py" -- --views "$out" --rebuilt "$out/build" --unity
+run_blender "$src/nose.blend" -P "$src/measure_views.py" -- --views "$out" | tee "$out/views.log"
 git status --short -- Game
 echo "Review $out/unity-comparison.png and $xml"
 # Report differences after collecting the independent Unity evidence.

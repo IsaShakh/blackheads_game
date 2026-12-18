@@ -1,0 +1,27 @@
+# Unity в каталоге Game. Assets, .meta, Packages и ProjectSettings храним в Git.
+/Game/[Ll]ibrary/
+/Game/[Tt]emp/
+/Game/[Oo]bj/
+/Game/[Bb]uild/
+/Game/[Bb]uilds/
+/Game/[Ll]ogs/
+/Game/[Uu]ser[Ss]ettings/
+/Game/[Mm]emoryCaptures/
+/Game/[Rr]ecordings/
+/Game/[Tt]est[Rr]esults/
+/Game/*.apk
+/Game/*.aab
+/Game/*.ipa
+/Game/*.unitypackage
+
+# Файлы редакторов и локальное состояние IDE
+/Game/.vs/
+/Game/.idea/
+/Game/*.csproj
+/Game/*.sln
+/Game/*.slnx
+/Game/*.user
+/Game/*.userprefs
+/Game/*.pidb
+/Game/*.suo
+.DS_Store

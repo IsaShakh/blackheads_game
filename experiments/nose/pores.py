@@ -40,10 +40,15 @@ def anchor_on_skin(collection, skin, name, identifier, x, z):
     return anchor, normal
 
 
-def pressure(skin, anchor, normal, controls):
-    # Keep the central triangle stationary. The annular depression tapers to zero
-    # before the next pore and does not change the base geometry or UVs.
+# Separate the short release from the slower relaxation of the empty pore.
+OPEN = "smoothstep(.74,.82,p)"
+SETTLE = "smoothstep(.85,1,p)"
+
+
+def pressure(skin, anchor, normal, controls, radius):
+    # Keep the central triangle stationary until the root comes out.
     key = skin.shape_key_add(name=anchor.name, from_mix=False)
+    hollow = skin.shape_key_add(name="Hollow." + anchor.name, from_mix=False)
     for vertex in skin.data.vertices:
         delta = vertex.co - anchor.location
         if delta.length >= 4 or vertex.normal.dot(normal) < .7:
@@ -52,32 +57,76 @@ def pressure(skin, anchor, normal, controls):
         falloff = min(1., max(0., (r-.85)/.65), (4-r)/.65)
         depth = .32 * exp(-((r-2.12)/.91)**2) * falloff
         key.data[vertex.index].co = vertex.co - depth * vertex.normal
-    drive(key, "value", controls, anchor.name, "smoothstep(0,.5,p)*(1-smoothstep(.66,.97,p))")
+        if delta.length < 1.9:
+            depth = .33 * radius * exp(-(r/(.34 + .8*radius))**2)
+            hollow.data[vertex.index].co = vertex.co - depth * vertex.normal
+    drive(key, "value", controls, anchor.name, "smoothstep(0,.5,p)*(1-smoothstep(.66,.83,p))")
+    drive(hollow, "value", controls, anchor.name, f"{OPEN}*(1-.76*{SETTLE})")
+
+
+def inner_wall(tree, mask, source, value, label, x, y):
+    blend = tree.nodes.new("ShaderNodeMix")
+    blend.data_type = "FLOAT"
+    blend.label = label
+    blend.location = x, y
+    tree.links.new(mask, blend.inputs[0])
+    tree.links.new(source, blend.inputs[2])
+    blend.inputs[3].default_value = value
+    return blend.outputs[0]
 
 
 def pore_rims(material, controls, anchors):
-    """Local relief in the existing bump path. Nothing is painted into the maps."""
+    """Local relief, sheen and colour. Nothing is painted into the maps."""
     tree = material.node_tree
     bump = next(n for n in tree.nodes if n.label == "Background pores")
     height = bump.inputs["Height"].links[0].from_socket
+    shader = next(n for n in tree.nodes if n.label == "Clean skin")
+    base = shader.inputs["Base Color"]
+    color = base.links[0].from_socket
+    rough = shader.inputs["Roughness"].links[0].from_socket
     for i, (anchor, radius) in enumerate(anchors):
-        y = -1100 - 480*i
+        y = -1100 - 1110*i
         coords = tree.nodes.new("ShaderNodeTexCoord")
-        coords.location = -1550, y
+        coords.location = -2180, y
         coords.object = anchor
         dist = tree.nodes.new("ShaderNodeVectorMath")
         dist.operation = "LENGTH"
-        dist.location = -1310, y
+        dist.location = -1970, y
         tree.links.new(coords.outputs["Object"], dist.inputs[0])
+        size = tree.nodes.new("ShaderNodeMath")
+        size.name = "Size." + anchor.name
+        size.operation = "DIVIDE"
+        size.location = -1760, y
+        drive(size.inputs[1], "default_value", controls, anchor.name,
+              f"{radius}*(1-.52*{SETTLE})")
+        tree.links.new(dist.outputs["Value"], size.inputs[0])
+        # Map two radii onto each ramp. The outer edge is neutral in both.
+        scale = tree.nodes.new("ShaderNodeMath")
+        scale.operation = "MULTIPLY"
+        scale.location = -1540, y
+        scale.inputs[1].default_value = .5
+        tree.links.new(size.outputs[0], scale.inputs[0])
+        # Fade out the background micro-pores and the wet highlight on the
+        # exposed inner wall. Outside this pore the shared maps pass through.
+        wall = tree.nodes.new("ShaderNodeMapRange")
+        wall.interpolation_type = "SMOOTHSTEP"
+        wall.location = -1310, y-690
+        tree.links.new(scale.outputs[0], wall.inputs["Value"])
+        wall.inputs["From Min"].default_value = .14
+        wall.inputs["From Max"].default_value = .58
+        drive(wall.inputs["To Min"], "default_value", controls, anchor.name, f".93*{OPEN}")
+        wall.inputs["To Max"].default_value = 0
+        height = inner_wall(tree, wall.outputs[0], height, .5, anchor.name + " · height", -1060, y-690)
+        rough = inner_wall(tree, wall.outputs[0], rough, .68, anchor.name + " · roughness", -740, y-690)
         # A shallow basin, a raised lip and a smooth return to the original height.
         ramp = tree.nodes.new("ShaderNodeValToRGB")
         ramp.location = -1060, y
-        ramp.label = anchor.name + " · rim (mm)"
+        ramp.label = anchor.name + " · rim"
         ramp.color_ramp.interpolation = "B_SPLINE"
         for r, h in ((.76, 0), (1.1, .84), (1.36, .65), (1.89, .5)):
-            ramp.color_ramp.elements.new(radius*r).color = (h, h, h, 1)
+            ramp.color_ramp.elements.new(.5*r).color = (h, h, h, 1)
         ramp.color_ramp.elements[-1].color = (.5, .5, .5, 1)
-        tree.links.new(dist.outputs["Value"], ramp.inputs[0])
+        tree.links.new(scale.outputs[0], ramp.inputs[0])
         offset = tree.nodes.new("ShaderNodeMath")
         offset.operation = "SUBTRACT"
         offset.inputs[1].default_value = .5
@@ -86,13 +135,32 @@ def pore_rims(material, controls, anchors):
         add = tree.nodes.new("ShaderNodeMath")
         add.operation = "MULTIPLY_ADD"
         add.location = -510, y
-        add.label = "Rim." + anchor.name
+        add.name = "Rim." + anchor.name
         drive(add.inputs[1], "default_value", controls, anchor.name,
-              "2.3*(1-smoothstep(.66,.99,p))")
+              f"2.3+{OPEN}*(.9-2*{SETTLE})")
         tree.links.new(offset.outputs[0], add.inputs[0])
         tree.links.new(height, add.inputs[2])
         height = add.outputs[0]
+        # A warm inner wall and a transient blush fade back into the base map.
+        tint = tree.nodes.new("ShaderNodeValToRGB")
+        tint.location = -1060, y-350
+        tint.color_ramp.interpolation = "EASE"
+        tint.color_ramp.elements[0].color = (.43, .22, .17, 1)
+        for r, rgb in ((.29, (.68, .39, .31)), (.47, (1., .74, .66)), (.68, (1., .91, .86))):
+            tint.color_ramp.elements.new(r).color = (*rgb, 1.)
+        tree.links.new(scale.outputs[0], tint.inputs[0])
+        flush = tree.nodes.new("ShaderNodeMixRGB")
+        flush.name = "Flush." + anchor.name
+        flush.blend_type = "MULTIPLY"
+        flush.location = -510, y-350
+        drive(flush.inputs[0], "default_value", controls, anchor.name,
+              f".85*{OPEN}*(1-{SETTLE})")
+        tree.links.new(color, flush.inputs[1])
+        tree.links.new(tint.outputs[0], flush.inputs[2])
+        color = flush.outputs[0]
     tree.links.new(height, bump.inputs["Height"])
+    tree.links.new(color, base)
+    tree.links.new(rough, shader.inputs["Roughness"])
 
 
 def wax_material():
@@ -181,9 +249,9 @@ def make_plug(collection, anchor, radius, length, material, controls):
         release.data[vertex.index].co = vertex.co + Vector((-5, 5, 3.8))
     name = anchor.name
     drive(emerge, "value", controls, name, "smoothstep(.15,.74,p)")
-    drive(release, "value", controls, name, "smoothstep(.74,.97,p)")
+    drive(release, "value", controls, name, OPEN)
     for field in ("hide_render", "hide_viewport"):
-        drive(plug, field, controls, name, "p >= .97")
+        drive(plug, field, controls, name, "p >= .82")
 
 
 def make_pores(scene, skin):
@@ -199,13 +267,13 @@ def make_pores(scene, skin):
     for name in PORES:
         controls[name] = 0.
         controls.id_properties_ui(name).update(min=0., max=1., default=0., precision=3,
-            description="0 — покой, 0.5 — давление, 1 — очищено")
+            description="0 — покой, 0.5 — давление, 0.85 — открытая пора, 1 — после сужения")
     controls.update_tag()
     anchors = []
     for name, (identifier, x, z, radius, depth) in PORES.items():
         anchor, normal = anchor_on_skin(collection, skin, name, identifier, x, z)
         anchors.append((anchor, radius))
-        pressure(skin, anchor, normal, controls)
+        pressure(skin, anchor, normal, controls, radius)
         make_plug(collection, anchor, radius, depth, material, controls)
     pore_rims(skin.active_material, controls, anchors)
     bpy.ops.object.select_all(action="DESELECT")

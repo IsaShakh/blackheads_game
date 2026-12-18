@@ -35,7 +35,7 @@ unity build ./Game --target Android --execute-method Blackheads.Builds.MobileBui
 
 Обе сборки версии `0.1.0` с идентификатором `com.blackheads.prototype` получены из чистых копий [ceab5ed](https://github.com/IsaShakh/blackheads_game/commit/ceab5ed969705a65c2d02e6cf91af2acf8f2b379). В Unity 6000.3.31f1 прошли 4 теста EditMode и 21 PlayMode. Строгая проверка проекта не нашла ошибок.
 
-- Xcode собрал Release для iPhone. У приложения и UnityFramework проверена архитектура ARM64. Локальный `Blackheads.app` собран без подписи. Для установки на телефон требуется подписать сборку в Xcode.
+- Xcode собрал Release для iPhone. У приложения и UnityFramework проверена архитектура ARM64. В `Game/Builds/B0.4/Blackheads.app` осталась неподписанная сборка. Для запуска на iPhone 14 Pro Xcode отдельно собрал и подписал `ReleaseForRunning`. Подпись проверена через `codesign`.
 - APK для `arm64-v8a` прошёл проверку ZIP и подписи v2. Минимальный API — 25, целевой — 36. SHA-256 файла Ромчика — `7accea1c2d6cb3a25ce03f02add3936c1f2dfde702edd66a18153fb3eaf438e9`. Unity включила разрешение `INTERNET` в манифест. Первый запуск без сети проверяем отдельно.
 
 ## Протокол проверки
@@ -50,9 +50,17 @@ adb logcat -d -s Unity | grep -F '[InputTest]'
 
 | Телефон | SHA и ОС | Первый запуск без сети | Поворот | Приближение и отдаление |
 |---|---|---|---|---|
-| iPhone 14 Pro | — | Не проверен | — | — |
+| iPhone 14 Pro | `ceab5ed`, iOS 26.3.1 (a) | Не подтверждён | Работает | Работают |
 | iPhone 16 Pro | — | Не проверен | — | — |
 | Galaxy M32 | — | Не проверен | — | — |
+
+На iPhone 14 Pro Ромчик запустил Blackheads 0.1.0 из Xcode и подтвердил поворот одним пальцем, масштабирование двумя пальцами и появление оранжевой метки в режиме инструмента. На экране видны поверхность, три ориентира и обе кнопки. Состояние сети при первом запуске не зафиксировано. Для проверки этого пункта нужна чистая установка.
+
+Строка из консоли Xcode на iPhone 14 Pro
+
+```text
+[InputTest] 0.1.0 | iPhone15,2 | iOS 26.3.1 | 5662 MB RAM | Apple A16 GPU | 1179x2556
+```
 
 | Модификация Samsung и код модели | Android | ОЗУ | GPU | Разрешение рендеринга |
 |---|---|---|---|---|

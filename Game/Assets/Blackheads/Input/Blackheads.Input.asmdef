@@ -1,4 +1,4 @@
 {
     "name": "Blackheads.Input",
-    "references": ["Unity.InputSystem", "UnityEngine.UI"]
+    "references": ["Unity.InputSystem", "UnityEngine.UI", "Blackheads.Session"]
 }

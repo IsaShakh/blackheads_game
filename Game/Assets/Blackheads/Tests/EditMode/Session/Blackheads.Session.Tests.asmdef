@@ -1,0 +1,6 @@
+{
+    "name": "Blackheads.Session.Tests",
+    "references": ["Blackheads.Session"],
+    "includePlatforms": ["Editor"],
+    "optionalUnityReferences": ["TestAssemblies"]
+}

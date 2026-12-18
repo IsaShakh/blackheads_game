@@ -38,14 +38,15 @@ namespace Blackheads.Tests
             Assert.That(loop.Detached, Is.Null);
         }
 
-        [Test]
-        public void ReleasingOrMissingCannotStoreUpInitialResistance()
+        [TestCase(0, 1f)]
+        [TestCase(Tip, 0f)]
+        public void ReleasingOrMissingCannotStoreUpInitialResistance(int id, float pressure)
         {
             var loop = new LoopState(Tip, hardness: 1);
             for (int i = 0; i < 10; i++)
             {
                 loop.Step(Tip, 1, 0.15f, false);
-                loop.Step(i % 2 == 0 ? 0 : Tip, 0, Frame, false);
+                loop.Step(id, pressure, Frame, false);
             }
             Assert.That(loop.Progress, Is.Zero);
         }

@@ -260,6 +260,70 @@ namespace Blackheads.Tests
         }
 
         [UnityTest]
+        public IEnumerator MovingOffTipResetsResistanceEvenWhenReturningInTheSameFrame()
+        {
+            yield return TapToolButton(1);
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var router = scene.GetComponent<GestureInput>().Router;
+            var target = GameObject.Find("Reference 2").transform;
+            Vector2 tip = view.WorldToScreenPoint(target.position);
+            Vector2 miss = view.WorldToScreenPoint(target.position + Vector3.right * 0.007f);
+            float previous = Time.captureDeltaTime;
+            try
+            {
+                foreach (int fps in new[] { 30, 60 })
+                {
+                    Time.captureDeltaTime = 1f / fps;
+                    yield return null;
+                    router.Handle(2, Phase.Began, tip, 0);
+                    for (int frame = 0; frame < fps * 2 / 5; frame++) yield return null;
+                    Assert.That(scene.LastStep.Pressure, Is.GreaterThan(0.99f));
+                    Assert.That(scene.LastStep.Progress, Is.Zero);
+
+                    // Same excursion at 0.410–0.425 s, sampled in one or two updates.
+                    router.Handle(2, Phase.Moved, miss, 0.410);
+                    if (fps == 60) yield return null;
+                    router.Handle(2, Phase.Moved, tip, 0.425);
+                    for (int frame = 0; frame < fps / 10; frame++) yield return null;
+                    Assert.That(scene.LastStep.PoreId, Is.EqualTo(2));
+                    Assert.That(scene.LastStep.Progress, Is.Zero, $"Preload carried over at {fps} Hz");
+                    router.Handle(2, Phase.Ended, tip, 0.55);
+                }
+            }
+            finally
+            {
+                Time.captureDeltaTime = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator PausingImmediatelyAfterExtractionDoesNotRepeatPulse()
+        {
+            yield return TapToolButton(1);
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            Vector2 tip = view.WorldToScreenPoint(GameObject.Find("Reference 2").transform.position);
+            Send(2, Phase.Began, tip);
+            float deadline = Time.time + 2;
+            while (!scene.LastStep.DetachedThisStep && Time.time < deadline) yield return null;
+            Assert.That(scene.LastStep.DetachedThisStep, Is.True);
+
+            var previous = Time.timeScale;
+            try
+            {
+                Time.timeScale = 0;
+                yield return null;
+                Assert.That(scene.LastStep.DetachedThisStep, Is.False);
+                Assert.That(scene.LastStep.Progress, Is.EqualTo(1));
+            }
+            finally
+            {
+                Time.timeScale = previous;
+            }
+            Send(2, Phase.Ended, tip);
+            yield return null;
+        }
+
+        [UnityTest]
         public IEnumerator StationaryTouchExtractsOnceEvenAfterChangingMode()
         {
             yield return TapToolButton(1);

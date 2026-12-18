@@ -17,6 +17,7 @@ namespace Blackheads.Gestures
         private readonly Vector3 initialScale;
         private bool touching;
         private Vector3 point;
+        private float alignment;
         private float heldSeconds;
         private float pathMeters;
 
@@ -53,6 +54,10 @@ namespace Blackheads.Gestures
             if (touching) pathMeters += Vector3.Distance(position, point);
             touching = true;
             point = position;
+            float distance = Vector3.Distance(point, tip.position);
+            alignment = 1 - Mathf.SmoothStep(0, 1, distance / Radius);
+            // A finger can leave and return between two Update calls.
+            if (alignment == 0) LastStep = state.Step(0, LastStep.Pressure, 0, false);
             rim.transform.rotation = Quaternion.FromToRotation(Vector3.forward, point - surface.position);
         }
 
@@ -66,14 +71,18 @@ namespace Blackheads.Gestures
 
         public void Tick(float seconds)
         {
-            if (!touching || seconds <= 0) return;
+            if (!touching) return;
+            if (seconds <= 0)
+            {
+                // Update still runs while paused. Consume the one-frame pulse.
+                LastStep = state.Step(LastStep.PoreId, LastStep.Pressure, 0, false);
+                return;
+            }
 
             heldSeconds += seconds;
             float speed = pathMeters / seconds;
             pathMeters = 0;
             float pressure = Mathf.Clamp01(heldSeconds / RampSeconds) / (1 + speed / SlideSpeed);
-            float distance = Vector3.Distance(point, tip.position);
-            float alignment = 1 - Mathf.SmoothStep(0, 1, distance / Radius);
             // Only the aligned fraction of the contact contributes to extraction.
             // Skin pressure remains visible even on a miss.
             int id = alignment > 0 ? state.PoreId : 0;

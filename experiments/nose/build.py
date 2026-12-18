@@ -173,5 +173,11 @@ if __name__ == "__main__":
     parser.add_argument("--samples", type=int, default=48)
     parser.add_argument("--optix", action="store_true", help="Render stills on an NVIDIA GPU")
     parser.add_argument("--clay", action="store_true", help="Only rebuild the grey A0.2 reference")
+    parser.add_argument("--face", type=Path, help="Also export the rest mesh and maps to this directory")
     args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else [])
+    if args.clay and args.face:
+        parser.error("--face requires the game mesh, omit --clay")
     build(args.output.resolve(), args.size, args.samples, args.clay, args.optix)
+    if args.face:
+        from export_face import export_face
+        export_face(args.face.resolve())

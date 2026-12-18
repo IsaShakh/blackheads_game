@@ -1,7 +1,8 @@
 {
     "name": "Blackheads.Tests.EditMode",
     "references": [
-        "Unity.RenderPipelines.Universal.Runtime"
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Blackheads.Session"
     ],
     "includePlatforms": ["Editor"],
     "optionalUnityReferences": ["TestAssemblies"]

@@ -13,18 +13,23 @@ namespace Blackheads.Face.Editor
     public static class NosePreview
     {
         const string Folder = "Assets/Blackheads/Face/";
-        const int Size = 1024;
+        internal const int Size = 1024;
 
         [MenuItem("Blackheads/Render imported nose")]
         public static void Render()
+        {
+            var output = Environment.GetEnvironmentVariable("BLACKHEADS_PREVIEW_DIR")
+                ?? Path.Combine(Application.dataPath, "../Logs/A05");
+            RenderViews(output, null);
+        }
+
+        internal static void RenderViews(string output, BindingPreview bindings)
         {
             if (SystemInfo.graphicsDeviceType == GraphicsDeviceType.Null)
                 throw new InvalidOperationException("Run the preview with graphics enabled");
             var shader = Shader.Find("Universal Render Pipeline/Lit");
             if (shader == null || !shader.isSupported)
                 throw new InvalidOperationException("URP Lit is unavailable");
-            var output = Environment.GetEnvironmentVariable("BLACKHEADS_PREVIEW_DIR")
-                ?? Path.Combine(Application.dataPath, "../Logs/A05");
             Directory.CreateDirectory(output);
             var scene = EditorSceneManager.NewPreviewScene();
             var active = RenderTexture.active;
@@ -70,12 +75,18 @@ namespace Blackheads.Face.Editor
                 var sum = new Color[Size * Size];
                 var pixels = new Color32[sum.Length];
 
-                foreach (var angle in new[] { 0, 45, 60 })
+                var angles = new[] { 0, 45, 60 };
+                int details = bindings?.Count ?? 0;
+                for (int view = 0; view < angles.Length + details; ++view)
                 {
+                    int detail = view < angles.Length ? 0 : view - angles.Length + 1;
+                    int angle = detail == 0 ? angles[view] : bindings.DetailAngle(detail);
+                    var centre = detail == 0 ? focus : bindings.Position(detail);
+                    if (detail != 0) camera.fieldOfView = Camera.FocalLengthToFieldOfView(146, 3.2f);
                     float az = angle * Mathf.Deg2Rad;
                     var direction = new Vector3(Mathf.Sin(az), -.11f, -Mathf.Cos(az)).normalized;
-                    camera.transform.position = focus + direction * .146f;
-                    camera.transform.LookAt(focus);
+                    camera.transform.position = centre + direction * .146f;
+                    camera.transform.LookAt(centre);
                     Array.Clear(sum, 0, sum.Length);
                     int count = 0;
                     // Only the main light casts shadows in the mobile profile.
@@ -85,8 +96,14 @@ namespace Blackheads.Face.Editor
                     Disk(new Vector3(0, -65, -66), 57.5f, 3);
                     Disk(new Vector3(70, 80, 32), 35, 13);
                     for (int i = 0; i < pixels.Length; ++i) pixels[i] = (sum[i] / count).gamma;
-                    var path = Path.Combine(output, $"unity-{angle:00}.tga");
+                    var name = detail == 0 ? $"unity-{angle:00}" : $"detail-{detail}";
+                    var path = Path.Combine(output, name + ".tga");
                     WriteCapture(path, pixels);
+                    if (bindings != null)
+                    {
+                        bindings.Mark(camera, pixels, detail, angle);
+                        WriteCapture(Path.Combine(output, name + "-marked.tga"), pixels);
+                    }
                     Debug.Log($"Nose import preview {Path.GetFullPath(path)}");
 
                     void Disk(Vector3 centerMm, float radiusMm, int samples)

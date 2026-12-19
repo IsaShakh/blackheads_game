@@ -1,17 +1,22 @@
-# Нажатие на Tip для А1.1
+# Петля для А1.1 и А1.2
 
 [Запись TipHold.csv](Assets/Blackheads/Tests/EditMode/Session/TipHold.csv) получена в `InputTest` с виртуального экрана Unity. Тест нажимает в центр `Reference 2` и через 1,2 с отпускает палец. Цель соответствует Tip с ID 2. Запись начинается после выбора инструмента и определения точки попадания. Её можно воспроизвести без камеры, пиксельных координат и сетки носа.
 
 ## Как получить состояние петли
 
-В сборке `Blackheads.Session` доступны [LoopState и LoopResult](Assets/Blackheads/Session/LoopState.cs) и [LoopSession](Assets/Blackheads/Session/LoopSession.cs). Для одной поры создайте один экземпляр сеанса и сохраните его между касаниями. В `InputTest` готовый экземпляр доступен через `TestSurfaceView.Session`.
+В сборке `Blackheads.Session` доступны [LoopState и LoopResult](Assets/Blackheads/Session/LoopState.cs) и [LoopSession](Assets/Blackheads/Session/LoopSession.cs). Создайте один сеанс с отдельным состоянием для каждого уникального ID. Сохраните его между касаниями и переключениями камеры. В `InputTest` готовый экземпляр доступен через `TestSurfaceView.Session`.
 
 ```csharp
-var loop = new LoopSession(new LoopState(2));
+var bridge = new LoopState(1);
+var tip = new LoopState(2);
+var wing = new LoopState(3);
+var loop = new LoopSession(bridge, tip, wing);
 loop.Stepped += ApplyToSkin;
 ```
 
 Метод представления `void ApplyToSkin(LoopResult result)` получает результат каждого шага. При отключении представления снимите подписку через `loop.Stepped -= ApplyToSkin`. Ввод вызывает `loop.Step(poreId, pressure, seconds, cancelled, alignment)` один раз за шаг. Повторный вызов из представления продвинет расчёт ещё раз.
+
+В А1.2 передавайте ID видимой цели, которую определила привязка А1.1. При смене цели убирайте вмятину с предыдущей поры. Её начальное сопротивление сбрасывается, а уже достигнутый `Progress` и отделённая пробка `Detached` сохраняются в её `LoopState`. Если палец пересёк границу и вернулся между кадрами, передайте промежуточную цель или промах с нулевым временем. Для отмены передайте `cancelled = true`. Общий счёт доступен в `loop.Score`.
 
 | Поле результата | Как использовать |
 |---|---|
@@ -21,6 +26,17 @@ loop.Stepped += ApplyToSkin;
 | `DetachedThisStep` | Истина только в момент отрыва. Отделите пробку от поры один раз. Счёт, звук и тактильный отклик уже обрабатывает сеанс. |
 
 Чтобы подключить отклик, привяжите один [LoopFeedback](Assets/Blackheads/Input/LoopFeedback.cs) на отдельном объекте с `AudioSource` через `Bind(loop)`. При смене сеанса повторная привязка снимает прежние подписки. Отключённый компонент пропускает импульсы и при включении слушает только текущий сеанс. В `InputTest` привязка уже выполнена. `loop.SoundEnabled` и `loop.HapticsEnabled` независимо отключают каналы. Для визуальной проверки без звука и вибрации установите оба в `false`. Счёт и события для кожи сохранятся.
+
+## Три поры в InputTest
+
+[Тест сцены](Assets/Blackheads/Tests/PlayMode/TouchInputTests.cs) `AllThreeGuidesDetachIndependentlyAndRepeatIsSilent` частично извлекает Bridge, прерывает контакт переходом в камеру и проверяет сброс давления. Затем он очищает Wing, завершает Bridge, очищает Tip и снова удерживает Wing.
+
+| Кадров/с | ID отрывов по порядку | Итоговый счёт | Запросы звука / вибрации |
+|---:|---|---:|---:|
+| 30 | 3, 1, 2 | 3 | 3 / 3 |
+| 60 | 3, 1, 2 | 3 | 3 / 3 |
+
+Отдельно проверены переход с Tip на Bridge и обратно за один кадр, промах и отмена вторым пальцем. [Тесты сеанса](Assets/Blackheads/Tests/EditMode/Session/LoopReplayTests.cs) проверяют независимость прогресса и запрет повторяющихся ID. Это результаты с тестовой сферы в редакторе. Попадание на носу и физический отклик на телефонах проверяем в Б1.3.
 
 ## Как повторить запись
 

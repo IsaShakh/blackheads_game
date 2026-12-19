@@ -8,6 +8,80 @@ namespace Blackheads.Tests
 {
     public class LoopReplayTests
     {
+        [TestCase(30)]
+        [TestCase(60)]
+        public void ThreePoresKeepTheirOwnProgressAndShareOneScore(int fps)
+        {
+            var bridge = new LoopState(1);
+            var tip = new LoopState(2);
+            var wing = new LoopState(3);
+            var loop = new LoopSession(bridge, tip, wing);
+            float dt = 1f / fps;
+            int sounds = 0, haptics = 0, steps = 0, pulses = 0, calls = 0;
+            loop.SoundRequested += () => sounds++;
+            loop.HapticRequested += () => haptics++;
+            loop.Stepped += result =>
+            {
+                steps++;
+                if (result.DetachedThisStep) pulses++;
+            };
+
+            void Hold(int id, int frames)
+            {
+                for (int i = 0; i < frames; i++)
+                {
+                    var result = loop.Step(id, 1, dt, false);
+                    calls++;
+                    Assert.That(result.PoreId, Is.EqualTo(id));
+                    Assert.That(result.DetachedThisStep, Is.EqualTo(loop.LastStep.DetachedThisStep));
+                }
+            }
+
+            Hold(1, fps / 2);
+            float partial = bridge.Progress;
+            Assert.That(partial, Is.InRange(0.01f, 0.99f));
+            Hold(2, fps);
+            Assert.That(bridge.Progress, Is.EqualTo(partial));
+            Assert.That(wing.Progress, Is.Zero);
+            Assert.That(tip.Detached.PoreId, Is.EqualTo(2));
+            Assert.That(loop.Score, Is.EqualTo(1));
+
+            var cancelled = loop.Step(1, 1, 1, true);
+            calls++;
+            Assert.That(cancelled.Pressure, Is.Zero);
+            Assert.That(cancelled.Progress, Is.EqualTo(partial));
+            Assert.That(sounds + haptics, Is.EqualTo(2));
+            Hold(1, fps);
+            Hold(3, fps);
+            Hold(2, fps);
+            Assert.That(bridge.Detached.PoreId, Is.EqualTo(1));
+            Assert.That(wing.Detached.PoreId, Is.EqualTo(3));
+            Assert.That(loop.Score, Is.EqualTo(3));
+            Assert.That(steps, Is.EqualTo(calls));
+            Assert.That(pulses, Is.EqualTo(3));
+            Assert.That(sounds, Is.EqualTo(3));
+            Assert.That(haptics, Is.EqualTo(3));
+        }
+
+        [TestCase(2)]
+        [TestCase(0)]
+        [TestCase(99)]
+        public void LeavingAPoreResetsResistanceEvenWithoutAnElapsedFrame(int nextId)
+        {
+            var loop = new LoopSession(new LoopState(1), new LoopState(2), new LoopState(3));
+            loop.Step(1, 1, 0.2f, false);
+            var moved = loop.Step(nextId, 1, 0, false);
+            Assert.That(moved.PoreId, Is.EqualTo(nextId == 2 ? 2 : 0));
+            Assert.That(moved.Pressure, Is.EqualTo(1));
+            Assert.That(loop.Step(1, 1, 0.1f, false).Progress, Is.Zero);
+        }
+
+        [Test]
+        public void DuplicatePoreIdsAreRejected()
+        {
+            Assert.Throws<System.ArgumentException>(() => new LoopSession(new LoopState(1), new LoopState(1)));
+        }
+
         [Test]
         public void RecordedHoldDetachesTipOnceAtBothFrameRates()
         {

@@ -3,18 +3,16 @@ using UnityEngine;
 
 namespace Blackheads.Gestures
 {
-    // Calibration sphere only. Reference 2 stands in for Tip until the face is available.
+    // Calibration sphere only. The face supplies its own hit testing and presentation.
     internal sealed class TestLoop
     {
         private const float Radius = 0.006f;
         private const float RampSeconds = 0.4f;
         private const float SlideSpeed = 0.08f;
-        private readonly LoopState state = new(2);
         private readonly Transform surface;
-        private readonly Transform tip;
-        private readonly Transform plug;
+        private readonly Guide[] guides;
         private readonly LineRenderer rim;
-        private readonly Vector3 initialScale;
+        private Guide selected;
         private bool touching;
         private Vector3 point;
         private float alignment;
@@ -23,17 +21,17 @@ namespace Blackheads.Gestures
 
         public LoopSession Session { get; }
         private LoopResult LastStep => Session.LastStep;
+        private int SelectedId => selected?.State.PoreId ?? 0;
         public float Alignment => alignment;
 
         public TestLoop(Transform surface, Transform marker)
         {
-            Session = new LoopSession(state);
             this.surface = surface;
-            tip = surface.Find("Reference 2");
-            initialScale = tip.localScale;
-            plug = Object.Instantiate(tip, surface);
-            plug.name = "Tip Plug";
-            plug.gameObject.SetActive(false);
+            var bridge = new Guide(surface, 1, "Bridge");
+            var tip = new Guide(surface, 2, "Tip");
+            var wing = new Guide(surface, 3, "Wing");
+            guides = new[] { bridge, tip, wing };
+            Session = new LoopSession(bridge.State, tip.State, wing.State);
 
             // Keep the orange contact visible without obscuring the center of the ring.
             marker.localScale = Vector3.one * 0.0015f;
@@ -57,20 +55,34 @@ namespace Blackheads.Gestures
             if (touching) pathMeters += Vector3.Distance(position, point);
             touching = true;
             point = position;
-            float distance = Vector3.Distance(point, tip.position);
-            alignment = 1 - Mathf.SmoothStep(0, 1, distance / Radius);
-            // A finger can leave and return between two Update calls.
-            if (alignment == 0) Session.Step(0, LastStep.Pressure, 0, false);
+            var previous = selected;
+            selected = null;
+            float nearest = Radius;
+            foreach (var guide in guides)
+            {
+                float distance = Vector3.Distance(point, guide.Reference.position);
+                if (distance >= nearest) continue;
+                selected = guide;
+                nearest = distance;
+            }
+            alignment = 1 - Mathf.SmoothStep(0, 1, nearest / Radius);
+            // A finger can leave and return between two Update calls. Change contact
+            // immediately without advancing extraction a second time.
+            if (previous != null && previous != selected)
+                Session.Step(SelectedId, LastStep.Pressure, 0, false);
             rim.transform.rotation = Quaternion.FromToRotation(Vector3.forward, point - surface.position);
         }
 
         public void Release()
         {
+            // A tap may begin and end before the next Tick updates LastStep.
+            int releasedId = SelectedId;
             touching = false;
+            selected = null;
             alignment = 0;
             heldSeconds = 0;
             pathMeters = 0;
-            Session.Step(LastStep.PoreId, 0, 0, true);
+            Session.Step(releasedId, 0, 0, true);
         }
 
         public void Tick(float seconds)
@@ -79,7 +91,7 @@ namespace Blackheads.Gestures
             if (seconds <= 0)
             {
                 // Update still runs while paused. Consume the one-frame pulse.
-                Session.Step(LastStep.PoreId, LastStep.Pressure, 0, false);
+                Session.Step(SelectedId, LastStep.Pressure, 0, false);
                 return;
             }
 
@@ -89,26 +101,43 @@ namespace Blackheads.Gestures
             float pressure = Mathf.Clamp01(heldSeconds / RampSeconds) / (1 + speed / SlideSpeed);
             // Only the aligned fraction of the contact contributes to extraction.
             // Skin pressure remains visible even on a miss.
-            int id = alignment > 0 ? state.PoreId : 0;
-            Session.Step(id, pressure, seconds, false, alignment);
+            var result = Session.Step(SelectedId, pressure, seconds, false, alignment);
             rim.widthMultiplier = Mathf.Lerp(0.00035f, 0.0012f, pressure);
-            ShowProgress();
+            selected?.ShowProgress(surface, result);
         }
 
-        private void ShowProgress()
+        private sealed class Guide
         {
-            if (state.Progress <= 0 || (state.IsCleared && !LastStep.DetachedThisStep)) return;
-            Vector3 normal = (tip.position - surface.position).normalized;
-            Vector3 tangent = Vector3.Cross(normal, surface.up).normalized;
-            plug.gameObject.SetActive(true);
-            plug.rotation = Quaternion.FromToRotation(Vector3.up, normal);
-            plug.localScale = initialScale * 0.75f;
-            float rise = state.Progress * 0.004f;
-            plug.position = tip.position + normal * rise + tangent * (rise * state.Progress);
-            if (!LastStep.DetachedThisStep) return;
+            public readonly LoopState State;
+            public readonly Transform Reference;
+            private readonly Transform plug;
+            private readonly Vector3 initialScale;
 
-            tip.localScale = initialScale * 0.45f;
-            plug.position = tip.position + normal * 0.001f + tangent * 0.008f;
+            public Guide(Transform surface, int id, string name)
+            {
+                State = new LoopState(id);
+                Reference = surface.Find($"Reference {id}");
+                initialScale = Reference.localScale;
+                plug = Object.Instantiate(Reference, surface);
+                plug.name = name + " Plug";
+                plug.localScale = initialScale * 0.75f;
+                plug.gameObject.SetActive(false);
+            }
+
+            public void ShowProgress(Transform surface, LoopResult result)
+            {
+                if (result.Progress <= 0 || (State.IsCleared && !result.DetachedThisStep)) return;
+                Vector3 normal = (Reference.position - surface.position).normalized;
+                Vector3 tangent = Vector3.Cross(normal, surface.up).normalized;
+                plug.gameObject.SetActive(true);
+                plug.rotation = Quaternion.FromToRotation(Vector3.up, normal);
+                float rise = result.Progress * 0.004f;
+                plug.position = Reference.position + normal * rise + tangent * (rise * result.Progress);
+                if (!result.DetachedThisStep) return;
+
+                Reference.localScale = initialScale * 0.45f;
+                plug.position = Reference.position + normal * 0.001f + tangent * 0.008f;
+            }
         }
     }
 }

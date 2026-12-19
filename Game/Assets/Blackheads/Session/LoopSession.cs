@@ -1,13 +1,25 @@
 using System;
+using System.Collections.Generic;
 
 namespace Blackheads.Session
 {
-    // One active pore. Live input and the replay use the same time and feedback path.
+    // Only the selected pore advances. All contacts share one score and feedback path.
     public sealed class LoopSession
     {
-        private readonly LoopState pore;
+        private readonly Dictionary<int, LoopState> pores = new();
+        private LoopState active;
 
-        public LoopSession(LoopState pore) => this.pore = pore ?? throw new ArgumentNullException(nameof(pore));
+        public LoopSession(LoopState pore, params LoopState[] additionalPores)
+        {
+            active = pore ?? throw new ArgumentNullException(nameof(pore));
+            pores.Add(pore.PoreId, pore);
+            if (additionalPores == null) throw new ArgumentNullException(nameof(additionalPores));
+            foreach (var other in additionalPores)
+            {
+                if (other == null) throw new ArgumentNullException(nameof(additionalPores));
+                pores.Add(other.PoreId, other);
+            }
+        }
 
         public LoopResult LastStep { get; private set; }
         public int Score { get; private set; }
@@ -19,7 +31,13 @@ namespace Blackheads.Session
 
         public LoopResult Step(int poreId, float pressure, float seconds, bool cancelled, float alignment = 1)
         {
-            var result = pore.Step(poreId, pressure, seconds * Math.Clamp(alignment, 0, 1), cancelled);
+            // A miss goes through LoopState's normal miss path, including skin pressure.
+            if (pores.TryGetValue(poreId, out var target) && target != active)
+            {
+                active.ResetResistance();
+                active = target;
+            }
+            var result = active.Step(poreId, pressure, seconds * Math.Clamp(alignment, 0, 1), cancelled);
             LastStep = result;
             if (result.DetachedThisStep)
             {

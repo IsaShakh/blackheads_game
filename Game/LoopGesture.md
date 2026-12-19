@@ -44,6 +44,33 @@ loop.Stepped += ApplyToSkin;
 
 Отдельно проверены переход с Tip на Bridge и обратно за один кадр, промах и отмена вторым пальцем. [Тесты сеанса](Assets/Blackheads/Tests/EditMode/Session/LoopReplayTests.cs) проверяют независимость прогресса и запрет повторяющихся ID. Это результаты с тестовой сферы в редакторе. Попадание на носу и физический отклик на телефонах проверяем в Б1.3.
 
+## Подбор салфеткой для Б2.1
+
+Создайте один [TissueSweep](Assets/Blackheads/Session/TissueSweep.cs) на весь сеанс. После отрыва передайте в `Track` объект `LoopState.Detached` и положение свободной пробки. Обновляйте положение, если пробка сместилась. Идентификатор берётся из `DetachedPlug.PoreId`. Новый мазок использует тот же экземпляр `TissueSweep`.
+
+Координаты задаются в локальной системе головы, расстояния — в метрах. Сборка `Blackheads.Session` использует `System.Numerics.Vector3`. Пример передачи локальных векторов из Unity
+
+```csharp
+static System.Numerics.Vector3 Point(UnityEngine.Vector3 v) => new(v.x, v.y, v.z);
+
+// Один раз при создании сеанса.
+var sweep = new TissueSweep();
+
+// После отрыва и при перемещении свободной пробки.
+sweep.Track(pore.Detached, Point(plugLocal));
+
+// Для каждого отрезка непрерывного мазка.
+var ids = sweep.Collect(Point(previousLocal), Point(currentLocal), radiusMeters);
+```
+
+При первом касании передайте текущую точку дважды. После отмены или потери контакта начните новый отрезок с нового касания. Это исключает подбор на пути между разными жестами.
+
+Метод возвращает только впервые подобранные ID. Точное касание краем засчитывается. Список сохраняется после следующих вызовов, порядок ID не задан. Повторный `Track` уже собранного ID игнорируется. Подбор не вызывает `LoopSession.Step` и не начисляет очки.
+
+Для складок передайте четвёртым аргументом `Collect` функцию `bool IsVisible(int poreId)`. Если она вернёт `false`, пробка останется на поверхности. Без фильтра учитывается только расстояние в 3D. В Б2.1 нужно связать фильтр с реальной поверхностью, передать графике ID и место контакта на ткани, добавить шорох по скорости.
+
+В [TissueSweepTests](Assets/Blackheads/Tests/EditMode/Session/TissueSweepTests.cs) салфетка радиусом 2 мм проходит за один шаг 20 мм. На расстоянии 2 мм от пути лежит Tip, на расстоянии 2,1 мм с другой стороны — Wing. Первый проход возвращает `[2]`, обратный — `[]`. При отдельном касании Wing возвращается `[3]`. Счёт остаётся равным 2. Это проверка на искусственных координатах.
+
 ## Как повторить запись
 
 В Unity Test Runner запустите EditMode → [LoopReplayTests](Assets/Blackheads/Tests/EditMode/Session/LoopReplayTests.cs) → `RecordedHoldDetachesTipOnceAtBothFrameRates`. Для новой записи запустите PlayMode → [TouchInputTests](Assets/Blackheads/Tests/PlayMode/TouchInputTests.cs) → `RecordTipHoldAndCheckFeedback`. В выходных данных теста есть CSV от заголовка `frame60` до строки отпускания.

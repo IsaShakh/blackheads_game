@@ -174,12 +174,15 @@ namespace Blackheads.Face.Editor
 
         // The project omits Unity's image conversion module. Uncompressed TGA
         // stores rows bottom-up, exactly like Texture2D.GetPixels32().
-        static void WriteCapture(string path, Color32[] pixels)
+        internal static void WriteCapture(string path, Color32[] pixels, int width = Size, int height = Size)
         {
+            if (pixels.Length != width * height) throw new ArgumentException("Capture dimensions");
             var bytes = new byte[18 + pixels.Length * 3];
             bytes[2] = 2; // True color, no palette.
-            bytes[12] = bytes[14] = (byte)(Size & 255);
-            bytes[13] = bytes[15] = (byte)(Size >> 8);
+            bytes[12] = (byte)(width & 255);
+            bytes[13] = (byte)(width >> 8);
+            bytes[14] = (byte)(height & 255);
+            bytes[15] = (byte)(height >> 8);
             bytes[16] = 24;
             int offset = 18;
             int low = 255, high = 0, magenta = 0;

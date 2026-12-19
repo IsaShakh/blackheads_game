@@ -1,3 +1,4 @@
 # Unity rewrites empty YAML fields with a trailing space on reimport.
 Nose.fbx.meta whitespace=-blank-at-eol
 Maps/*.png.meta whitespace=-blank-at-eol
+Studio.bytes binary

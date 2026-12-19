@@ -1,0 +1,96 @@
+using Blackheads.Session;
+using UnityEngine;
+
+namespace Blackheads.Face
+{
+    // One instance per anchor. Progress belongs to LoopSession. Only the release
+    // and recovery after its one-shot event run on a presentation clock.
+    public sealed class PoreMotion
+    {
+        public readonly FaceBinding.Target Target;
+        public readonly float RadiusMm, LengthMm;
+        public readonly Vector3 Right, Up;
+        public float Phase { get; private set; }
+        public bool Detached { get; private set; }
+        public float Opening => Ease(.36f, .68f, Phase);
+        public float Recovery => Ease(.85f, 1, Phase);
+        public float WallDepthMm => LengthMm * .955f * Opening * (1 - Recovery) * (1 - Recovery);
+
+        float elapsed;
+        readonly Mesh mesh;
+        readonly Vector3[] rest, points, emerge, seat;
+        readonly MeshRenderer renderer;
+
+        public PoreMotion(FaceBinding.Target target, Mesh copy)
+        {
+            Target = target;
+            (RadiusMm, LengthMm) = target.Id switch
+            {
+                1 => (.36f, 1.65f),
+                2 => (.45f, 1.95f),
+                3 => (.51f, 2.15f),
+                _ => throw new System.ArgumentOutOfRangeException(nameof(target))
+            };
+            // Blender track Z, up Y after the (X,Z,Y) axis exchange.
+            Right = Vector3.Cross(target.Normal, Vector3.up).normalized;
+            Up = Vector3.Cross(Right, target.Normal);
+            mesh = copy;
+            renderer = target.Plug.GetComponent<MeshRenderer>();
+            rest = copy.vertices;
+            points = new Vector3[rest.Length];
+            emerge = new Vector3[rest.Length];
+            seat = new Vector3[rest.Length];
+
+            // Port the approved Emerge and SeatedRoot shape keys from pores.py.
+            // FBX already contains the basis and per-vertex pigment in head space.
+            for (int i = 0; i < rest.Length; ++i)
+            {
+                var d = (rest[i] - target.Position) * 1000;
+                float x = Vector3.Dot(d, Right), y = Vector3.Dot(d, Up);
+                float t = 1 + Vector3.Dot(d, target.Normal) / LengthMm;
+                float bend = Mathf.Clamp01(t) * Mathf.Clamp01(t);
+                float root = 1 - Mathf.Clamp01(t);
+                float lift = .94f * LengthMm + (-.21f + .66f * x - .21f * y) * bend;
+                emerge[i] = Offset((-.31f * LengthMm * t - .25f * x) * bend, .31f * bend, lift);
+                seat[i] = Offset(0, -.49f * RadiusMm, -.15f * LengthMm) * (root * root);
+            }
+        }
+
+        Vector3 Offset(float x, float y, float z) => (Right * x + Up * y + Target.Normal * z) * .001f;
+        static float Ease(float a, float b, float t) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, t));
+
+        internal void Apply(LoopResult result)
+        {
+            if (Detached) return;
+            Detached = result.DetachedThisStep;
+            // Keep the root seated until the session actually detaches it.
+            Pose(.74f * result.Progress);
+        }
+
+        internal void Advance(float dt)
+        {
+            if (!Detached || Phase >= 1) return;
+            elapsed += dt;
+            // Lift clear first, then hold the cavity open before contracting.
+            Pose(elapsed < .22f ? Mathf.Lerp(.74f, .85f, elapsed / .22f)
+                : Mathf.Lerp(.85f, 1, (elapsed - .68f) / 1.6f));
+        }
+
+        void Pose(float phase)
+        {
+            if (phase == Phase) return;
+            Phase = phase;
+            renderer.enabled = phase < .82f;
+            if (!renderer.enabled) return;
+            float lift = Ease(.15f, .74f, phase);
+            float trail = Ease(.50f, .625f, phase) * (1 - Ease(.64f, .765f, phase));
+            var release = Offset(0, 0, .34f * LengthMm) * Ease(.735f, .785f, phase)
+                + Offset(-5, 5, 3.8f - .34f * LengthMm) * Ease(.76f, .82f, phase);
+            for (int i = 0; i < rest.Length; ++i)
+                points[i] = rest[i] + emerge[i] * lift + seat[i] * trail + release;
+            mesh.vertices = points;
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+        }
+    }
+}

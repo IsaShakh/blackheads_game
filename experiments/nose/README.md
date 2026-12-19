@@ -1,5 +1,7 @@
 # А0.4 · Три независимые поры
 
+**А1.1** · [Привязки в Unity и проверка повторного импорта](BINDINGS.md) · [Общий вид](views/bindings.png) · [Крупные планы](views/bindings-detail.png)
+
 **А0.5** · [Экспорт, проверка масштаба и инструкция для Mac](EXPORT.md) · [Blender и Unity](views/unity-comparison.png) · [Обратный импорт FBX](views/fbx-comparison.png)
 
 [Извлечение Tip в замедлении, 6 секунд](views/contact.mp4) · [Все три поры, 21 секунда](views/pores.mp4) · Крупные планы [0°](views/states-00.png), [45°](views/states-45.png), [60°](views/states-60.png)

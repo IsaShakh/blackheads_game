@@ -1,0 +1,5 @@
+{
+    "name": "Blackheads.Face.Editor",
+    "references": ["Blackheads.Face"],
+    "includePlatforms": ["Editor"]
+}

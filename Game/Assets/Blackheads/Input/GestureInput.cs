@@ -21,6 +21,8 @@ namespace Blackheads.Gestures
         private Rect safeArea;
         private Vector2Int resolution;
 
+        internal RectTransform SafeAreaPanel => safeAreaPanel;
+
         public GestureRouter Router => router ??= new GestureRouter(
             Screen.dpi > 0 ? Screen.dpi * 0.08f : 16f);
 
@@ -78,6 +80,8 @@ namespace Blackheads.Gestures
             {
                 var target = InterfaceAt(point);
                 var button = target ? target.GetComponentInParent<Button>() : null;
+                // uGUI owns the diagnostics finger. Never count it as a second gameplay touch.
+                if (button && button.GetComponentInParent<LoopDiagnostics>()) return;
                 if (button && button.IsInteractable() && (button == cameraButton || button == toolButton))
                     buttonPresses[id] = button;
                 Router.Handle(id, phase, point, time, overUi: target != null);

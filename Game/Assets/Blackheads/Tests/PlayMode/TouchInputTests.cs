@@ -252,6 +252,115 @@ namespace Blackheads.Tests
             Assert.That(scene.Session.Score, Is.Zero);
         }
 
+        private static string Readout(string name) => GameObject.Find("Diagnostic " + name).GetComponent<Text>().text;
+
+        private IEnumerator ToggleDiagnostics(int finger)
+        {
+            var button = ButtonCenter("Diagnostics Toggle");
+            Send(finger, Phase.Began, button);
+            yield return null;
+            Send(finger, Phase.Ended, button);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator DiagnosticsFollowSessionAndIgnoreTouchesOnReadouts()
+        {
+            Assert.That(GameObject.Find("Diagnostics Toggle"), Is.Not.Null, "Missing test diagnostics");
+            Assert.That(GameObject.Find("Diagnostics Panel"), Is.Null);
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            yield return ToggleDiagnostics(1);
+            Assert.That(GameObject.Find("Diagnostics Panel"), Is.Not.Null);
+            Assert.That(Readout("Mode"), Is.EqualTo("Камера"));
+            Assert.That(Readout("Score"), Is.EqualTo("Счёт 0"));
+            Assert.That(Readout("Detach"), Is.EqualTo("Отрыв —"));
+
+            // Drag across a readout. It must still reach the camera.
+            var rotation = view.transform.rotation;
+            var rect = (RectTransform)GameObject.Find("Diagnostic Pressure").transform;
+            Vector2 start = RectTransformUtility.WorldToScreenPoint(null, rect.TransformPoint(rect.rect.center));
+            Send(2, Phase.Began, start);
+            yield return null;
+            Send(2, Phase.Moved, start + Vector2.left * (Screen.width * 0.2f));
+            yield return null;
+            Send(2, Phase.Ended, start);
+            yield return null;
+            Assert.That(Quaternion.Angle(rotation, view.transform.rotation), Is.Positive);
+
+            var result = scene.Session.Step(3, 0.75f, 0.6f, false);
+            yield return null;
+            Assert.That(Readout("Pore"), Is.EqualTo("ID 3  Wing"));
+            Assert.That(Readout("Pressure"), Is.EqualTo("75%"));
+            Assert.That(Readout("Progress"), Is.EqualTo($"{Mathf.RoundToInt(result.Progress * 100)}%"));
+            Assert.That(scene.Session.LastStep.Progress, Is.EqualTo(result.Progress));
+
+            // The detachment can be followed by a release before the next render.
+            scene.Session.Step(3, 1, 1, false);
+            scene.Session.Step(3, 0, 0, true);
+            scene.Session.Step(0, 0.5f, 0, false);
+            yield return null;
+            Assert.That(Readout("Pore"), Is.EqualTo("ID —"));
+            Assert.That(Readout("Progress"), Is.EqualTo("0%"));
+            Assert.That(Readout("Detach"), Is.EqualTo("Отрыв ID 3"));
+            Assert.That(Readout("Score"), Is.EqualTo("Счёт 1"));
+            yield return ToggleDiagnostics(4);
+            Assert.That(GameObject.Find("Diagnostics Panel"), Is.Null);
+            scene.Session.Step(1, 1, 1, false);
+            scene.Session.Step(1, 0, 0, true);
+            yield return ToggleDiagnostics(5);
+            Assert.That(Readout("Detach"), Is.EqualTo("Отрыв ID 1"));
+            Assert.That(Readout("Score"), Is.EqualTo("Счёт 2"));
+            yield return new WaitForSecondsRealtime(0.6f);
+            Assert.That(Readout("FPS"), Does.Match("^[1-9][0-9]* FPS$"));
+        }
+
+        [UnityTest]
+        public IEnumerator ToggleDuringHoldPreservesGestureAndFeedback([ValueSource(nameof(FrameRates))] int fps)
+        {
+            Assert.That(GameObject.Find("Diagnostics Toggle"), Is.Not.Null, "Missing test diagnostics");
+            var previous = Time.captureDeltaTime;
+            try
+            {
+                Time.captureDeltaTime = 1f / fps;
+                yield return TapToolButton(1);
+                var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+                int pulses = 0, sounds = 0, haptics = 0, detachedAt = 0;
+                scene.Session.SoundRequested += () => sounds++;
+                scene.Session.HapticRequested += () => haptics++;
+                scene.Session.Stepped += step => { if (step.DetachedThisStep) pulses++; };
+                var button = ButtonCenter("Diagnostics Toggle");
+                Vector2 tip = view.WorldToScreenPoint(GameObject.Find("Reference 2").transform.position);
+                Send(2, Phase.Began, tip);
+                for (int frame = 1; frame <= fps * 6 / 5; frame++)
+                {
+                    if (frame == 3 || frame == 9 || frame == 15) Send(3, Phase.Began, button);
+                    if (frame == 4 || frame == 10 || frame == 16) Send(3, Phase.Ended, button);
+                    yield return null;
+                    if (frame == 6 || frame == 18) Assert.That(Readout("Mode"), Is.EqualTo("Инструмент"));
+                    if (frame == 12) Assert.That(GameObject.Find("Diagnostics Panel"), Is.Null);
+                    Assert.That(scene.LastStep.PoreId, Is.EqualTo(2), $"Contact lost on frame {frame}");
+                    Assert.That(scene.LastStep.Pressure, Is.Positive);
+                    if (scene.LastStep.DetachedThisStep) detachedAt = frame;
+                }
+                Assert.That(detachedAt, Is.EqualTo(fps == 30 ? 28 : 56));
+                Assert.That((pulses, sounds, haptics, scene.Session.Score), Is.EqualTo((1, 1, 1, 1)));
+                Assert.That(Readout("Detach"), Is.EqualTo("Отрыв ID 2"));
+                Assert.That(Readout("Pressure"), Is.EqualTo("100%"));
+                Assert.That(Readout("Progress"), Is.EqualTo("100%"));
+                Send(2, Phase.Ended, tip);
+                yield return null;
+                yield return null;
+                Assert.That(Readout("Pressure"), Is.EqualTo("0%"));
+                Assert.That(Readout("Score"), Is.EqualTo("Счёт 1"));
+                TestContext.WriteLine($"{fps} Hz, three toggles, detached at frame {detachedAt}, " +
+                                      $"score {scene.Session.Score}, sound {sounds}, haptics {haptics}");
+            }
+            finally
+            {
+                Time.captureDeltaTime = previous;
+            }
+        }
+
         private static readonly int[] FrameRates = { 30, 60 };
 
         [UnityTest]

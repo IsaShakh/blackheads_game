@@ -27,6 +27,12 @@ loop.Stepped += ApplyToSkin;
 
 Чтобы подключить отклик, привяжите один [LoopFeedback](Assets/Blackheads/Input/LoopFeedback.cs) на отдельном объекте с `AudioSource` через `Bind(loop)`. При смене сеанса повторная привязка снимает прежние подписки. Отключённый компонент пропускает импульсы и при включении слушает только текущий сеанс. В `InputTest` привязка уже выполнена. `loop.SoundEnabled` и `loop.HapticsEnabled` независимо отключают каналы. Для визуальной проверки без звука и вибрации установите оба в `false`. Счёт и события для кожи сохранятся.
 
+## Диагностика для Б1.3
+
+В `InputTest` [панель](Assets/Blackheads/Input/LoopDiagnostics.cs) уже подключена и по умолчанию свёрнута. В другой тестовой сцене один раз при создании сеанса вызовите `LoopDiagnostics.Attach(input, loop)` с компонентом `GestureInput` из Tools и тем же экземпляром `LoopSession`. Сам префаб панель не создаёт.
+
+Панель читает `LastStep`, `Score` и `Router.Mode`. Событие `Stepped` сохраняет для показа ID последнего отрыва, даже если до вывода кадра пришёл следующий шаг. Длительность `DetachedThisStep` остаётся равной одному шагу. [Порядок ручной проверки](README.md#диагностика-в-inputtest).
+
 ## Три поры в InputTest
 
 [Тест сцены](Assets/Blackheads/Tests/PlayMode/TouchInputTests.cs) `AllThreeGuidesDetachIndependentlyAndRepeatIsSilent` частично извлекает Bridge, прерывает контакт переходом в камеру и проверяет сброс давления. Затем он очищает Wing, завершает Bridge, очищает Tip и снова удерживает Wing.

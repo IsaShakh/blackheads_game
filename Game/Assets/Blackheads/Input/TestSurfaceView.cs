@@ -29,7 +29,9 @@ namespace Blackheads.Gestures
             loop = new TestLoop(surface.transform, marker);
             gameObject.AddComponent<LoopFeedback>().Bind(Session);
             distance = Vector3.Distance(view.transform.position, pivot);
-            router = GetComponent<GestureInput>().Router;
+            var input = GetComponent<GestureInput>();
+            router = input.Router;
+            LoopDiagnostics.Attach(input, Session);
         }
 
         private void Start()

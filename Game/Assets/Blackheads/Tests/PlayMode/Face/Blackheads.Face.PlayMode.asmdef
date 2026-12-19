@@ -1,0 +1,5 @@
+{
+    "name": "Blackheads.Face.PlayMode",
+    "references": ["Blackheads.Input", "Blackheads.Face", "Blackheads.Session", "Unity.InputSystem", "UnityEngine.UI"],
+    "optionalUnityReferences": ["TestAssemblies"]
+}

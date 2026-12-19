@@ -68,6 +68,7 @@ namespace Blackheads.Face
         readonly MeshFilter skin;
         readonly Mesh rest;
         public int Count => targets.Count;
+        internal string MeshHash { get; private set; }
         public bool TryGetTarget(int poreId, out Target target) => targets.TryGetValue(poreId, out target);
 
         public static FaceBinding Load(Transform head, string anchorsJson, string bindingsJson)
@@ -77,7 +78,7 @@ namespace Blackheads.Face
             Require(data.meshVersion == source.meshVersion, "meshVersion changed. Recheck the export and regenerate bindings.");
             var surface = new Surface(head);
             Require(data.unityMeshSha256 == surface.Fingerprint(), "Unity mesh changed. Recheck the import and regenerate bindings.");
-            return new FaceBinding(head, source, surface, data.entries);
+            return new FaceBinding(head, source, surface, data.entries) { MeshHash = data.unityMeshSha256 };
         }
 
         FaceBinding(Transform head, Source source, Surface surface, Entry[] entries)

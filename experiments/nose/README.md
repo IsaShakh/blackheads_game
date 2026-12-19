@@ -1,5 +1,7 @@
 # А0.4 · Три независимые поры
 
+**А1.2** · [Петля в Unity и передача для Б1.3](LOOP.md) · [Видео](views/loop.mp4) · [Кадры при 60°](views/loop-60.png) · [Сравнение с Blender](views/loop-comparison.png)
+
 **А1.1** · [Привязки в Unity и проверка повторного импорта](BINDINGS.md) · [Общий вид](views/bindings.png) · [Крупные планы](views/bindings-detail.png)
 
 **А0.5** · [Экспорт, проверка масштаба и инструкция для Mac](EXPORT.md) · [Blender и Unity](views/unity-comparison.png) · [Обратный импорт FBX](views/fbx-comparison.png)

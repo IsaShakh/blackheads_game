@@ -63,6 +63,8 @@ namespace Blackheads.Session
             travelSeconds = depthMeters / MetersPerSecond;
         }
 
+        internal void ResetResistance() => preload = 0;
+
         public LoopResult Step(int poreId, float pressure, float deltaSeconds, bool cancelled)
         {
             // Zero means skin outside the pore. It still receives pressure.
@@ -70,7 +72,7 @@ namespace Blackheads.Session
             pressure = cancelled || !float.IsFinite(pressure) ? 0 : Math.Clamp(pressure, 0, 1);
             if (!hit || pressure == 0)
             {
-                preload = 0;
+                ResetResistance();
                 return new LoopResult(hit ? PoreId : 0, pressure, hit ? Progress : 0, false);
             }
 

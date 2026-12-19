@@ -230,13 +230,83 @@ namespace Blackheads.Tests
             yield return null;
         }
 
+        private static readonly int[] FrameRates = { 30, 60 };
+
         [UnityTest]
-        public IEnumerator LoopIgnoresOtherGuidesAndCancelsWhenSecondFingerArrives()
+        public IEnumerator AllThreeGuidesDetachIndependentlyAndRepeatIsSilent(
+            [ValueSource(nameof(FrameRates))] int fps)
+        {
+            float previous = Time.captureDeltaTime;
+            try
+            {
+                Time.captureDeltaTime = 1f / fps;
+                yield return TapToolButton(1);
+                var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+                var detached = new List<int>();
+                int sounds = 0, haptics = 0;
+                scene.Session.SoundRequested += () => sounds++;
+                scene.Session.HapticRequested += () => haptics++;
+                scene.Session.Stepped += step =>
+                {
+                    if (step.DetachedThisStep) detached.Add(step.PoreId);
+                };
+
+                // Cancel a partial Bridge extraction by switching to the camera.
+                Vector2 bridge = view.WorldToScreenPoint(GameObject.Find("Reference 1").transform.position);
+                Send(2, Phase.Began, bridge);
+                for (int frame = 0; frame < fps * 2 / 3; frame++) yield return null;
+                float partial = scene.LastStep.Progress;
+                Assert.That(partial, Is.InRange(0.01f, 0.99f));
+                var bridgePlug = GameObject.Find("Bridge Plug").transform;
+                var before = bridgePlug.position;
+                var router = scene.GetComponent<GestureInput>().Router;
+                router.SetMode(GestureMode.Camera);
+                Assert.That(scene.LastStep.Pressure, Is.Zero);
+                Assert.That(scene.LastStep.Progress, Is.EqualTo(partial));
+                Send(2, Phase.Ended, bridge);
+                yield return null;
+                Assert.That(sounds + haptics + scene.Session.Score, Is.Zero);
+                yield return TapToolButton(3);
+
+                foreach (int id in new[] { 3, 1, 2, 3 })
+                {
+                    var target = GameObject.Find($"Reference {id}").transform;
+                    Vector2 position = view.WorldToScreenPoint(target.position);
+                    if (id == 1) Assert.That(bridgePlug.position, Is.EqualTo(before));
+                    Send(2, Phase.Began, position);
+                    yield return null;
+                    Assert.That(scene.LastStep.PoreId, Is.EqualTo(id));
+                    if (id == 1)
+                        Assert.That(scene.LastStep.Progress, Is.GreaterThanOrEqualTo(partial));
+                    for (int frame = 0; frame < fps; frame++) yield return null;
+                    Assert.That(scene.LastStep.Progress, Is.EqualTo(1));
+                    Send(2, Phase.Ended, position);
+                    yield return null;
+                    Assert.That(scene.LastStep.Pressure, Is.Zero);
+                }
+                CollectionAssert.AreEqual(new[] { 3, 1, 2 }, detached);
+                Assert.That(scene.Session.Score, Is.EqualTo(3));
+                Assert.That(sounds, Is.EqualTo(3));
+                Assert.That(haptics, Is.EqualTo(3));
+                TestContext.WriteLine($"{fps} Hz, IDs {string.Join(",", detached)}, score {scene.Session.Score}, " +
+                                      $"sound {sounds}, haptics {haptics}");
+                foreach (string name in new[] { "Bridge Plug", "Tip Plug", "Wing Plug" })
+                    Assert.That(GameObject.Find(name), Is.Not.Null, name);
+            }
+            finally
+            {
+                Time.captureDeltaTime = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator LoopMissesBareSkinAndCancelsWhenSecondFingerArrives()
         {
             yield return TapToolButton(1);
             var scene = Object.FindFirstObjectByType<TestSurfaceView>();
-            Vector2 other = view.WorldToScreenPoint(GameObject.Find("Reference 1").transform.position);
-            Vector2 tip = view.WorldToScreenPoint(GameObject.Find("Reference 2").transform.position);
+            var target = GameObject.Find("Reference 2").transform;
+            Vector2 other = view.WorldToScreenPoint(target.position + Vector3.right * 0.007f);
+            Vector2 tip = view.WorldToScreenPoint(target.position);
             Send(2, Phase.Began, other);
             yield return null;
             Assert.That(scene.LastStep.PoreId, Is.Zero);
@@ -268,10 +338,12 @@ namespace Blackheads.Tests
             var router = scene.GetComponent<GestureInput>().Router;
             var target = GameObject.Find("Reference 2").transform;
             Vector2 tip = view.WorldToScreenPoint(target.position);
+            Vector2 bridge = view.WorldToScreenPoint(GameObject.Find("Reference 1").transform.position);
             Vector2 miss = view.WorldToScreenPoint(target.position + Vector3.right * 0.007f);
             float previous = Time.captureDeltaTime;
             try
             {
+                foreach (int otherId in new[] { 0, 1 })
                 foreach (int fps in new[] { 30, 60 })
                 {
                     Time.captureDeltaTime = 1f / fps;
@@ -282,8 +354,12 @@ namespace Blackheads.Tests
                     Assert.That(scene.LastStep.Progress, Is.Zero);
 
                     // Same excursion at 0.410–0.425 s, sampled in one or two updates.
-                    router.Handle(2, Phase.Moved, miss, 0.410);
-                    if (fps == 60) yield return null;
+                    router.Handle(2, Phase.Moved, otherId == 1 ? bridge : miss, 0.410);
+                    if (fps == 60)
+                    {
+                        yield return null;
+                        Assert.That(scene.LastStep.PoreId, Is.EqualTo(otherId));
+                    }
                     router.Handle(2, Phase.Moved, tip, 0.425);
                     for (int frame = 0; frame < fps / 10; frame++) yield return null;
                     Assert.That(scene.LastStep.PoreId, Is.EqualTo(2));

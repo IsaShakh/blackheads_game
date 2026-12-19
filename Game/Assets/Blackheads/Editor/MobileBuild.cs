@@ -3,12 +3,18 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
+using UnityEngine;
 
 namespace Blackheads.Builds
 {
     public static class MobileBuild
     {
-        public static void BuildInputTest()
+        public static void BuildInputTest() => Build("Assets/Blackheads/Input/InputTest.unity");
+
+        public static void BuildSelectedScene() => Build(Environment.GetEnvironmentVariable("BLACKHEADS_SCENE"));
+
+        private static void Build(string scene)
         {
             var target = EditorUserBuildSettings.activeBuildTarget;
             if (target != BuildTarget.Android && target != BuildTarget.iOS)
@@ -24,6 +30,20 @@ namespace Blackheads.Builds
                 !output.EndsWith(".apk", StringComparison.OrdinalIgnoreCase))
                 throw new BuildFailedException("Android output must end in .apk.");
 
+            if (string.IsNullOrEmpty(scene) || !scene.StartsWith("Assets/", StringComparison.Ordinal) ||
+                !scene.EndsWith(".unity", StringComparison.Ordinal) || !AssetDatabase.LoadAssetAtPath<SceneAsset>(scene))
+                throw new BuildFailedException($"Missing or invalid scene: {scene}");
+
+            var selected = EditorSceneManager.OpenScene(scene, OpenSceneMode.Single);
+            foreach (var root in selected.GetRootGameObjects())
+            foreach (var node in root.GetComponentsInChildren<Transform>(true))
+            {
+                var item = node.gameObject;
+                if (PrefabUtility.IsPrefabAssetMissing(item) || GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(item) > 0)
+                    throw new BuildFailedException($"{scene}: missing prefab or script on {item.name}.");
+            }
+
+            Debug.Log($"[MobileBuild] {target} | {scene} | {output}");
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var bundle = EditorUserBuildSettings.buildAppBundle;
             var export = EditorUserBuildSettings.exportAsGoogleAndroidProject;
@@ -37,13 +57,13 @@ namespace Blackheads.Builds
 
                 var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
                 {
-                    scenes = new[] { "Assets/Blackheads/Input/InputTest.unity" },
+                    scenes = new[] { scene },
                     target = target,
                     locationPathName = output,
-                    options = BuildOptions.None
+                    options = BuildOptions.StrictMode
                 });
-                if (report.summary.result != BuildResult.Succeeded)
-                    throw new BuildFailedException($"InputTest build failed with {report.summary.totalErrors} errors.");
+                if (report.summary.result != BuildResult.Succeeded || report.summary.totalErrors > 0)
+                    throw new BuildFailedException($"{scene}: {target} build failed with {report.summary.totalErrors} errors.");
             }
             finally
             {

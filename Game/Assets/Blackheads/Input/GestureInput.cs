@@ -21,6 +21,8 @@ namespace Blackheads.Gestures
         private Rect safeArea;
         private Vector2Int resolution;
 
+        internal RectTransform SafeAreaPanel => safeAreaPanel;
+
         public GestureRouter Router => router ??= new GestureRouter(
             Screen.dpi > 0 ? Screen.dpi * 0.08f : 16f);
 
@@ -72,15 +74,16 @@ namespace Blackheads.Gestures
 
         private void Forward(int id, Phase phase, Vector2 point, double time)
         {
-            // uGUI runs onClick later in Update. Resolve releases in input order
-            // so another finger arriving this frame sees the correct mode.
+            // Resolve releases in input order. uGUI may also send onClick for a canceled touch.
             if (phase == Phase.Began)
             {
                 var target = InterfaceAt(point);
                 var button = target ? target.GetComponentInParent<Button>() : null;
-                if (button && button.IsInteractable() && (button == cameraButton || button == toolButton))
+                bool diagnostics = button && button.GetComponentInParent<LoopDiagnostics>();
+                if (button && button.IsInteractable() && (diagnostics || button == cameraButton || button == toolButton))
                     buttonPresses[id] = button;
-                Router.Handle(id, phase, point, time, overUi: target != null);
+                // The router ignores moves and releases for fingers it never registered.
+                if (!diagnostics) Router.Handle(id, phase, point, time, overUi: target != null);
                 return;
             }
 
@@ -88,8 +91,11 @@ namespace Blackheads.Gestures
             if (phase != Phase.Ended && phase != Phase.Canceled) return;
             if (!buttonPresses.Remove(id, out var pressed) || phase == Phase.Canceled) return;
             var released = InterfaceAt(point);
-            if (pressed && pressed.IsInteractable() && released && released.GetComponentInParent<Button>() == pressed)
-                SelectMode(pressed == cameraButton ? GestureMode.Camera : GestureMode.Tool);
+            if (!pressed || !pressed.IsInteractable() || !released || released.GetComponentInParent<Button>() != pressed)
+                return;
+            if (pressed == cameraButton) SelectMode(GestureMode.Camera);
+            else if (pressed == toolButton) SelectMode(GestureMode.Tool);
+            else pressed.GetComponentInParent<LoopDiagnostics>().Toggle();
         }
 
         private GameObject InterfaceAt(Vector2 point)

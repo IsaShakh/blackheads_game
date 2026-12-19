@@ -43,7 +43,7 @@ namespace Blackheads.Gestures
             if (step.DetachedThisStep) lastDetached = step.PoreId;
         }
 
-        private void Toggle()
+        internal void Toggle()
         {
             panel.SetActive(!panel.activeSelf);
             toggleLabel.text = panel.activeSelf ? "Скрыть" : "Данные";
@@ -94,8 +94,10 @@ namespace Blackheads.Gestures
                 displayedDetach = lastDetached;
                 detach.text = lastDetached == 0 ? "Отрыв —" : $"Отрыв ID {lastDetached}";
             }
-            pressure.Show(step.Pressure);
-            progress.Show(step.Progress);
+            pressure.Show(Mathf.RoundToInt(step.Pressure * 100));
+            // Rounding a nearly complete pull to 100% would suggest an unearned point.
+            int percent = Mathf.RoundToInt(step.Progress * 100);
+            progress.Show(step.Progress < 1 ? Mathf.Min(percent, 99) : 100);
         }
 
         private void Build(RectTransform root)
@@ -117,7 +119,6 @@ namespace Blackheads.Gestures
             var button = tab.gameObject.AddComponent<Button>();
             button.targetGraphic = tab.GetComponent<Image>();
             button.targetGraphic.raycastTarget = true;
-            button.onClick.AddListener(Toggle);
             for (int i = 0; i < 3; i++)
                 Box(tab, "Bar", 13 + 6 * i, 24 - 5 * i, 3, 6 + 5 * i, Mint);
             toggleLabel = Label(tab, "Toggle Label", 39, 10, 68, 15, Color.white);
@@ -144,9 +145,8 @@ namespace Blackheads.Gestures
                 this.fill = fill;
             }
 
-            public void Show(float fraction)
+            public void Show(int next)
             {
-                int next = Mathf.RoundToInt(fraction * 100);
                 if (next == percent) return;
                 percent = next;
                 value.text = $"{percent}%";

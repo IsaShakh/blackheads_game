@@ -315,6 +315,37 @@ namespace Blackheads.Tests
         }
 
         [UnityTest]
+        public IEnumerator DiagnosticsReserveFullProgressForClearedPores()
+        {
+            var session = Object.FindFirstObjectByType<TestSurfaceView>().Session;
+            yield return ToggleDiagnostics(1);
+            var partial = session.Step(2, 1, 0.729f, false);
+            Assert.That(partial.Progress, Is.GreaterThan(0.995f).And.LessThan(1f));
+            session.Step(2, 0, 0, true);
+            yield return null;
+            Assert.That(Readout("Progress"), Is.EqualTo("99%"));
+            Assert.That(Readout("Score"), Is.EqualTo("Счёт 0"));
+            Assert.That(Readout("Detach"), Is.EqualTo("Отрыв —"));
+            session.Step(2, 1, 0.01f, false);
+            yield return null;
+            Assert.That(Readout("Progress"), Is.EqualTo("100%"));
+            Assert.That(Readout("Detach"), Is.EqualTo("Отрыв ID 2"));
+        }
+
+        [UnityTest]
+        public IEnumerator DiagnosticsIgnoreCanceledButtonPress()
+        {
+            var button = ButtonCenter("Diagnostics Toggle");
+            Send(1, Phase.Began, button);
+            yield return null;
+            Send(1, Phase.Canceled, button);
+            yield return null;
+            Assert.That(GameObject.Find("Diagnostics Panel"), Is.Null);
+            yield return ToggleDiagnostics(2);
+            Assert.That(GameObject.Find("Diagnostics Panel"), Is.Not.Null);
+        }
+
+        [UnityTest]
         public IEnumerator ToggleDuringHoldPreservesGestureAndFeedback([ValueSource(nameof(FrameRates))] int fps)
         {
             Assert.That(GameObject.Find("Diagnostics Toggle"), Is.Not.Null, "Missing test diagnostics");

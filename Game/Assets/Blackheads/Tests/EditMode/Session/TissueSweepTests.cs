@@ -117,6 +117,26 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void DiagonalEdgeMatchesSplitStrokeAndRejectsTheNextFloatOutside()
+        {
+            var to = new Vector3(0.010f, 0.008f, 0);
+            var middle = to / 2;
+            float outside = BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(Radius) + 1);
+            var fast = new TissueSweep();
+            var split = new TissueSweep();
+            foreach (var sweep in new[] { fast, split })
+            {
+                sweep.Track(Detach(1), middle + new Vector3(0, 0, Radius));
+                sweep.Track(Detach(2), middle + new Vector3(0, 0, outside));
+            }
+            var firstHalf = split.Collect(Vector3.Zero, middle, Radius);
+            CollectionAssert.AreEqual(new[] { 1 }, firstHalf);
+            Assert.That(split.Collect(middle, to, Radius), Is.Empty);
+            CollectionAssert.AreEqual(firstHalf, fast.Collect(Vector3.Zero, to, Radius));
+            Assert.That(fast.Collect(to, Vector3.Zero, Radius), Is.Empty);
+        }
+
+        [Test]
         public void OnlyDetachedPlugsCanBeTracked()
         {
             var sweep = new TissueSweep();

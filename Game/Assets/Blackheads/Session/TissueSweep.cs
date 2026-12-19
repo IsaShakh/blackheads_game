@@ -30,7 +30,10 @@ namespace Blackheads.Session
 
             double dx = (double)to.X - from.X, dy = (double)to.Y - from.Y, dz = (double)to.Z - from.Z;
             double lengthSquared = dx * dx + dy * dy + dz * dz;
-            double radiusSquared = (double)radius * radius;
+            // A tangent can round differently in the cross product and at a segment end.
+            // Allow eight double rounding units, well below one float step. Zero stays zero.
+            const double edgeTolerance = 8.0 / (1L << 52);
+            double radiusSquared = (double)radius * radius * (1 + edgeTolerance);
             List<int> hits = null;
             foreach (var entry in loose)
             {

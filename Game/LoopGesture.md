@@ -71,6 +71,8 @@ var ids = sweep.Collect(Point(previousLocal), Point(currentLocal), radiusMeters)
 
 В [TissueSweepTests](Assets/Blackheads/Tests/EditMode/Session/TissueSweepTests.cs) салфетка радиусом 2 мм проходит за один шаг 20 мм. На расстоянии 2 мм от пути лежит Tip, на расстоянии 2,1 мм с другой стороны — Wing. Первый проход возвращает `[2]`, обратный — `[]`. При отдельном касании Wing возвращается `[3]`. Счёт остаётся равным 2. Это проверка на искусственных координатах.
 
+Тест `DiagonalEdgeMatchesSplitStrokeAndRejectsTheNextFloatOutside` проверяет один диагональный мазок и два его полуотрезка. В обоих случаях край подбирает одну и ту же пробку. Соседняя точка за радиусом на один шаг `float` остаётся на месте.
+
 ## Как повторить запись
 
 В Unity Test Runner запустите EditMode → [LoopReplayTests](Assets/Blackheads/Tests/EditMode/Session/LoopReplayTests.cs) → `RecordedHoldDetachesTipOnceAtBothFrameRates`. Для новой записи запустите PlayMode → [TouchInputTests](Assets/Blackheads/Tests/PlayMode/TouchInputTests.cs) → `RecordTipHoldAndCheckFeedback`. В выходных данных теста есть CSV от заголовка `frame60` до строки отпускания.

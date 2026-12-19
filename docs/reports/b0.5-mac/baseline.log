@@ -1,0 +1,18 @@
+## HEAD (no branch)
+fe3e6fa00401b324622edd7630b58452ec5c141e
+ProductName:		macOS
+ProductVersion:		26.5.2
+BuildVersion:		25F84
+arm64
+Apple M4 Pro
+m_EditorVersion: 6000.3.31f1
+m_EditorVersionWithRevision: 6000.3.31f1 (52445af23368)
+736037d20b710bf926515ec5c6db6bec269c1812190a7498649c1bf32e1b58e1  experiments/nose/nose.blend
+034dfbc78b9a1cd22053aa1ef04d6ae49b7669522778901e3c8143de78fa268b  experiments/nose/verify_mac.sh
+42426d40f48f55ce1d137ef77ecc5f5176ee94d209599a71b06918d92d55c2a9  Game/Assets/Blackheads/Face/Nose.fbx
+3ceadb78043fbcbeaa9477aed8b954c213c184e11f244b50a40805cd04874bfb  Game/Assets/Blackheads/Face/Anchors.json
+08195ae7e99d6805a4c56f55a64be4852a9732dcd497cd0fee462c1ce920451c  Game/Assets/Blackheads/Face/Maps/Albedo.png
+5f8c078f7838348414c894d717fba6cf4823aba7eaf51c5aed36499f01b6434b  Game/Assets/Blackheads/Face/Maps/MicroHeight.png
+ba892ee6ffae00380bfb12066098ef76746f48c7830aafba2423862113534012  Game/Assets/Blackheads/Face/Maps/Normal.png
+cd2d3fd93e58ca933de375dba6058132ee06acdf8260a5da610f5c77640f1d60  Game/Assets/Blackheads/Face/Maps/Surface.png
+0b7d3789d57e368e922d68554baf4e82b8b2b2e1d64317abb38c5d420ba5da20  Game/Assets/Blackheads/Face/Maps/Zones.png

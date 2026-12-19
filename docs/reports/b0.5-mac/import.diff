@@ -1,0 +1,155 @@
+diff --git a/Game/Assets/Blackheads/Face/Maps/Albedo.png.meta b/Game/Assets/Blackheads/Face/Maps/Albedo.png.meta
+index 59ab532..a939180 100644
+--- a/Game/Assets/Blackheads/Face/Maps/Albedo.png.meta
++++ b/Game/Assets/Blackheads/Face/Maps/Albedo.png.meta
+@@ -95,0 +96,26 @@ TextureImporter:
++  - serializedVersion: 4
++    buildTarget: Android
++    maxTextureSize: 2048
++    resizeAlgorithm: 0
++    textureFormat: -1
++    textureCompression: 0
++    compressionQuality: 50
++    crunchedCompression: 0
++    allowsAlphaSplitting: 0
++    overridden: 0
++    ignorePlatformSupport: 0
++    androidETC2FallbackOverride: 0
++    forceMaximumCompressionQuality_BC6H_BC7: 0
++  - serializedVersion: 4
++    buildTarget: iOS
++    maxTextureSize: 2048
++    resizeAlgorithm: 0
++    textureFormat: -1
++    textureCompression: 0
++    compressionQuality: 50
++    crunchedCompression: 0
++    allowsAlphaSplitting: 0
++    overridden: 0
++    ignorePlatformSupport: 0
++    androidETC2FallbackOverride: 0
++    forceMaximumCompressionQuality_BC6H_BC7: 0
+diff --git a/Game/Assets/Blackheads/Face/Maps/MicroHeight.png.meta b/Game/Assets/Blackheads/Face/Maps/MicroHeight.png.meta
+index a9461a9..ae8ecc0 100644
+--- a/Game/Assets/Blackheads/Face/Maps/MicroHeight.png.meta
++++ b/Game/Assets/Blackheads/Face/Maps/MicroHeight.png.meta
+@@ -95,0 +96,26 @@ TextureImporter:
++  - serializedVersion: 4
++    buildTarget: Android
++    maxTextureSize: 512
++    resizeAlgorithm: 0
++    textureFormat: -1
++    textureCompression: 0
++    compressionQuality: 50
++    crunchedCompression: 0
++    allowsAlphaSplitting: 0
++    overridden: 0
++    ignorePlatformSupport: 0
++    androidETC2FallbackOverride: 0
++    forceMaximumCompressionQuality_BC6H_BC7: 0
++  - serializedVersion: 4
++    buildTarget: iOS
++    maxTextureSize: 512
++    resizeAlgorithm: 0
++    textureFormat: -1
++    textureCompression: 0
++    compressionQuality: 50
++    crunchedCompression: 0
++    allowsAlphaSplitting: 0
++    overridden: 0
++    ignorePlatformSupport: 0
++    androidETC2FallbackOverride: 0
++    forceMaximumCompressionQuality_BC6H_BC7: 0
+diff --git a/Game/Assets/Blackheads/Face/Maps/Normal.png.meta b/Game/Assets/Blackheads/Face/Maps/Normal.png.meta
+index 6bf04be..ea6bdf2 100644
+--- a/Game/Assets/Blackheads/Face/Maps/Normal.png.meta
++++ b/Game/Assets/Blackheads/Face/Maps/Normal.png.meta
+@@ -95,0 +96,26 @@ TextureImporter:
++  - serializedVersion: 4
++    buildTarget: Android
++    maxTextureSize: 2048
++    resizeAlgorithm: 0
++    textureFormat: -1
++    textureCompression: 0
++    compressionQuality: 50
++    crunchedCompression: 0
++    allowsAlphaSplitting: 0
++    overridden: 0
++    ignorePlatformSupport: 0
++    androidETC2FallbackOverride: 0
++    forceMaximumCompressionQuality_BC6H_BC7: 0
++  - serializedVersion: 4
++    buildTarget: iOS
++    maxTextureSize: 2048
++    resizeAlgorithm: 0
++    textureFormat: -1
++    textureCompression: 0
++    compressionQuality: 50
++    crunchedCompression: 0
++    allowsAlphaSplitting: 0
++    overridden: 0
++    ignorePlatformSupport: 0
++    androidETC2FallbackOverride: 0
++    forceMaximumCompressionQuality_BC6H_BC7: 0
+diff --git a/Game/Assets/Blackheads/Face/Maps/Surface.png.meta b/Game/Assets/Blackheads/Face/Maps/Surface.png.meta
+index 3f441e3..0b5512b 100644
+--- a/Game/Assets/Blackheads/Face/Maps/Surface.png.meta
++++ b/Game/Assets/Blackheads/Face/Maps/Surface.png.meta
+@@ -95,0 +96,26 @@ TextureImporter:
++  - serializedVersion: 4
++    buildTarget: Android
++    maxTextureSize: 2048
++    resizeAlgorithm: 0
++    textureFormat: -1
++    textureCompression: 0
++    compressionQuality: 50
++    crunchedCompression: 0
++    allowsAlphaSplitting: 0
++    overridden: 0
++    ignorePlatformSupport: 0
++    androidETC2FallbackOverride: 0
++    forceMaximumCompressionQuality_BC6H_BC7: 0
++  - serializedVersion: 4
++    buildTarget: iOS
++    maxTextureSize: 2048
++    resizeAlgorithm: 0
++    textureFormat: -1
++    textureCompression: 0
++    compressionQuality: 50
++    crunchedCompression: 0
++    allowsAlphaSplitting: 0
++    overridden: 0
++    ignorePlatformSupport: 0
++    androidETC2FallbackOverride: 0
++    forceMaximumCompressionQuality_BC6H_BC7: 0
+diff --git a/Game/Assets/Blackheads/Face/Maps/Zones.png.meta b/Game/Assets/Blackheads/Face/Maps/Zones.png.meta
+index 6f3cd71..e88d817 100644
+--- a/Game/Assets/Blackheads/Face/Maps/Zones.png.meta
++++ b/Game/Assets/Blackheads/Face/Maps/Zones.png.meta
+@@ -95,0 +96,26 @@ TextureImporter:
++  - serializedVersion: 4
++    buildTarget: Android
++    maxTextureSize: 2048
++    resizeAlgorithm: 0
++    textureFormat: -1
++    textureCompression: 0
++    compressionQuality: 50
++    crunchedCompression: 0
++    allowsAlphaSplitting: 0
++    overridden: 0
++    ignorePlatformSupport: 0
++    androidETC2FallbackOverride: 0
++    forceMaximumCompressionQuality_BC6H_BC7: 0
++  - serializedVersion: 4
++    buildTarget: iOS
++    maxTextureSize: 2048
++    resizeAlgorithm: 0
++    textureFormat: -1
++    textureCompression: 0
++    compressionQuality: 50
++    crunchedCompression: 0
++    allowsAlphaSplitting: 0
++    overridden: 0
++    ignorePlatformSupport: 0
++    androidETC2FallbackOverride: 0
++    forceMaximumCompressionQuality_BC6H_BC7: 0

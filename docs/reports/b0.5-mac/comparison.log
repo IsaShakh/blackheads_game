@@ -1,0 +1,46 @@
+00:00.476  blend            | Read blend: "$REPO/experiments/nose/nose.blend"
+00:00.676  blend            | Read blend: "$REPO/Game/Logs/A05-mac.di4cQR/build/nose.blend"
+Git
+Nose vertices 349792 indices 1394652 sha256 1647569b9137b939ecbc39dde252cb9e30dcbac4d1d54d7ab8128de14848a5f4
+Nose_Game vertices 24613 indices 145914 sha256 6a0678248be75dccf6f2476a7f2beb5336d1eb1083116bab636e120fe4002bda
+Mac
+Nose vertices 349792 indices 1394652 sha256 4e32b5bdaf3726083c0c520ba66b5d011ff325f5ff43e9100b7cfd954edc637c
+Nose_Game vertices 24613 indices 145914 sha256 5adcd3028d80c1b8b8051ec61f27ccd66c9944ce6030d953381da31ffcc6fc92
+Nose indices differ 0 vertices changed by index 45031 p95 mm 4.76837158203125e-07 max mm 1.33514404296875e-05 index 73670
+Index arrays SHA256 9881bd774e3e40f75bd872a40229e4b94455c859afae9dbd076c4c585ada970e 9881bd774e3e40f75bd872a40229e4b94455c859afae9dbd076c4c585ada970e
+First differing vertex (0-based) 1587 mm [-79.003174  42.275978   6.570183] [-79.00318   42.275978   6.570183]
+Nose_Game indices differ 0 vertices changed by index 5476 p95 mm 1.9073486328125e-06 max mm 0.0005106587581305279 index 8118
+Index arrays SHA256 ef885a3a6c4b279021d60ec7fd5572e6148acdbef563e5b4fee1b46fda5227f8 ef885a3a6c4b279021d60ec7fd5572e6148acdbef563e5b4fee1b46fda5227f8
+First differing vertex (0-based) 109 mm [-70.61392   28.409986   3.419592] [-70.61392   28.409988   3.419592]
+Per-corner UV delta, same index slots only, max norm 4.500150680541992e-06
+Anchors
+1 Bridge
+  position delta norm 0.0 max abs component 0.0
+  normal delta norm 1.0748543888419239e-06 max abs component 1.0132789611816406e-06
+  lengths 1.0000000193205523 1.0000000238398645
+  uv delta norm 2.5463115409962923e-07 max abs component 2.384185791015625e-07
+2 Tip
+  position delta norm 0.0 max abs component 0.0
+  normal delta norm 5.916671614432352e-07 max abs component 5.885958671569824e-07
+  lengths 0.9999999707152059 0.9999999865591046
+  uv delta norm 3.1680303253932744e-07 max abs component 2.384185791015625e-07
+3 Wing
+  position delta norm 0.0 max abs component 0.0
+  normal delta norm 1.7881393432617188e-07 max abs component 1.1920928955078125e-07
+  lengths 1.0000000170386818 0.9999999758070502
+  uv delta norm 4.6648013122375395e-07 max abs component 4.172325134277344e-07
+Nose.fbx Git = export-1 = export-2 42426d40f48f55ce1d137ef77ecc5f5176ee94d209599a71b06918d92d55c2a9 Mac rebuild 9a3ca3e3b0d0a34d322b76bf117a74e200a424b32b559b7d33e8c89e43059297
+Anchors.json Git = export-1 = export-2 3ceadb78043fbcbeaa9477aed8b954c213c184e11f244b50a40805cd04874bfb Mac rebuild 2feb4aa9fea6ee7aa36995c1e937e8b1a0f455ea8c82dec8155f69e329d66de2
+Maps/Albedo.png Git = export-1 = export-2 08195ae7e99d6805a4c56f55a64be4852a9732dcd497cd0fee462c1ce920451c Mac rebuild 722c84e9cf7fb988b61bc1c73b64914cd38c5572e785a9569b820049ad04064c
+  (2048, 2048, 4) changed pixels 49 max channel delta [0..1] 0.02352941
+Maps/MicroHeight.png Git = export-1 = export-2 5f8c078f7838348414c894d717fba6cf4823aba7eaf51c5aed36499f01b6434b Mac rebuild 5f8c078f7838348414c894d717fba6cf4823aba7eaf51c5aed36499f01b6434b
+  (512, 512, 4) changed pixels 0 max channel delta [0..1] 0.0
+Maps/Normal.png Git = export-1 = export-2 ba892ee6ffae00380bfb12066098ef76746f48c7830aafba2423862113534012 Mac rebuild c20dba7330fd06835a504303c25b421b90793bf90bc9904fbe72a2f8229ea314
+  (2048, 2048, 4) changed pixels 227537 max channel delta [0..1] 0.026886374
+Maps/Surface.png Git = export-1 = export-2 cd2d3fd93e58ca933de375dba6058132ee06acdf8260a5da610f5c77640f1d60 Mac rebuild b31039048c9790c5867b27b58d370fb7915db4233f5d5d4be6acf68c82b7b614
+  (2048, 2048, 4) changed pixels 1690 max channel delta [0..1] 0.5294118
+Maps/Zones.png Git = export-1 = export-2 0b7d3789d57e368e922d68554baf4e82b8b2b2e1d64317abb38c5d420ba5da20 Mac rebuild c34e26348b08771bf3df6fb509b0032f0bc1ed0c4eb75bacde49cd17450b13c9
+  (2048, 2048, 4) changed pixels 1293 max channel delta [0..1] 0.9215687
+Blender 5.2.6 LTS (hash 7ff2de0bb2c1 built 2026-12-15 01:37:31)
+
+Blender quit

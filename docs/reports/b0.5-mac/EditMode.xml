@@ -1,0 +1,248 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="28" result="Passed" total="28" passed="28" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.4405325">
+  <test-suite type="TestSuite" id="1000" name="Blackheads" fullname="Blackheads" runstate="Runnable" testcasecount="28" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.440533" total="28" passed="28" failed="0" inconclusive="0" skipped="0" asserts="0">
+    <properties>
+      <property name="platform" value="EditMode" />
+    </properties>
+    <test-suite type="Assembly" id="1022" name="Blackheads.Session.Tests.dll" fullname="$REPO/Game/Library/ScriptAssemblies/Blackheads.Session.Tests.dll" runstate="Runnable" testcasecount="15" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.023207" total="15" passed="15" failed="0" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="15171" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+        <property name="EditorOnly" value="True" />
+      </properties>
+      <test-suite type="TestSuite" id="1023" name="Blackheads" fullname="Blackheads" runstate="Runnable" testcasecount="15" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.023044" total="15" passed="15" failed="0" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <test-suite type="TestSuite" id="1024" name="Tests" fullname="Blackheads.Tests" runstate="Runnable" testcasecount="15" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.022924" total="15" passed="15" failed="0" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <test-suite type="TestFixture" id="1001" name="LoopReplayTests" fullname="Blackheads.Tests.LoopReplayTests" classname="Blackheads.Tests.LoopReplayTests" runstate="Runnable" testcasecount="5" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.018408" total="5" passed="5" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-suite type="ParameterizedMethod" id="1007" name="IndependentChannelsOnlyFireOnDetachment" fullname="Blackheads.Tests.LoopReplayTests.IndependentChannelsOnlyFireOnDetachment" classname="Blackheads.Tests.LoopReplayTests" runstate="Runnable" testcasecount="4" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.008808" total="4" passed="4" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1003" name="IndependentChannelsOnlyFireOnDetachment(True,True)" fullname="Blackheads.Tests.LoopReplayTests.IndependentChannelsOnlyFireOnDetachment(True,True)" methodname="IndependentChannelsOnlyFireOnDetachment" classname="Blackheads.Tests.LoopReplayTests" runstate="Runnable" seed="1201879509" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.006389" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1004" name="IndependentChannelsOnlyFireOnDetachment(False,True)" fullname="Blackheads.Tests.LoopReplayTests.IndependentChannelsOnlyFireOnDetachment(False,True)" methodname="IndependentChannelsOnlyFireOnDetachment" classname="Blackheads.Tests.LoopReplayTests" runstate="Runnable" seed="2007462470" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000051" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1005" name="IndependentChannelsOnlyFireOnDetachment(True,False)" fullname="Blackheads.Tests.LoopReplayTests.IndependentChannelsOnlyFireOnDetachment(True,False)" methodname="IndependentChannelsOnlyFireOnDetachment" classname="Blackheads.Tests.LoopReplayTests" runstate="Runnable" seed="2043066682" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000023" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1006" name="IndependentChannelsOnlyFireOnDetachment(False,False)" fullname="Blackheads.Tests.LoopReplayTests.IndependentChannelsOnlyFireOnDetachment(False,False)" methodname="IndependentChannelsOnlyFireOnDetachment" classname="Blackheads.Tests.LoopReplayTests" runstate="Runnable" seed="160819721" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000022" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+            </test-suite>
+            <test-case id="1002" name="RecordedHoldDetachesTipOnceAtBothFrameRates" fullname="Blackheads.Tests.LoopReplayTests.RecordedHoldDetachesTipOnceAtBothFrameRates" methodname="RecordedHoldDetachesTipOnceAtBothFrameRates" classname="Blackheads.Tests.LoopReplayTests" runstate="Runnable" seed="2105269283" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.006425" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[TipHold: 30 Hz 0.9333 s, 60 Hz 0.9333 s
+]]></output>
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1008" name="LoopStateTests" fullname="Blackheads.Tests.LoopStateTests" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" testcasecount="10" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.004179" total="10" passed="10" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1012" name="CancellationDropsPressureEvenOnPotentialDetachmentFrame" fullname="Blackheads.Tests.LoopStateTests.CancellationDropsPressureEvenOnPotentialDetachmentFrame" methodname="CancellationDropsPressureEvenOnPotentialDetachmentFrame" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" seed="1846793999" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000401" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1019" name="HardnessDelaysStartAndDepthIncreasesTravelTime" fullname="Blackheads.Tests.LoopStateTests.HardnessDelaysStartAndDepthIncreasesTravelTime" methodname="HardnessDelaysStartAndDepthIncreasesTravelTime" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" seed="1925995271" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000112" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1018" name="HoldingAndRepeatingOnClearedPoreDetachesOnlyOnce" fullname="Blackheads.Tests.LoopStateTests.HoldingAndRepeatingOnClearedPoreDetachesOnlyOnce" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000660" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1016" name="HoldingAndRepeatingOnClearedPoreDetachesOnlyOnce(30)" fullname="Blackheads.Tests.LoopStateTests.HoldingAndRepeatingOnClearedPoreDetachesOnlyOnce(30)" methodname="HoldingAndRepeatingOnClearedPoreDetachesOnlyOnce" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" seed="1678793378" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000336" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1017" name="HoldingAndRepeatingOnClearedPoreDetachesOnlyOnce(60)" fullname="Blackheads.Tests.LoopStateTests.HoldingAndRepeatingOnClearedPoreDetachesOnlyOnce(60)" methodname="HoldingAndRepeatingOnClearedPoreDetachesOnlyOnce" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" seed="331912538" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000134" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+            </test-suite>
+            <test-suite type="ParameterizedMethod" id="1011" name="MissCanPressSkinButNeverExtracts" fullname="Blackheads.Tests.LoopStateTests.MissCanPressSkinButNeverExtracts" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000270" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1009" name="MissCanPressSkinButNeverExtracts(0)" fullname="Blackheads.Tests.LoopStateTests.MissCanPressSkinButNeverExtracts(0)" methodname="MissCanPressSkinButNeverExtracts" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" seed="1945629155" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000086" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1010" name="MissCanPressSkinButNeverExtracts(3)" fullname="Blackheads.Tests.LoopStateTests.MissCanPressSkinButNeverExtracts(3)" methodname="MissCanPressSkinButNeverExtracts" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" seed="261192531" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000016" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+            </test-suite>
+            <test-case id="1020" name="PressureIsBoundedAndInvalidTimeCannotAdvanceExtraction" fullname="Blackheads.Tests.LoopStateTests.PressureIsBoundedAndInvalidTimeCannotAdvanceExtraction" methodname="PressureIsBoundedAndInvalidTimeCannotAdvanceExtraction" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" seed="1532315324" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000084" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1015" name="ReleasingOrMissingCannotStoreUpInitialResistance" fullname="Blackheads.Tests.LoopStateTests.ReleasingOrMissingCannotStoreUpInitialResistance" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000251" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1013" name="ReleasingOrMissingCannotStoreUpInitialResistance(0,1.0f)" fullname="Blackheads.Tests.LoopStateTests.ReleasingOrMissingCannotStoreUpInitialResistance(0,1.0f)" methodname="ReleasingOrMissingCannotStoreUpInitialResistance" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" seed="753619082" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000074" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1014" name="ReleasingOrMissingCannotStoreUpInitialResistance(2,0.0f)" fullname="Blackheads.Tests.LoopStateTests.ReleasingOrMissingCannotStoreUpInitialResistance(2,0.0f)" methodname="ReleasingOrMissingCannotStoreUpInitialResistance" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" seed="1458941817" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000019" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+            </test-suite>
+            <test-case id="1021" name="SamePressAtThirtyAndSixtyHertzDetachesWithinOneSlowFrame" fullname="Blackheads.Tests.LoopStateTests.SamePressAtThirtyAndSixtyHertzDetachesWithinOneSlowFrame" methodname="SamePressAtThirtyAndSixtyHertzDetachesWithinOneSlowFrame" classname="Blackheads.Tests.LoopStateTests" runstate="Runnable" seed="841718930" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000099" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[Tip: 30 Hz 0.9333 s, 60 Hz 0.9167 s
+]]></output>
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+    <test-suite type="Assembly" id="1042" name="Blackheads.Tests.EditMode.dll" fullname="$REPO/Game/Library/ScriptAssemblies/Blackheads.Tests.EditMode.dll" runstate="Runnable" testcasecount="13" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.414465" total="13" passed="13" failed="0" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="15171" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+        <property name="EditorOnly" value="True" />
+      </properties>
+      <test-suite type="TestSuite" id="1043" name="Blackheads" fullname="Blackheads" runstate="Runnable" testcasecount="13" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.414331" total="13" passed="13" failed="0" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <test-suite type="TestSuite" id="1044" name="Tests" fullname="Blackheads.Tests" runstate="Runnable" testcasecount="13" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.414203" total="13" passed="13" failed="0" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <test-suite type="TestFixture" id="1025" name="FaceScaleTests" fullname="Blackheads.Tests.FaceScaleTests" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" testcasecount="9" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.391842" total="9" passed="9" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1028" name="AnchorsMatchVisibleSurface" fullname="Blackheads.Tests.FaceScaleTests.AnchorsMatchVisibleSurface" methodname="AnchorsMatchVisibleSurface" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="362457096" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.013469" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[Bridge (1) at (0.0000000, 0.0160000, -0.0145022), normal (0.05581, 0.33754, -0.93966), UV (0.565580, 0.490661)
+Tip (2) at (0.0000000, 0.0010000, -0.0228425), normal (0.00103, -0.07406, -0.99725), UV (0.477277, 0.492182)
+Wing (3) at (0.0120000, 0.0000000, -0.0153942), normal (0.45810, 0.40950, -0.78896), UV (0.470291, 0.429276)
+]]></output>
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1034" name="MapsMatchSource" fullname="Blackheads.Tests.FaceScaleTests.MapsMatchSource" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" testcasecount="5" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.253050" total="5" passed="5" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1029" name="MapsMatchSource(&quot;Albedo&quot;)" fullname="Blackheads.Tests.FaceScaleTests.MapsMatchSource(&quot;Albedo&quot;)" methodname="MapsMatchSource" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="24376352" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.063567" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1030" name="MapsMatchSource(&quot;Normal&quot;)" fullname="Blackheads.Tests.FaceScaleTests.MapsMatchSource(&quot;Normal&quot;)" methodname="MapsMatchSource" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="997361441" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.114815" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1031" name="MapsMatchSource(&quot;Surface&quot;)" fullname="Blackheads.Tests.FaceScaleTests.MapsMatchSource(&quot;Surface&quot;)" methodname="MapsMatchSource" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="783744812" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.050202" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1032" name="MapsMatchSource(&quot;Zones&quot;)" fullname="Blackheads.Tests.FaceScaleTests.MapsMatchSource(&quot;Zones&quot;)" methodname="MapsMatchSource" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="1337268914" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.014194" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1033" name="MapsMatchSource(&quot;MicroHeight&quot;)" fullname="Blackheads.Tests.FaceScaleTests.MapsMatchSource(&quot;MicroHeight&quot;)" methodname="MapsMatchSource" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="2126267476" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.009478" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+            </test-suite>
+            <test-case id="1035" name="ReimportPreservesMesh" fullname="Blackheads.Tests.FaceScaleTests.ReimportPreservesMesh" methodname="ReimportPreservesMesh" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="1051900224" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.119006" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1027" name="RestSurfaceMatchesBlender" fullname="Blackheads.Tests.FaceScaleTests.RestSurfaceMatchesBlender" methodname="RestSurfaceMatchesBlender" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="859584150" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.004788" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[Nose_Game 24740 vertices with seams, 48638 triangles
+]]></output>
+            </test-case>
+            <test-case id="1026" name="TenMillimetresInImportedModel" fullname="Blackheads.Tests.FaceScaleTests.TenMillimetresInImportedModel" methodname="TenMillimetresInImportedModel" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="2002543303" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000799" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[Nose.fbx ScaleA → ScaleB = 0.01000000 m
+]]></output>
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1036" name="ProjectSettingsTests" fullname="Blackheads.Tests.ProjectSettingsTests" classname="Blackheads.Tests.ProjectSettingsTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.001960" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1037" name="MobileOrientationIsPortrait" fullname="Blackheads.Tests.ProjectSettingsTests.MobileOrientationIsPortrait" methodname="MobileOrientationIsPortrait" classname="Blackheads.Tests.ProjectSettingsTests" runstate="Runnable" seed="1192782845" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000177" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1038" name="MobileRenderersUseUniversalForward" fullname="Blackheads.Tests.ProjectSettingsTests.MobileRenderersUseUniversalForward" methodname="MobileRenderersUseUniversalForward" classname="Blackheads.Tests.ProjectSettingsTests" runstate="Runnable" seed="2034742692" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.000489" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1039" name="ToolsPrefabTests" fullname="Blackheads.Tests.ToolsPrefabTests" classname="Blackheads.Tests.ToolsPrefabTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.020191" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1041" name="InputTestExercisesTheSharedToolsPrefab" fullname="Blackheads.Tests.ToolsPrefabTests.InputTestExercisesTheSharedToolsPrefab" methodname="InputTestExercisesTheSharedToolsPrefab" classname="Blackheads.Tests.ToolsPrefabTests" runstate="Runnable" seed="1570273614" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.018552" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1040" name="ToolsOwnsInputAndUiWithoutTestSceneObjects" fullname="Blackheads.Tests.ToolsPrefabTests.ToolsOwnsInputAndUiWithoutTestSceneObjects" methodname="ToolsOwnsInputAndUiWithoutTestSceneObjects" classname="Blackheads.Tests.ToolsPrefabTests" runstate="Runnable" seed="516022124" result="Passed" start-time="2026-12-19 08:49:07Z" end-time="2026-12-19 08:49:07Z" duration="0.001273" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[Saving results to: $HOME/Library/Application Support/Blackheads/Blackheads/TestResults.xml
+]]></output>
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>

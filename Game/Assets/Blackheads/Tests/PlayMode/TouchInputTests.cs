@@ -230,6 +230,28 @@ namespace Blackheads.Tests
             yield return null;
         }
 
+        [UnityTest]
+        public IEnumerator ReleasingANewGuideBeforeUpdateReportsItsOwnId()
+        {
+            yield return TapToolButton(1);
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var router = scene.GetComponent<GestureInput>().Router;
+            Vector2 bridge = view.WorldToScreenPoint(GameObject.Find("Reference 1").transform.position);
+            Vector2 tip = view.WorldToScreenPoint(GameObject.Find("Reference 2").transform.position);
+            router.Handle(2, Phase.Began, bridge, 0);
+            yield return null;
+            router.Handle(2, Phase.Ended, bridge, 0.1);
+            Assert.That(scene.LastStep.PoreId, Is.EqualTo(1));
+
+            // Both events reach the router before TestLoop.Tick can run.
+            router.Handle(3, Phase.Began, tip, 0.2);
+            router.Handle(3, Phase.Ended, tip, 0.21);
+            Assert.That(scene.LastStep.PoreId, Is.EqualTo(2));
+            Assert.That(scene.LastStep.Pressure, Is.Zero);
+            Assert.That(scene.LastStep.Progress, Is.Zero);
+            Assert.That(scene.Session.Score, Is.Zero);
+        }
+
         private static readonly int[] FrameRates = { 30, 60 };
 
         [UnityTest]

@@ -21,6 +21,7 @@ namespace Blackheads.Gestures
 
         public LoopSession Session { get; }
         private LoopResult LastStep => Session.LastStep;
+        private int SelectedId => selected?.State.PoreId ?? 0;
         public float Alignment => alignment;
 
         public TestLoop(Transform surface, Transform marker)
@@ -68,28 +69,29 @@ namespace Blackheads.Gestures
             // A finger can leave and return between two Update calls. Change contact
             // immediately without advancing extraction a second time.
             if (previous != null && previous != selected)
-                Session.Step(selected?.State.PoreId ?? 0, LastStep.Pressure, 0, false);
+                Session.Step(SelectedId, LastStep.Pressure, 0, false);
             rim.transform.rotation = Quaternion.FromToRotation(Vector3.forward, point - surface.position);
         }
 
         public void Release()
         {
+            // A tap may begin and end before the next Tick updates LastStep.
+            int releasedId = SelectedId;
             touching = false;
             selected = null;
             alignment = 0;
             heldSeconds = 0;
             pathMeters = 0;
-            Session.Step(LastStep.PoreId, 0, 0, true);
+            Session.Step(releasedId, 0, 0, true);
         }
 
         public void Tick(float seconds)
         {
             if (!touching) return;
-            int id = selected?.State.PoreId ?? 0;
             if (seconds <= 0)
             {
                 // Update still runs while paused. Consume the one-frame pulse.
-                Session.Step(id, LastStep.Pressure, 0, false);
+                Session.Step(SelectedId, LastStep.Pressure, 0, false);
                 return;
             }
 
@@ -99,7 +101,7 @@ namespace Blackheads.Gestures
             float pressure = Mathf.Clamp01(heldSeconds / RampSeconds) / (1 + speed / SlideSpeed);
             // Only the aligned fraction of the contact contributes to extraction.
             // Skin pressure remains visible even on a miss.
-            var result = Session.Step(id, pressure, seconds, false, alignment);
+            var result = Session.Step(SelectedId, pressure, seconds, false, alignment);
             rim.widthMultiplier = Mathf.Lerp(0.00035f, 0.0012f, pressure);
             selected?.ShowProgress(surface, result);
         }

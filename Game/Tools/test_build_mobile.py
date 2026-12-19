@@ -30,6 +30,7 @@ if stage == "projects":
     if failure == "verify":
         sys.exit("META_MISSING")
 elif stage in ("EditMode", "PlayMode"):
+    assert Path("experiments/nose/Maps/Albedo.png").read_bytes() == b"source"
     if failure == stage:
         xml = '<test-run result="Failed" total="1" passed="0"><test-case result="Failed" name="BadTest"/></test-run>'
     elif failure == "empty":
@@ -72,6 +73,9 @@ class MobileBuildTests(unittest.TestCase):
         (self.game / "Assets").mkdir()
         (self.game / self.scene).write_text("scene")
         (self.game / (self.scene + ".meta")).write_text("guid: 123")
+        maps = self.root / "experiments/nose/Maps"
+        maps.mkdir(parents=True)
+        (maps / "Albedo.png").write_bytes(b"source")
         (self.root / ".gitignore").write_text("/Game/Builds/\n")
         unity = self.root / "unity"
         unity.write_text(UNITY)

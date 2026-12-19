@@ -77,8 +77,9 @@ def pipeline(work, run, sha, scene, targets):
         raise ValueError(f"Нужен путь Assets/…/*.unity, получено {scene!r}")
 
     # Use tracked files only. Platform importers rewrite project settings even on success.
-    archive = work / "game.tar"
-    git("archive", "--output", archive, sha, "Game")
+    # FaceScaleTests compare imported textures against the originals outside Game.
+    archive = work / "source.tar"
+    git("archive", "--output", archive, sha, "Game", "experiments/nose/Maps")
     logs = run / "logs"
     for target in targets:
         checkout = work / target
@@ -91,7 +92,7 @@ def pipeline(work, run, sha, scene, targets):
             raise RuntimeError(f"Нет файла {scene}.meta")
 
     unity(work / targets[0], logs, "verify", "projects", "verify", "./Game", "--strict",
-          "--expect-editor", "6000.3.31f1")
+          "--expect-editor", "6000.3.31f1", "--format", "json")
     # Gate all exports, including the first, on all requested platforms.
     for target in targets:
         for mode in ("EditMode", "PlayMode"):
@@ -106,8 +107,8 @@ def main():
                         help="Путь от каталога Game, по умолчанию InputTest")
     parser.add_argument("--target", choices=["Android", "iOS", "both"], default="both")
     args = parser.parse_args()
-    if git("status", "--porcelain", "--untracked-files=all", "--", "Game"):
-        raise RuntimeError("В Game есть незакоммиченные изменения. Проверьте git status -- Game.")
+    if git("status", "--porcelain", "--untracked-files=all", "--", "Game", "experiments/nose/Maps"):
+        raise RuntimeError("Есть незакоммиченные изменения. Проверьте git status -- Game experiments/nose/Maps.")
     sha = git("rev-parse", "HEAD")
     targets = ["Android", "iOS"] if args.target == "both" else [args.target]
     parent = ROOT / "Game/Builds/Mobile"

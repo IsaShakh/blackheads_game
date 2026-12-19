@@ -4,7 +4,7 @@
 // All three parts are in the same head-local space. Geometry uses metres,
 // while the curve parameters below are in the artist's millimetres.
 CBUFFER_START(UnityPerMaterial)
-    float4 _Contact; // xyz centre, w pressure
+    float4 _Contact; // xyz centre, w indentation shared by skin, plug and wire
     float4 _Axis;    // xyz normal, w wire present
     float4 _Shapes[3]; // opening, recovery, depth (mm), radius (mm)
     float4 _PoreNormals[3]; // normal, Blender phase

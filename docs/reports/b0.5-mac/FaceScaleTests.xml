@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="9" result="Passed" total="9" passed="9" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-19 08:48:34Z" end-time="2026-12-19 08:48:35Z" duration="0.3675382">
+  <test-suite type="TestSuite" id="1000" name="Blackheads" fullname="Blackheads" runstate="Runnable" testcasecount="28" result="Passed" start-time="2026-12-19 08:48:34Z" end-time="2026-12-19 08:48:35Z" duration="0.367538" total="9" passed="9" failed="0" inconclusive="0" skipped="0" asserts="0">
+    <properties>
+      <property name="platform" value="EditMode" />
+    </properties>
+    <test-suite type="Assembly" id="1042" name="Blackheads.Tests.EditMode.dll" fullname="$REPO/Game/Library/ScriptAssemblies/Blackheads.Tests.EditMode.dll" runstate="Runnable" testcasecount="13" result="Passed" start-time="2026-12-19 08:48:34Z" end-time="2026-12-19 08:48:35Z" duration="0.363931" total="9" passed="9" failed="0" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="14433" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="EditMode" />
+        <property name="EditorOnly" value="True" />
+      </properties>
+      <test-suite type="TestSuite" id="1043" name="Blackheads" fullname="Blackheads" runstate="Runnable" testcasecount="13" result="Passed" start-time="2026-12-19 08:48:34Z" end-time="2026-12-19 08:48:35Z" duration="0.363612" total="9" passed="9" failed="0" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <test-suite type="TestSuite" id="1044" name="Tests" fullname="Blackheads.Tests" runstate="Runnable" testcasecount="13" result="Passed" start-time="2026-12-19 08:48:34Z" end-time="2026-12-19 08:48:35Z" duration="0.363383" total="9" passed="9" failed="0" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <test-suite type="TestFixture" id="1025" name="FaceScaleTests" fullname="Blackheads.Tests.FaceScaleTests" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" testcasecount="9" result="Passed" start-time="2026-12-19 08:48:34Z" end-time="2026-12-19 08:48:35Z" duration="0.362992" total="9" passed="9" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1028" name="AnchorsMatchVisibleSurface" fullname="Blackheads.Tests.FaceScaleTests.AnchorsMatchVisibleSurface" methodname="AnchorsMatchVisibleSurface" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="507870346" result="Passed" start-time="2026-12-19 08:48:34Z" end-time="2026-12-19 08:48:34Z" duration="0.020069" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[Bridge (1) at (0.0000000, 0.0160000, -0.0145022), normal (0.05581, 0.33754, -0.93966), UV (0.565580, 0.490661)
+Tip (2) at (0.0000000, 0.0010000, -0.0228425), normal (0.00103, -0.07406, -0.99725), UV (0.477277, 0.492182)
+Wing (3) at (0.0120000, 0.0000000, -0.0153942), normal (0.45810, 0.40950, -0.78896), UV (0.470291, 0.429276)
+]]></output>
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1034" name="MapsMatchSource" fullname="Blackheads.Tests.FaceScaleTests.MapsMatchSource" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" testcasecount="5" result="Passed" start-time="2026-12-19 08:48:34Z" end-time="2026-12-19 08:48:35Z" duration="0.252446" total="5" passed="5" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1029" name="MapsMatchSource(&quot;Albedo&quot;)" fullname="Blackheads.Tests.FaceScaleTests.MapsMatchSource(&quot;Albedo&quot;)" methodname="MapsMatchSource" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="1925455323" result="Passed" start-time="2026-12-19 08:48:34Z" end-time="2026-12-19 08:48:34Z" duration="0.063268" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1030" name="MapsMatchSource(&quot;Normal&quot;)" fullname="Blackheads.Tests.FaceScaleTests.MapsMatchSource(&quot;Normal&quot;)" methodname="MapsMatchSource" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="1410314079" result="Passed" start-time="2026-12-19 08:48:34Z" end-time="2026-12-19 08:48:35Z" duration="0.102375" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1031" name="MapsMatchSource(&quot;Surface&quot;)" fullname="Blackheads.Tests.FaceScaleTests.MapsMatchSource(&quot;Surface&quot;)" methodname="MapsMatchSource" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="1342127570" result="Passed" start-time="2026-12-19 08:48:35Z" end-time="2026-12-19 08:48:35Z" duration="0.054809" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1032" name="MapsMatchSource(&quot;Zones&quot;)" fullname="Blackheads.Tests.FaceScaleTests.MapsMatchSource(&quot;Zones&quot;)" methodname="MapsMatchSource" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="1605528619" result="Passed" start-time="2026-12-19 08:48:35Z" end-time="2026-12-19 08:48:35Z" duration="0.018627" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1033" name="MapsMatchSource(&quot;MicroHeight&quot;)" fullname="Blackheads.Tests.FaceScaleTests.MapsMatchSource(&quot;MicroHeight&quot;)" methodname="MapsMatchSource" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="264820861" result="Passed" start-time="2026-12-19 08:48:35Z" end-time="2026-12-19 08:48:35Z" duration="0.011844" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+            </test-suite>
+            <test-case id="1035" name="ReimportPreservesMesh" fullname="Blackheads.Tests.FaceScaleTests.ReimportPreservesMesh" methodname="ReimportPreservesMesh" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="78020698" result="Passed" start-time="2026-12-19 08:48:35Z" end-time="2026-12-19 08:48:35Z" duration="0.077917" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1027" name="RestSurfaceMatchesBlender" fullname="Blackheads.Tests.FaceScaleTests.RestSurfaceMatchesBlender" methodname="RestSurfaceMatchesBlender" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="1420402351" result="Passed" start-time="2026-12-19 08:48:35Z" end-time="2026-12-19 08:48:35Z" duration="0.006194" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[Nose_Game 24740 vertices with seams, 48638 triangles
+]]></output>
+            </test-case>
+            <test-case id="1026" name="TenMillimetresInImportedModel" fullname="Blackheads.Tests.FaceScaleTests.TenMillimetresInImportedModel" methodname="TenMillimetresInImportedModel" classname="Blackheads.Tests.FaceScaleTests" runstate="Runnable" seed="748073856" result="Passed" start-time="2026-12-19 08:48:35Z" end-time="2026-12-19 08:48:35Z" duration="0.000885" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[Nose.fbx ScaleA → ScaleB = 0.01000000 m
+Saving results to: $HOME/Library/Application Support/Blackheads/Blackheads/TestResults.xml
+]]></output>
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>

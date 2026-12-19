@@ -1,0 +1,14 @@
+00:01.721  blend            | Read blend: "$REPO/experiments/nose/nose.blend"
+00:01.840  blend            | Read blend: "$REPO/Game/Logs/A05-mac.di4cQR/build/nose.blend"
+sculpt.surface() before mesh.from_pydata 4e32b5bdaf3726083c0c520ba66b5d011ff325f5ff43e9100b7cfd954edc637c
+Git Nose vs sculpt.surface() mismatches in vertices 45031 indices 0
+Git external images ['//Maps/Albedo.png', '//Maps/MicroHeight.png', '//Maps/Normal.png', '//Maps/Surface.png', '//Maps/Zones.png']
+Mac Nose vs sculpt.surface() mismatches in vertices 0 indices 0
+Mac external images ['//Maps/Albedo.png', '//Maps/MicroHeight.png', '//Maps/Normal.png', '//Maps/Surface.png', '//Maps/Zones.png']
+Unity thumbnails 480x480, Git Windows vs Mac, RGB 0..255
+0 degrees, mean absolute channel difference 0.0808 max 5 changed pixels 50529
+45 degrees, mean absolute channel difference 0.066 max 4 changed pixels 40717
+60 degrees, mean absolute channel difference 0.054 max 7 changed pixels 32974
+Blender 5.2.6 LTS (hash 7ff2de0bb2c1 built 2026-12-15 01:37:31)
+
+Blender quit

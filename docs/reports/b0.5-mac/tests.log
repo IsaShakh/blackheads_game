@@ -1,0 +1,61 @@
+# Unity · выдержка в порядке записи. Личные пути, лицензирование и служебные сообщения редактора исключены.
+Architecture:            arm64
+-batchmode
+-projectPath
+$REPO/Game
+-runTests
+-testPlatform
+EditMode
+-testFilter
+Blackheads.Tests.FaceScaleTests
+-testResults
+$REPO/Game/Logs/A05-mac.di4cQR/FaceScaleTests.xml
+$REPO/Game
+Initialize engine version: 6000.3.31f1 (52445af23368)
+GfxDevice: creating device client; kGfxThreadingModeNonThreaded
+0: Apple M4 Pro (high power)
+Start importing Assets/Blackheads/Face using Guid(a0b6336241254cd3a8e46b3470a85e49) (DefaultImporter) -> (artifact id: 'b13d674803c7c394e3231839d1400d71') in 0.000185292 seconds
+Start importing Assets/Blackheads/Face/Editor using Guid(0247f8d2bda049a8b70f318b07044209) (DefaultImporter) -> (artifact id: '91b356f0ff90fdb1e4faa7202b02bd5f') in 0.000183625 seconds
+Start importing Assets/Blackheads/Face/Maps using Guid(26bf7d0f5495477ea5cfca7a280d02b8) (DefaultImporter) -> (artifact id: 'ca996ef4ca9b741209e684e5562727da') in 0.000260083 seconds
+Start importing Assets/Blackheads/Face/Maps/Surface.png using Guid(134ce4957b2e48ce88e684284de99d74) (TextureImporter) -> (artifact id: '4505ce9f21795403166841a4771a698a') in 0.089113834 seconds
+Start importing Assets/Blackheads/Face/Maps/Albedo.png using Guid(96556e8b3e5b422b8c79a19145f2bbdf) (TextureImporter) -> (artifact id: '6dca6761af3ca68091a21f8943385309') in 0.102450833 seconds
+Start importing Assets/Blackheads/Face/Maps/Normal.png using Guid(0a9811aba0314a1099447944325379a3) (TextureImporter) -> (artifact id: '273fddc4229c82ed16b2999d4b11c9e9') in 0.154432458 seconds
+Start importing Assets/Blackheads/Face/Maps/Zones.png using Guid(8e98f9d763e24071b01278c30d8d66b4) (TextureImporter) -> (artifact id: 'ee73081b110a476b8b310eb0f587bd86') in 0.047886583 seconds
+Start importing Assets/Blackheads/Face/Maps/MicroHeight.png using Guid(ff2dc9bf732f41c1beb1c73fadd4a9bd) (TextureImporter) -> (artifact id: '9120e3b65a3e7b36f39ecd3eac56865f') in 0.009300292 seconds
+WARNING: Shader Unsupported: 'Hidden/Universal Render Pipeline/Terrain/Lit (Base Pass)' - All subshaders removed
+WARNING: Shader Unsupported: 'Hidden/Universal Render Pipeline/Terrain/Lit (Base Pass)' - All subshaders removed
+WARNING: Shader Unsupported: 'Hidden/Universal Render Pipeline/Terrain/Lit (Base Pass)' - All subshaders removed
+WARNING: Shader Unsupported: 'Universal Render Pipeline/VR/SpatialMapping/Wireframe' - All subshaders removed
+WARNING: Shader Unsupported: 'Universal Render Pipeline/VR/SpatialMapping/Wireframe' - All subshaders removed
+WARNING: Shader Unsupported: 'Universal Render Pipeline/VR/SpatialMapping/Wireframe' - All subshaders removed
+WARNING: Shader Unsupported: 'Universal Render Pipeline/Terrain/Lit' - All subshaders removed
+WARNING: Shader Unsupported: 'Universal Render Pipeline/Terrain/Lit' - All subshaders removed
+WARNING: Shader Unsupported: 'Universal Render Pipeline/Terrain/Lit' - All subshaders removed
+WARNING: Shader Unsupported: 'Universal Render Pipeline/Terrain/Lit' - All subshaders removed
+WARNING: Shader Unsupported: 'Universal Render Pipeline/VR/SpatialMapping/Wireframe' - All subshaders removed
+Start importing Assets/Blackheads/Face/Nose.fbx using Guid(ffbdfbf5176b43989d64a750d07c166a) (FBXImporter) -> (artifact id: '8056864f15be32d855154b63d507e149') in 0.048030209 seconds
+Start importing Assets/Blackheads/Face/Anchors.json using Guid(0f2ffb1644ae45049dd4fa89907c13df) (TextScriptImporter) -> (artifact id: '7bb74b83e7e46137aa1f371b0efea031') in 0.000478375 seconds
+WARNING: Shader Unsupported: 'Universal Render Pipeline/Terrain/Lit' - All subshaders removed
+WARNING: Shader Unsupported: 'Universal Render Pipeline/Terrain/Lit' - All subshaders removed
+WARNING: Shader Unsupported: 'Universal Render Pipeline/VR/SpatialMapping/Wireframe' - All subshaders removed
+WARNING: Shader Unsupported: 'Universal Render Pipeline/VR/SpatialMapping/Wireframe' - All subshaders removed
+WARNING: Shader Unsupported: 'Hidden/Universal Render Pipeline/Terrain/Lit (Base Pass)' - All subshaders removed
+WARNING: Shader Unsupported: 'Hidden/Universal Render Pipeline/Terrain/Lit (Base Pass)' - All subshaders removed
+Bridge (1) at (0.0000000, 0.0160000, -0.0145022), normal (0.05581, 0.33754, -0.93966), UV (0.565580, 0.490661)
+Blackheads.Tests.FaceScaleTests:CheckFrontHit (UnityEngine.Mesh,Blackheads.Tests.FaceScaleTests/Anchor) (at Assets/Blackheads/Tests/EditMode/FaceScaleTests.cs:163)
+Blackheads.Tests.FaceScaleTests:AnchorsMatchVisibleSurface () (at Assets/Blackheads/Tests/EditMode/FaceScaleTests.cs:129)
+Tip (2) at (0.0000000, 0.0010000, -0.0228425), normal (0.00103, -0.07406, -0.99725), UV (0.477277, 0.492182)
+Blackheads.Tests.FaceScaleTests:CheckFrontHit (UnityEngine.Mesh,Blackheads.Tests.FaceScaleTests/Anchor) (at Assets/Blackheads/Tests/EditMode/FaceScaleTests.cs:163)
+Blackheads.Tests.FaceScaleTests:AnchorsMatchVisibleSurface () (at Assets/Blackheads/Tests/EditMode/FaceScaleTests.cs:129)
+Wing (3) at (0.0120000, 0.0000000, -0.0153942), normal (0.45810, 0.40950, -0.78896), UV (0.470291, 0.429276)
+Blackheads.Tests.FaceScaleTests:CheckFrontHit (UnityEngine.Mesh,Blackheads.Tests.FaceScaleTests/Anchor) (at Assets/Blackheads/Tests/EditMode/FaceScaleTests.cs:163)
+Blackheads.Tests.FaceScaleTests:AnchorsMatchVisibleSurface () (at Assets/Blackheads/Tests/EditMode/FaceScaleTests.cs:129)
+Start importing Assets/Blackheads/Face/Nose.fbx using Guid(ffbdfbf5176b43989d64a750d07c166a) (FBXImporter) -> (artifact id: '8056864f15be32d855154b63d507e149') in 0.056487 seconds
+Nose_Game 24740 vertices with seams, 48638 triangles
+Blackheads.Tests.FaceScaleTests:RestSurfaceMatchesBlender () (at Assets/Blackheads/Tests/EditMode/FaceScaleTests.cs:104)
+Nose.fbx ScaleA → ScaleB = 0.01000000 m
+Blackheads.Tests.FaceScaleTests:TenMillimetresInImportedModel () (at Assets/Blackheads/Tests/EditMode/FaceScaleTests.cs:63)
+Saving results to: $HOME/Library/Application Support/Blackheads/Blackheads/TestResults.xml
+Saving results to: $REPO/Game/Logs/A05-mac.di4cQR/FaceScaleTests.xml
+Test run completed. Exiting with code 0 (Ok). Run completed.
+Request timed out while processing request "https://public-cdn.cloud.unity3d.com/config/production", HTTP error code 0

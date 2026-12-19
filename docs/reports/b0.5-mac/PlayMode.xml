@@ -1,0 +1,323 @@
+<?xml version="1.0" encoding="utf-8"?>
+<test-run id="2" testcasecount="27" result="Passed" total="27" passed="27" failed="0" inconclusive="0" skipped="0" asserts="0" engine-version="3.5.0.0" clr-version="4.0.30319.42000" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:20Z" duration="5.7182509">
+  <test-suite type="TestSuite" id="1040" name="Blackheads" fullname="Blackheads" runstate="Runnable" testcasecount="27" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:20Z" duration="5.718251" total="27" passed="27" failed="0" inconclusive="0" skipped="0" asserts="0">
+    <properties>
+      <property name="platform" value="PlayMode" />
+    </properties>
+    <test-suite type="Assembly" id="1034" name="Blackheads.Tests.PlayMode.dll" fullname="$REPO/Game/Library/ScriptAssemblies/Blackheads.Tests.PlayMode.dll" runstate="Runnable" testcasecount="27" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:20Z" duration="5.714998" total="27" passed="27" failed="0" inconclusive="0" skipped="0" asserts="0">
+      <properties>
+        <property name="_PID" value="15201" />
+        <property name="_APPDOMAIN" value="Unity Child Domain" />
+        <property name="platform" value="PlayMode" />
+        <property name="EditorOnly" value="False" />
+      </properties>
+      <test-suite type="TestSuite" id="1035" name="Blackheads" fullname="Blackheads" runstate="Runnable" testcasecount="27" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:20Z" duration="5.714681" total="27" passed="27" failed="0" inconclusive="0" skipped="0" asserts="0">
+        <properties />
+        <test-suite type="TestSuite" id="1036" name="Tests" fullname="Blackheads.Tests" runstate="Runnable" testcasecount="27" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:20Z" duration="5.714503" total="27" passed="27" failed="0" inconclusive="0" skipped="0" asserts="0">
+          <properties />
+          <test-suite type="TestFixture" id="1001" name="InputModeTests" fullname="Blackheads.Tests.InputModeTests" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" testcasecount="12" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.015136" total="12" passed="12" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1015" name="CameraDragPinchAndThirdFingerAreExclusive" fullname="Blackheads.Tests.InputModeTests.CameraDragPinchAndThirdFingerAreExclusive" methodname="CameraDragPinchAndThirdFingerAreExclusive" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" seed="733731881" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.007733" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1016" name="DoubleTapFocusRequiresTwoNearbyShortCameraTaps" fullname="Blackheads.Tests.InputModeTests.DoubleTapFocusRequiresTwoNearbyShortCameraTaps" methodname="DoubleTapFocusRequiresTwoNearbyShortCameraTaps" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" seed="855808529" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.000337" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-suite type="ParameterizedMethod" id="1014" name="InterruptionRequiresFreshBegin" fullname="Blackheads.Tests.InputModeTests.InterruptionRequiresFreshBegin" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.001450" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1012" name="InterruptionRequiresFreshBegin(True)" fullname="Blackheads.Tests.InputModeTests.InterruptionRequiresFreshBegin(True)" methodname="InterruptionRequiresFreshBegin" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" seed="645600428" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.000591" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1013" name="InterruptionRequiresFreshBegin(False)" fullname="Blackheads.Tests.InputModeTests.InterruptionRequiresFreshBegin(False)" methodname="InterruptionRequiresFreshBegin" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" seed="1469031843" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.000074" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+            </test-suite>
+            <test-suite type="ParameterizedMethod" id="1006" name="PinchThenSwitchRequiresNewTouches" fullname="Blackheads.Tests.InputModeTests.PinchThenSwitchRequiresNewTouches" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" testcasecount="4" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.000601" total="4" passed="4" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1002" name="PinchThenSwitchRequiresNewTouches(1,2,False)" fullname="Blackheads.Tests.InputModeTests.PinchThenSwitchRequiresNewTouches(1,2,False)" methodname="PinchThenSwitchRequiresNewTouches" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" seed="1260719390" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.000206" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1003" name="PinchThenSwitchRequiresNewTouches(2,1,False)" fullname="Blackheads.Tests.InputModeTests.PinchThenSwitchRequiresNewTouches(2,1,False)" methodname="PinchThenSwitchRequiresNewTouches" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" seed="591986619" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.000040" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1004" name="PinchThenSwitchRequiresNewTouches(1,2,True)" fullname="Blackheads.Tests.InputModeTests.PinchThenSwitchRequiresNewTouches(1,2,True)" methodname="PinchThenSwitchRequiresNewTouches" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" seed="1989818072" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.000035" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1005" name="PinchThenSwitchRequiresNewTouches(2,1,True)" fullname="Blackheads.Tests.InputModeTests.PinchThenSwitchRequiresNewTouches(2,1,True)" methodname="PinchThenSwitchRequiresNewTouches" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" seed="1470570778" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.000036" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+            </test-suite>
+            <test-suite type="ParameterizedMethod" id="1011" name="SecondTouchCancelsSingleFingerTool" fullname="Blackheads.Tests.InputModeTests.SecondTouchCancelsSingleFingerTool" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" testcasecount="2" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.000477" total="2" passed="2" failed="0" inconclusive="0" skipped="0" asserts="0">
+              <properties />
+              <test-case id="1009" name="SecondTouchCancelsSingleFingerTool(False)" fullname="Blackheads.Tests.InputModeTests.SecondTouchCancelsSingleFingerTool(False)" methodname="SecondTouchCancelsSingleFingerTool" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" seed="812540812" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.000247" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+              <test-case id="1010" name="SecondTouchCancelsSingleFingerTool(True)" fullname="Blackheads.Tests.InputModeTests.SecondTouchCancelsSingleFingerTool(True)" methodname="SecondTouchCancelsSingleFingerTool" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" seed="469392599" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.000032" asserts="0">
+                <properties>
+                  <property name="retryIteration" value="0" />
+                  <property name="repeatIteration" value="0" />
+                </properties>
+              </test-case>
+            </test-suite>
+            <test-case id="1008" name="SwitchingAwayCancelsContactOnceAndBlocksRotation" fullname="Blackheads.Tests.InputModeTests.SwitchingAwayCancelsContactOnceAndBlocksRotation" methodname="SwitchingAwayCancelsContactOnceAndBlocksRotation" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" seed="849875177" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.000456" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+            <test-case id="1007" name="UiPressDraggedOntoSurfaceNeverStartsContact" fullname="Blackheads.Tests.InputModeTests.UiPressDraggedOntoSurfaceNeverStartsContact" methodname="UiPressDraggedOntoSurfaceNeverStartsContact" classname="Blackheads.Tests.InputModeTests" runstate="Runnable" seed="1064620074" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.000062" asserts="0">
+              <properties>
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1017" name="InputSceneTests" fullname="Blackheads.Tests.InputSceneTests" classname="Blackheads.Tests.InputSceneTests" runstate="Runnable" testcasecount="1" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.110898" total="1" passed="1" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1018" name="InputTestHasSurfaceInFrontOfCamera" fullname="Blackheads.Tests.InputSceneTests.InputTestHasSurfaceInFrontOfCamera" methodname="InputTestHasSurfaceInFrontOfCamera" classname="Blackheads.Tests.InputSceneTests" runstate="Runnable" seed="1921079565" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:14Z" duration="0.110224" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+]]></output>
+            </test-case>
+          </test-suite>
+          <test-suite type="TestFixture" id="1019" name="TouchInputTests" fullname="Blackheads.Tests.TouchInputTests" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" testcasecount="14" result="Passed" start-time="2026-12-19 08:49:14Z" end-time="2026-12-19 08:49:20Z" duration="5.587861" total="14" passed="14" failed="0" inconclusive="0" skipped="0" asserts="0">
+            <properties />
+            <test-case id="1021" name="ButtonDragDoesNotApplyToolEvenWhenFingerReachesSurface" fullname="Blackheads.Tests.TouchInputTests.ButtonDragDoesNotApplyToolEvenWhenFingerReachesSurface" methodname="ButtonDragDoesNotApplyToolEvenWhenFingerReachesSurface" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="171358774" result="Passed" start-time="2026-12-19 08:49:15Z" end-time="2026-12-19 08:49:15Z" duration="0.144920" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+]]></output>
+            </test-case>
+            <test-case id="1023" name="ButtonReleasePrecedesNextTouchInSameFrame" fullname="Blackheads.Tests.TouchInputTests.ButtonReleasePrecedesNextTouchInSameFrame" methodname="ButtonReleasePrecedesNextTouchInSameFrame" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="1142498024" result="Passed" start-time="2026-12-19 08:49:15Z" end-time="2026-12-19 08:49:15Z" duration="0.094967" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+]]></output>
+            </test-case>
+            <test-case id="1025" name="CanceledButtonPressDoesNotSelectTool" fullname="Blackheads.Tests.TouchInputTests.CanceledButtonPressDoesNotSelectTool" methodname="CanceledButtonPressDoesNotSelectTool" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="445330816" result="Passed" start-time="2026-12-19 08:49:15Z" end-time="2026-12-19 08:49:15Z" duration="0.089489" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+]]></output>
+            </test-case>
+            <test-case id="1033" name="DragOrbitsAndDoubleTapCentersTheHitPoint" fullname="Blackheads.Tests.TouchInputTests.DragOrbitsAndDoubleTapCentersTheHitPoint" methodname="DragOrbitsAndDoubleTapCentersTheHitPoint" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="1812750369" result="Passed" start-time="2026-12-19 08:49:15Z" end-time="2026-12-19 08:49:15Z" duration="0.090033" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+]]></output>
+            </test-case>
+            <test-case id="1030" name="FeedbackFollowsOnlyTheBoundSessionWhileEnabled" fullname="Blackheads.Tests.TouchInputTests.FeedbackFollowsOnlyTheBoundSessionWhileEnabled" methodname="FeedbackFollowsOnlyTheBoundSessionWhileEnabled" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="458409738" result="Passed" start-time="2026-12-19 08:49:15Z" end-time="2026-12-19 08:49:15Z" duration="0.089628" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+]]></output>
+            </test-case>
+            <test-case id="1027" name="LoopIgnoresOtherGuidesAndCancelsWhenSecondFingerArrives" fullname="Blackheads.Tests.TouchInputTests.LoopIgnoresOtherGuidesAndCancelsWhenSecondFingerArrives" methodname="LoopIgnoresOtherGuidesAndCancelsWhenSecondFingerArrives" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="1078167539" result="Passed" start-time="2026-12-19 08:49:15Z" end-time="2026-12-19 08:49:15Z" duration="0.089571" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+]]></output>
+            </test-case>
+            <test-case id="1022" name="LosingFocusClearsMarkerAndDoesNotResumeFromMotion" fullname="Blackheads.Tests.TouchInputTests.LosingFocusClearsMarkerAndDoesNotResumeFromMotion" methodname="LosingFocusClearsMarkerAndDoesNotResumeFromMotion" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="1854652539" result="Passed" start-time="2026-12-19 08:49:15Z" end-time="2026-12-19 08:49:15Z" duration="0.087914" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+]]></output>
+            </test-case>
+            <test-case id="1028" name="MovingOffTipResetsResistanceEvenWhenReturningInTheSameFrame" fullname="Blackheads.Tests.TouchInputTests.MovingOffTipResetsResistanceEvenWhenReturningInTheSameFrame" methodname="MovingOffTipResetsResistanceEvenWhenReturningInTheSameFrame" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="1990885055" result="Passed" start-time="2026-12-19 08:49:15Z" end-time="2026-12-19 08:49:15Z" duration="0.096735" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+]]></output>
+            </test-case>
+            <test-case id="1026" name="ParallelMotionAtZoomLimitPreservesScaleInBothOrders" fullname="Blackheads.Tests.TouchInputTests.ParallelMotionAtZoomLimitPreservesScaleInBothOrders" methodname="ParallelMotionAtZoomLimitPreservesScaleInBothOrders" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="644935154" result="Passed" start-time="2026-12-19 08:49:15Z" end-time="2026-12-19 08:49:15Z" duration="0.087562" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+]]></output>
+            </test-case>
+            <test-case id="1029" name="PausingImmediatelyAfterExtractionDoesNotRepeatPulse" fullname="Blackheads.Tests.TouchInputTests.PausingImmediatelyAfterExtractionDoesNotRepeatPulse" methodname="PausingImmediatelyAfterExtractionDoesNotRepeatPulse" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="135199978" result="Passed" start-time="2026-12-19 08:49:15Z" end-time="2026-12-19 08:49:16Z" duration="1.020912" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+]]></output>
+            </test-case>
+            <test-case id="1020" name="PinchAndSwitchThroughButtonKeepCameraFixedUntilFreshContact" fullname="Blackheads.Tests.TouchInputTests.PinchAndSwitchThroughButtonKeepCameraFixedUntilFreshContact" methodname="PinchAndSwitchThroughButtonKeepCameraFixedUntilFreshContact" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="1391548003" result="Passed" start-time="2026-12-19 08:49:16Z" end-time="2026-12-19 08:49:17Z" duration="0.090422" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+]]></output>
+            </test-case>
+            <test-case id="1031" name="RecordTipHoldAndCheckFeedback" fullname="Blackheads.Tests.TouchInputTests.RecordTipHoldAndCheckFeedback" methodname="RecordTipHoldAndCheckFeedback" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="444576134" result="Passed" start-time="2026-12-19 08:49:17Z" end-time="2026-12-19 08:49:17Z" duration="0.102357" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+Tip detached on frame 56
+frame60,poreId,pressure,alignment,released
+1,2,0.0416666679,0.9973239,0
+2,2,0.0833333358,0.9973239,0
+3,2,0.125000015,0.9973239,0
+4,2,0.166666672,0.9973239,0
+5,2,0.208333343,0.9973239,0
+6,2,0.25,0.9973239,0
+7,2,0.291666657,0.9973239,0
+8,2,0.333333343,0.9973239,0
+9,2,0.375,0.9973239,0
+10,2,0.4166667,0.9973239,0
+11,2,0.458333343,0.9973239,0
+12,2,0.5,0.9973239,0
+13,2,0.5416667,0.9973239,0
+14,2,0.5833333,0.9973239,0
+15,2,0.625,0.9973239,0
+16,2,0.6666667,0.9973239,0
+17,2,0.7083334,0.9973239,0
+18,2,0.7500001,0.9973239,0
+19,2,0.7916668,0.9973239,0
+20,2,0.8333335,0.9973239,0
+21,2,0.8750002,0.9973239,0
+22,2,0.9166669,0.9973239,0
+23,2,0.9583336,0.9973239,0
+24,2,1,0.9973239,0
+25,2,1,0.9973239,0
+26,2,1,0.9973239,0
+27,2,1,0.9973239,0
+28,2,1,0.9973239,0
+29,2,1,0.9973239,0
+30,2,1,0.9973239,0
+31,2,1,0.9973239,0
+32,2,1,0.9973239,0
+33,2,1,0.9973239,0
+34,2,1,0.9973239,0
+35,2,1,0.9973239,0
+36,2,1,0.9973239,0
+37,2,1,0.9973239,0
+38,2,1,0.9973239,0
+39,2,1,0.9973239,0
+40,2,1,0.9973239,0
+41,2,1,0.9973239,0
+42,2,1,0.9973239,0
+43,2,1,0.9973239,0
+44,2,1,0.9973239,0
+45,2,1,0.9973239,0
+46,2,1,0.9973239,0
+47,2,1,0.9973239,0
+48,2,1,0.9973239,0
+49,2,1,0.9973239,0
+50,2,1,0.9973239,0
+51,2,1,0.9973239,0
+52,2,1,0.9973239,0
+53,2,1,0.9973239,0
+54,2,1,0.9973239,0
+55,2,1,0.9973239,0
+56,2,1,0.9973239,0
+57,2,1,0.9973239,0
+58,2,1,0.9973239,0
+59,2,1,0.9973239,0
+60,2,1,0.9973239,0
+61,2,1,0.9973239,0
+62,2,1,0.9973239,0
+63,2,1,0.9973239,0
+64,2,1,0.9973239,0
+65,2,1,0.9973239,0
+66,2,1,0.9973239,0
+67,2,1,0.9973239,0
+68,2,1,0.9973239,0
+69,2,1,0.9973239,0
+70,2,1,0.9973239,0
+71,2,1,0.9973239,0
+72,2,1,0.9973239,0
+73,2,0,0,1
+]]></output>
+            </test-case>
+            <test-case id="1032" name="StationaryTouchExtractsOnceEvenAfterChangingMode" fullname="Blackheads.Tests.TouchInputTests.StationaryTouchExtractsOnceEvenAfterChangingMode" methodname="StationaryTouchExtractsOnceEvenAfterChangingMode" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="1095953252" result="Passed" start-time="2026-12-19 08:49:17Z" end-time="2026-12-19 08:49:20Z" duration="3.090319" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+]]></output>
+            </test-case>
+            <test-case id="1024" name="SwitchingToCameraDoesNotLeakFastTapIntoTool" fullname="Blackheads.Tests.TouchInputTests.SwitchingToCameraDoesNotLeakFastTapIntoTool" methodname="SwitchingToCameraDoesNotLeakFastTapIntoTool" classname="Blackheads.Tests.TouchInputTests" runstate="Runnable" seed="1025065750" result="Passed" start-time="2026-12-19 08:49:20Z" end-time="2026-12-19 08:49:20Z" duration="0.089033" asserts="0">
+              <properties>
+                <property name="_JOINTYPE" value="UnityCombinatorial" />
+                <property name="retryIteration" value="0" />
+                <property name="repeatIteration" value="0" />
+              </properties>
+              <output><![CDATA[[InputTest] 0.1.0 | Mac16,8 | Mac OS X 26.5.2 | 24576 MB RAM | Apple M4 Pro | 640x480
+Saving results to: $HOME/Library/Application Support/Blackheads/Blackheads/TestResults.xml
+]]></output>
+            </test-case>
+          </test-suite>
+        </test-suite>
+      </test-suite>
+    </test-suite>
+  </test-suite>
+</test-run>

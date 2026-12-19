@@ -1,0 +1,228 @@
+Output $REPO/Game/Logs/A05-mac.di4cQR
+fe3e6fa00401b324622edd7630b58452ec5c141e
+m_EditorVersion: 6000.3.31f1
+Blender 5.2.6 LTS
+6000.3.31f1
+00:00.772  blend            | Read blend: "$REPO/experiments/nose/nose.blend"
+(0, 16) mask 1.000, max UV drift 0.00013 px
+(0, 1) mask 1.000, max UV drift 0.00009 px
+(12, 0) mask 1.000, max UV drift 0.00018 px
+PASS: 48638 triangles, 2737 inner wall samples
+Nose_Game geometry SHA256: 6a0678248be75dccf6f2476a7f2beb5336d1eb1083116bab636e120fe4002bda
+Bridge = 1, mm (0.0, -14.502208709716797, 16.0), normal (0.05580674111843109, -0.9396558403968811, 0.3375389575958252)
+Tip = 2, mm (0.0, -22.8425350189209, 1.0), normal (0.0010240598348900676, -0.9972535967826843, -0.07405509054660797)
+Wing = 3, mm (12.0, -15.394241333007812, 0.0), normal (0.4580995440483093, -0.7889602184295654, 0.4094955623149872)
+Bridge: visible wall at 0.65 = 26.4%
+Bridge: visible wall at 0.70 = 41.1%
+Bridge: visible wall at 0.74 = 55.3%
+Bridge: hole 1.638 mm vs plug 1.650 mm, width ratio [[1.03, 1.03], [0.99, 0.98], [0.97, 0.94]], pressure 0.320 mm, open to settled radius 0.360 -> 0.173 mm
+Tip: visible wall at 0.65 = 35.0%
+Tip: visible wall at 0.70 = 45.7%
+Tip: visible wall at 0.74 = 58.9%
+Tip: hole 1.972 mm vs plug 1.950 mm, width ratio [[0.99, 1.02], [0.99, 0.99], [1.04, 1.02]], pressure 0.318 mm, open to settled radius 0.450 -> 0.216 mm
+Wing: visible wall at 0.65 = 23.9%
+Wing: visible wall at 0.70 = 37.1%
+Wing: visible wall at 0.74 = 53.3%
+Wing: hole 2.176 mm vs plug 2.150 mm, width ratio [[1.01, 1.02], [0.98, 1.0], [1.01, 0.99]], pressure 0.320 mm, open to settled radius 0.510 -> 0.245 mm
+PASS: three independent pores, single and mixed states
+Blender 5.2.6 LTS (hash 7ff2de0bb2c1 built 2026-12-15 01:37:31)
+
+Blender quit
+00:00.314  blend            | Read blend: "$REPO/experiments/nose/nose.blend"
+00:16.089  render           | Saved: '$REPO/Game/Logs/A05-mac.di4cQR/fbx-00.png'
+00:28.641  render           | Saved: '$REPO/Game/Logs/A05-mac.di4cQR/fbx-45.png'
+00:38.909  render           | Saved: '$REPO/Game/Logs/A05-mac.di4cQR/fbx-60.png'
+FBX markers 0.010000001 m
+Max delta 0.00001144 mm, UV 0.000000 px, min normal dot 0.99999976
+PASS: Blender FBX round trip, anchors and five maps, SHA256 42426d40f48f55ce1d137ef77ecc5f5176ee94d209599a71b06918d92d55c2a9
+Blender 5.2.6 LTS (hash 7ff2de0bb2c1 built 2026-12-15 01:37:31)
+FBX import of 'Nose.fbx' took 9.99 ms
+
+Blender quit
+00:00.331  blend            | Read blend: "$REPO/experiments/nose/nose.blend"
+Nose_Game geometry SHA256: 6a0678248be75dccf6f2476a7f2beb5336d1eb1083116bab636e120fe4002bda
+Bridge = 1, mm (0.0, -14.502208709716797, 16.0), normal (0.05580674111843109, -0.9396558403968811, 0.3375389575958252)
+Tip = 2, mm (0.0, -22.8425350189209, 1.0), normal (0.0010240598348900676, -0.9972535967826843, -0.07405509054660797)
+Wing = 3, mm (12.0, -15.394241333007812, 0.0), normal (0.4580995440483093, -0.7889602184295654, 0.4094955623149872)
+
+FBX export starting... '$TMP/Nose.fbx'
+export finished in 0.0245 sec.
+PASS: exported $REPO/Game/Logs/A05-mac.di4cQR/export-1 FBX SHA256 42426d40f48f55ce1d137ef77ecc5f5176ee94d209599a71b06918d92d55c2a9
+Blender 5.2.6 LTS (hash 7ff2de0bb2c1 built 2026-12-15 01:37:31)
+
+Blender quit
+00:00.280  blend            | Read blend: "$REPO/experiments/nose/nose.blend"
+FBX markers 0.010000001 m
+Max delta 0.00001144 mm, UV 0.000000 px, min normal dot 0.99999976
+PASS: Blender FBX round trip, anchors and five maps, SHA256 42426d40f48f55ce1d137ef77ecc5f5176ee94d209599a71b06918d92d55c2a9
+Blender 5.2.6 LTS (hash 7ff2de0bb2c1 built 2026-12-15 01:37:31)
+FBX import of 'Nose.fbx' took 10.09 ms
+
+Blender quit
+00:00.269  blend            | Read blend: "$REPO/experiments/nose/nose.blend"
+Nose_Game geometry SHA256: 6a0678248be75dccf6f2476a7f2beb5336d1eb1083116bab636e120fe4002bda
+Bridge = 1, mm (0.0, -14.502208709716797, 16.0), normal (0.05580674111843109, -0.9396558403968811, 0.3375389575958252)
+Tip = 2, mm (0.0, -22.8425350189209, 1.0), normal (0.0010240598348900676, -0.9972535967826843, -0.07405509054660797)
+Wing = 3, mm (12.0, -15.394241333007812, 0.0), normal (0.4580995440483093, -0.7889602184295654, 0.4094955623149872)
+
+FBX export starting... '$TMP/Nose.fbx'
+export finished in 0.0249 sec.
+PASS: exported $REPO/Game/Logs/A05-mac.di4cQR/export-2 FBX SHA256 42426d40f48f55ce1d137ef77ecc5f5176ee94d209599a71b06918d92d55c2a9
+Blender 5.2.6 LTS (hash 7ff2de0bb2c1 built 2026-12-15 01:37:31)
+
+Blender quit
+00:00.269  blend            | Read blend: "$REPO/experiments/nose/nose.blend"
+FBX markers 0.010000001 m
+Max delta 0.00001144 mm, UV 0.000000 px, min normal dot 0.99999976
+PASS: Blender FBX round trip, anchors and five maps, SHA256 42426d40f48f55ce1d137ef77ecc5f5176ee94d209599a71b06918d92d55c2a9
+Blender 5.2.6 LTS (hash 7ff2de0bb2c1 built 2026-12-15 01:37:31)
+FBX import of 'Nose.fbx' took 10.26 ms
+
+Blender quit
+42426d40f48f55ce1d137ef77ecc5f5176ee94d209599a71b06918d92d55c2a9  $REPO/Game/Assets/Blackheads/Face/Nose.fbx
+42426d40f48f55ce1d137ef77ecc5f5176ee94d209599a71b06918d92d55c2a9  $REPO/Game/Logs/A05-mac.di4cQR/export-1/Nose.fbx
+Nose: 349792 vertices, 348663 quads, SHA256 4e32b5bdaf3726083c0c520ba66b5d011ff325f5ff43e9100b7cfd954edc637c
+Game: 24613 vertices, 48638 tris, UV 70.8%, centre error p95 0.0179 mm, max 0.2050 mm
+Baking tangent normals
+Info: Baking map saved to internal image, save it externally or pack it
+Normal bake: inverted 0.0000%, exactly flat 0.0000%
+Baking occlusion
+00:31.329  render           | Saved: '$REPO/Game/Logs/A05-mac.di4cQR/build/views/pores-00.png'
+00:44.299  render           | Saved: '$REPO/Game/Logs/A05-mac.di4cQR/build/views/pores-45.png'
+00:54.931  render           | Saved: '$REPO/Game/Logs/A05-mac.di4cQR/build/views/pores-60.png'
+Info: Baking map saved to internal image, save it externally or pack it
+Info: Saved as "nose.blend"
+Nose_Game geometry SHA256: 5adcd3028d80c1b8b8051ec61f27ccd66c9944ce6030d953381da31ffcc6fc92
+Bridge = 1, mm (0.0, -14.502208709716797, 16.0), normal (0.055806715041399, -0.9396554827690125, 0.3375399708747864)
+Tip = 2, mm (0.0, -22.8425350189209, 1.0), normal (0.0010240513365715742, -0.9972536563873291, -0.07405450195074081)
+Wing = 3, mm (12.0, -15.394241333007812, 0.0), normal (0.4580996632575989, -0.7889601588249207, 0.40949544310569763)
+
+FBX export starting... '$TMP/Nose.fbx'
+export finished in 0.0244 sec.
+PASS: exported $REPO/Game/Logs/A05-mac.di4cQR/rebuilt FBX SHA256 9a3ca3e3b0d0a34d322b76bf117a74e200a424b32b559b7d33e8c89e43059297
+Blender 5.2.6 LTS (hash 7ff2de0bb2c1 built 2026-12-15 01:37:31)
+
+Blender quit
+00:00.328  blend            | Read blend: "$REPO/Game/Logs/A05-mac.di4cQR/build/nose.blend"
+(0, 16) mask 1.000, max UV drift 0.00013 px
+(0, 1) mask 1.000, max UV drift 0.00008 px
+(12, 0) mask 1.000, max UV drift 0.00019 px
+PASS: 48638 triangles, 2737 inner wall samples
+Nose_Game geometry SHA256: 5adcd3028d80c1b8b8051ec61f27ccd66c9944ce6030d953381da31ffcc6fc92
+Bridge = 1, mm (0.0, -14.502208709716797, 16.0), normal (0.055806715041399, -0.9396554827690125, 0.3375399708747864)
+Tip = 2, mm (0.0, -22.8425350189209, 1.0), normal (0.0010240513365715742, -0.9972536563873291, -0.07405450195074081)
+Wing = 3, mm (12.0, -15.394241333007812, 0.0), normal (0.4580996632575989, -0.7889601588249207, 0.40949544310569763)
+Bridge: visible wall at 0.65 = 26.4%
+Bridge: visible wall at 0.70 = 41.1%
+Bridge: visible wall at 0.74 = 55.3%
+Bridge: hole 1.638 mm vs plug 1.650 mm, width ratio [[1.03, 1.03], [0.99, 0.98], [0.97, 0.94]], pressure 0.320 mm, open to settled radius 0.360 -> 0.173 mm
+Tip: visible wall at 0.65 = 35.0%
+Tip: visible wall at 0.70 = 45.7%
+Tip: visible wall at 0.74 = 58.9%
+Tip: hole 1.972 mm vs plug 1.950 mm, width ratio [[0.99, 1.02], [0.99, 0.99], [1.04, 1.02]], pressure 0.318 mm, open to settled radius 0.450 -> 0.216 mm
+Wing: visible wall at 0.65 = 23.9%
+Wing: visible wall at 0.70 = 37.1%
+Wing: visible wall at 0.74 = 53.3%
+Wing: hole 2.176 mm vs plug 2.150 mm, width ratio [[1.01, 1.02], [0.98, 1.0], [1.01, 0.99]], pressure 0.320 mm, open to settled radius 0.510 -> 0.245 mm
+PASS: three independent pores, single and mixed states
+FBX markers 0.010000001 m
+Max delta 0.00001144 mm, UV 0.000000 px, min normal dot 0.99999976
+PASS: Blender FBX round trip, anchors and five maps, SHA256 9a3ca3e3b0d0a34d322b76bf117a74e200a424b32b559b7d33e8c89e43059297
+Blender 5.2.6 LTS (hash 7ff2de0bb2c1 built 2026-12-15 01:37:31)
+FBX import of 'Nose.fbx' took 9.53 ms
+
+Blender quit
+Rebuilt mesh differs. Expected   "meshVersion": "6a0678248be75dccf6f2476a7f2beb5336d1eb1083116bab636e120fe4002bda", got   "meshVersion": "5adcd3028d80c1b8b8051ec61f27ccd66c9944ce6030d953381da31ffcc6fc92",
+FaceScaleTests Passed (9 passed)
+00:01.010  render           | Saved: '$REPO/Game/Logs/A05-mac.di4cQR/unity-comparison.png'
+Blender 5.2.6 LTS (hash 7ff2de0bb2c1 built 2026-12-15 01:37:31)
+
+Blender quit
+00:00.271  blend            | Read blend: "$REPO/experiments/nose/nose.blend"
+0° Bridge estimated center shift 0.077 px
+0° Tip estimated center shift 0.202 px
+0° Wing estimated center shift 0.316 px
+45° left outline, max 2 px
+45° Bridge estimated center shift 0.271 px
+45° Tip estimated center shift 0.377 px
+45° Wing estimated center shift 0.162 px
+60° left outline, max 2 px
+60° Bridge estimated center shift 0.399 px
+60° Tip estimated center shift 0.478 px
+60° Wing estimated center shift 0.788 px
+Blender 5.2.6 LTS (hash 7ff2de0bb2c1 built 2026-12-15 01:37:31)
+
+Blender quit
+ M Game/Assets/Blackheads/Face/Maps/Albedo.png.meta
+ M Game/Assets/Blackheads/Face/Maps/MicroHeight.png.meta
+ M Game/Assets/Blackheads/Face/Maps/Normal.png.meta
+ M Game/Assets/Blackheads/Face/Maps/Surface.png.meta
+ M Game/Assets/Blackheads/Face/Maps/Zones.png.meta
+Review $REPO/Game/Logs/A05-mac.di4cQR/unity-comparison.png and $REPO/Game/Logs/A05-mac.di4cQR/FaceScaleTests.xml
+--- $REPO/Game/Assets/Blackheads/Face/Anchors.json	2026-12-19 11:44:54
++++ $REPO/Game/Logs/A05-mac.di4cQR/rebuilt/Anchors.json	2026-12-19 11:47:46
+@@ -1,6 +1,6 @@
+ {
+   "mesh": "Nose_Game",
+-  "meshVersion": "6a0678248be75dccf6f2476a7f2beb5336d1eb1083116bab636e120fe4002bda",
++  "meshVersion": "5adcd3028d80c1b8b8051ec61f27ccd66c9944ce6030d953381da31ffcc6fc92",
+   "units": "m",
+   "space": "head-local",
+   "right": "+X",
+@@ -17,13 +17,13 @@
+         "z": -0.014502208709716797
+       },
+       "normal": {
+-        "x": 0.05580674111843109,
+-        "y": 0.3375389575958252,
+-        "z": -0.9396558403968811
++        "x": 0.055806715041399,
++        "y": 0.3375399708747864,
++        "z": -0.9396554827690125
+       },
+       "uv": {
+-        "x": 0.5655795931816101,
+-        "y": 0.49066102504730225
++        "x": 0.5655798316001892,
++        "y": 0.4906609356403351
+       }
+     },
+     {
+@@ -35,13 +35,13 @@
+         "z": -0.0228425350189209
+       },
+       "normal": {
+-        "x": 0.0010240598348900676,
+-        "y": -0.07405509054660797,
+-        "z": -0.9972535967826843
++        "x": 0.0010240513365715742,
++        "y": -0.07405450195074081,
++        "z": -0.9972536563873291
+       },
+       "uv": {
+-        "x": 0.4772772192955017,
+-        "y": 0.49218234419822693
++        "x": 0.4772774577140808,
++        "y": 0.4921821355819702
+       }
+     },
+     {
+@@ -53,13 +53,13 @@
+         "z": -0.015394241333007814
+       },
+       "normal": {
+-        "x": 0.4580995440483093,
+-        "y": 0.4094955623149872,
+-        "z": -0.7889602184295654
++        "x": 0.4580996632575989,
++        "y": 0.40949544310569763,
++        "z": -0.7889601588249207
+       },
+       "uv": {
+-        "x": 0.47029125690460205,
+-        "y": 0.42927610874176025
++        "x": 0.4702916741371155,
++        "y": 0.42927590012550354
+       }
+     }
+   ]

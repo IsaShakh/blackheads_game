@@ -1,0 +1,19 @@
+# Unity · выдержка в порядке записи. Личные пути, лицензирование и служебные сообщения редактора исключены.
+Architecture:            arm64
+-batchmode
+-projectPath
+$REPO/Game
+-quit
+-executeMethod
+Blackheads.Face.Editor.NosePreview.Render
+$REPO/Game
+Initialize engine version: 6000.3.31f1 (52445af23368)
+GfxDevice: creating device client; kGfxThreadingModeNonThreaded
+0: Apple M4 Pro (high power)
+Nose import preview $REPO/Game/Logs/A05-mac.di4cQR/unity-00.tga
+Blackheads.Face.Editor.NosePreview:Render () (at Assets/Blackheads/Face/Editor/NosePreview.cs:90)
+Nose import preview $REPO/Game/Logs/A05-mac.di4cQR/unity-45.tga
+Blackheads.Face.Editor.NosePreview:Render () (at Assets/Blackheads/Face/Editor/NosePreview.cs:90)
+Nose import preview $REPO/Game/Logs/A05-mac.di4cQR/unity-60.tga
+Blackheads.Face.Editor.NosePreview:Render () (at Assets/Blackheads/Face/Editor/NosePreview.cs:90)
+Exiting batchmode successfully now!

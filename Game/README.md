@@ -50,7 +50,7 @@ unity test ./Game --mode PlayMode --output Game/Logs/PlayMode.xml
 
 В редакторе на Mac перетаскивание и двойной щелчок левой кнопкой мыши заменяют один палец. Для мультитача в PlayMode запустите `TouchInputTests`. Проверки на телефонах относятся к Б0.4.
 
-В [инструкции для Б0.4](MobileInput.md) описаны подключение префаба Tools, события [GestureRouter](Assets/Blackheads/Input/GestureRouter.cs), команды сборки для iOS и Android и протокол проверки на трёх телефонах.
+Для [сборки APK и проекта Xcode из одного коммита](MobileInput.md#сборки-из-одного-коммита) запустите `python3 Game/Tools/build_mobile.py` из корня репозитория. По умолчанию выбрана `InputTest`. В [инструкции](MobileInput.md) описаны подключение префаба Tools, события [GestureRouter](Assets/Blackheads/Input/GestureRouter.cs) и протокол проверки на трёх телефонах.
 
 ## Что передать второму разработчику
 

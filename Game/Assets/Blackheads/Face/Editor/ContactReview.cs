@@ -20,7 +20,7 @@ namespace Blackheads.Face.Editor
         const string Csv = "Assets/Blackheads/Tests/EditMode/Session/TipHold.csv";
         const string Output = "Logs/A12/";
         static readonly int[] Angles = { 0, 45, 60 };
-        static readonly int[] Frames = { 0, 24, 46, 51, 54, 55, 56, 59, 62, 68, 74, 106, 146, 195 };
+        static readonly int[] Frames = { 0, 6, 12, 18, 24, 30, 36, 42, 46, 48, 51, 54, 55, 56, 59, 62, 68, 74, 106, 146, 195 };
 
         public static void Render()
         {
@@ -30,7 +30,7 @@ namespace Blackheads.Face.Editor
             var samples = File.ReadAllLines(Csv);
             bool video = Environment.GetEnvironmentVariable("BLACKHEADS_MOVIE") == "1";
             for (int id = 1; id <= 3; ++id) Capture(id, samples, video);
-            Debug.Log("A1.2 rendered three independent contacts");
+            Debug.Log("A1.2.1 rendered three independent contacts");
         }
 
         static void Capture(int id, string[] samples, bool video)
@@ -90,7 +90,9 @@ namespace Blackheads.Face.Editor
                     if (key)
                     {
                         var pore = loop.Pore(id);
-                        Debug.Log($"A1.2 {id} frame {frame} phase {pore.Phase:F4} wall {pore.WallDepthMm:F4} mm");
+                        Debug.Log($"A1.2.1 {id} frame {frame} phase {pore.Phase:F4} " +
+                            $"force {loop.Session.LastStep.Pressure:F4} stroke {loop.Indentation:F4} " +
+                            $"wall {pore.WallDepthMm:F4} mm");
                         // Compare the actual display mesh to the evaluated Blender drivers.
                         var points = target.Plug.GetComponent<MeshRenderer>().enabled
                             ? target.Plug.GetComponent<MeshFilter>().sharedMesh.vertices : Array.Empty<Vector3>();

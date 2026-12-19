@@ -70,7 +70,7 @@ def movie():
             end = duration + 1 if frame == 195 else intro + 2 + frame
             path = LOGS / f"{i+1}-{angle:02d}-{frame:03d}.tga"
             place(panel, path, x, 82, 512, 2+i, start, end-start)
-    stages = ((-intro, "Покой"), (1, "Давление"), (31, "Выход пробки"),
+    stages = ((-intro, "Покой"), (1, "Давление"), (12, "Выход пробки"),
               (48, "Корень в поре"), (56, "Отрыв"), (66, "Пора открыта"),
               (73, "Петля снята"), (98, "Сужение"), (195, "Кожа в покое"), (duration-intro, ""))
     for (a, text), (b, _) in zip(stages, stages[1:]):

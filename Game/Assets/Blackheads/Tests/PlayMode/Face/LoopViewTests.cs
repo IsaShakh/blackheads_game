@@ -121,6 +121,77 @@ namespace Blackheads.Tests
                 if (other != id) Assert.That(loop.Pore(other).Phase, Is.Zero);
         }
 
+        [TestCase(1, 30), TestCase(1, 60)]
+        [TestCase(2, 30), TestCase(2, 60)]
+        [TestCase(3, 30), TestCase(3, 60)]
+        public void CapRisesAsTheRimPressesDown(int id, int fps)
+        {
+            Aim(id, 60);
+            var target = loop.Pore(id).Target;
+            var plug = target.Plug.GetComponent<MeshFilter>().sharedMesh;
+            var wire = loop.GetComponentsInChildren<MeshFilter>().Single(f => f.sharedMesh == loop.Rim.Mesh)
+                .GetComponent<MeshRenderer>().sharedMaterial;
+            float TopMm() => plug.vertices.Max(p => Vector3.Dot(p - target.Position, target.Normal)) * 1000;
+            float start = TopMm(), previousLift = 0, previousDepth = 0;
+            for (int i = 1; i <= fps; ++i)
+            {
+                loop.Tick(1f / fps);
+                var step = loop.Session.LastStep;
+                float depth = wire.GetVector("_Contact").w;
+                if (step.DetachedThisStep)
+                {
+                    Assert.AreEqual(56 * fps / 60, i);
+                    Assert.That(depth, Is.EqualTo(1).Within(.0001f));
+                    break;
+                }
+                float lift = TopMm() - start;
+                Assert.That(lift, Is.GreaterThanOrEqualTo(previousLift - .0001f));
+                Assert.That(depth, Is.InRange(previousDepth - .0001f, 1));
+                if (i == fps * 3 / 10)
+                {
+                    Assert.Less(step.Pressure, 1);
+                    Assert.AreEqual(0, step.Progress);
+                    Assert.Greater(lift, .05f, "Tip must already rise during initial pressure");
+                }
+                if (i == fps * 4 / 10)
+                {
+                    Assert.That(lift, Is.InRange(.12f, .55f));
+                    Assert.That(depth, Is.InRange(.25f, .6f));
+                }
+                if (i > fps / 5)
+                {
+                    Assert.Greater(depth, previousDepth, "Rim stopped before extraction");
+                    Assert.Greater(lift, previousLift, "Plug stalled during compression");
+                }
+                if (i % (fps / 10) == 0)
+                    Debug.Log($"Stroke ID {id} {fps}Hz frame {i}: lift {lift:F4} mm, indentation {depth * .32f:F4} mm");
+                previousDepth = depth;
+                previousLift = lift;
+            }
+            Assert.AreEqual(1, loop.Session.Score);
+        }
+
+        [TestCase(Phase.Ended)]
+        [TestCase(Phase.Canceled)]
+        public void ReleasingBeforeResistanceReturnsTheCapWithoutAnExtraction(Phase end)
+        {
+            Aim(2, 60);
+            var mesh = loop.Pore(2).Target.Plug.GetComponent<MeshFilter>().sharedMesh;
+            var rest = mesh.vertices;
+            for (int i = 0; i < 21; ++i) loop.Tick(Dt);
+            Assert.AreEqual(0, loop.Session.LastStep.Progress);
+            Assert.Greater(loop.Pore(2).Phase, .15f);
+            Assert.AreEqual(0, loop.Pore(2).Opening);
+            Assert.AreEqual(0, loop.Pore(1).Phase);
+            Assert.AreEqual(0, loop.Pore(3).Phase);
+            router.Handle(-1, end, Vector2.zero, .35);
+            loop.Tick(.2f);
+            CollectionAssert.AreEqual(rest, mesh.vertices);
+            Assert.AreEqual(0, loop.Session.Score);
+            Assert.AreEqual(0, loop.Pore(2).Phase);
+            Assert.IsFalse(loop.Pore(2).Detached);
+        }
+
         [Test]
         public void SecondFingerCancelsButKeepsPartialExtraction()
         {
@@ -222,9 +293,12 @@ namespace Blackheads.Tests
             Assert.AreEqual(0, loop.SelectedId);
             router.Handle(-1, Phase.Moved, loop.Camera.WorldToScreenPoint(center), .351);
             for (int i = 0; i < 9; ++i) loop.Tick(Dt);
-            Assert.AreEqual(0, loop.Pore(2).Phase);
+            // The cap may flex under load, but the interrupted hold earned no progress.
+            Assert.AreEqual(0, loop.Session.LastStep.Progress);
+            Assert.AreEqual(0, loop.Pore(2).Opening);
             router.Handle(-1, Phase.Moved, loop.Camera.WorldToScreenPoint(offset), .5);
             for (int i = 0; i < 75; ++i) loop.Tick(Dt);
+            Assert.AreEqual(0, loop.Pore(2).Phase);
             Assert.AreEqual(1, loop.Pressure);
             Assert.AreEqual(0, loop.Session.LastStep.PoreId);
             Assert.AreEqual(0, loop.Session.Score);

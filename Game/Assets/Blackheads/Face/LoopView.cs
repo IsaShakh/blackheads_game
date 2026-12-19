@@ -18,6 +18,8 @@ namespace Blackheads.Face
         [SerializeField] Material skin, wax, metal;
 
         const float PickRadius = .00125f;
+        const float InitialStroke = .4f; // Fraction of indentation before extraction.
+        const float CompressionSeconds = .43f;
         readonly PoreMotion[] pores = new PoreMotion[3];
         readonly Vector4[] shapes = new Vector4[3], normals = new Vector4[3];
         readonly Mesh[] plugs = new Mesh[3];
@@ -26,7 +28,7 @@ namespace Blackheads.Face
         Mesh display;
         MeshRenderer wire;
         Vector3 point, axis;
-        float held, path, alignment;
+        float held, path, alignment, strokeScale = 1;
         bool touching;
         int selected;
         Vector3 pivot = new(0, .007f, -.011f);
@@ -36,6 +38,7 @@ namespace Blackheads.Face
         public LoopSession Session { get; private set; }
         public Camera Camera => view;
         public float Pressure { get; private set; }
+        internal float Indentation => Pressure * strokeScale;
         public PoreMotion Pore(int id) => pores[id - 1];
         public bool LoopVisible => wire && wire.enabled;
         internal int SelectedId => selected;
@@ -224,7 +227,11 @@ namespace Blackheads.Face
         void Apply(LoopResult result)
         {
             if (result.PoreId > 0) Pore(result.PoreId).Apply(result);
-            if (touching) Pressure = result.Pressure;
+            if (!touching) return;
+            // Force reaches its maximum before the skin finishes yielding.
+            // Reserve travel for extraction, fading to a normal press on a miss.
+            float stroke = Mathf.Lerp(InitialStroke, 1, result.Progress);
+            strokeScale = result.PoreId == 0 ? 1 : Mathf.Lerp(1, stroke, alignment);
         }
 
         void LateUpdate()
@@ -260,8 +267,12 @@ namespace Blackheads.Face
 
         internal void Advance(float seconds)
         {
-            if (!touching) Pressure = Mathf.MoveTowards(Pressure, 0, seconds / .16f);
-            foreach (var pore in pores) pore.Advance(seconds);
+            // The skin takes a little longer to compress than the input force
+            // takes to ramp up. Keep moving through the end of initial resistance.
+            if (touching) Pressure = Mathf.Min(Session.LastStep.Pressure, Pressure + seconds / CompressionSeconds);
+            else Pressure = Mathf.MoveTowards(Pressure, 0, seconds / .16f);
+            foreach (var pore in pores)
+                pore.Advance(seconds, touching && selected == pore.Target.Id ? Pressure * alignment : 0);
             Draw();
         }
 
@@ -275,7 +286,7 @@ namespace Blackheads.Face
             }
             skin.SetVectorArray("_Shapes", shapes);
             skin.SetVectorArray("_PoreNormals", normals);
-            var contact = new Vector4(point.x, point.y, point.z, Pressure);
+            var contact = new Vector4(point.x, point.y, point.z, Indentation);
             var direction = new Vector4(axis.x, axis.y, axis.z, LoopVisible ? 1 : 0);
             SetContact(skin);
             SetContact(wax);

@@ -3,8 +3,8 @@ using UnityEngine;
 
 namespace Blackheads.Face
 {
-    // One instance per anchor. Progress belongs to LoopSession. Only the release
-    // and recovery after its one-shot event run on a presentation clock.
+    // One instance per anchor. Elastic motion is reversible until LoopSession
+    // reports actual progress. Only its one-shot event can release the root.
     public sealed class PoreMotion
     {
         public readonly FaceBinding.Target Target;
@@ -16,7 +16,10 @@ namespace Blackheads.Face
         public float Recovery => Ease(.85f, 1, Phase);
         public float WallDepthMm => LengthMm * .955f * Opening * (1 - Recovery) * (1 - Recovery);
 
-        float elapsed;
+        const float SeatedPhase = .74f;
+        const float LoadedPhase = .32f; // Before Blender starts opening the wall at .36.
+        float elapsed, progress, load;
+        bool travelling;
         readonly Mesh mesh;
         readonly Vector3[] rest, points, emerge, seat;
         readonly MeshRenderer renderer;
@@ -63,16 +66,28 @@ namespace Blackheads.Face
         {
             if (Detached) return;
             Detached = result.DetachedThisStep;
-            // Keep the root seated until the session actually detaches it.
-            Pose(.74f * result.Progress);
+            progress = result.Progress;
         }
 
-        internal void Advance(float dt)
+        internal void Advance(float dt, float force)
         {
-            if (!Detached || Phase >= 1) return;
+            if (!Detached)
+            {
+                // While the pore resists, raise the cap along the original shape key.
+                // Limit the rate when sliding onto a new target under full pressure.
+                // Once travel starts, retain the loaded pose across interrupted holds.
+                if (!travelling)
+                {
+                    load = Mathf.MoveTowards(load, force, dt / (force > load ? .4f : .16f));
+                    travelling = progress > 0;
+                }
+                Pose(Mathf.Lerp(LoadedPhase * Mathf.Sqrt(load), SeatedPhase, progress));
+                return;
+            }
+            if (Phase >= 1) return;
             elapsed += dt;
             // Lift clear first, then hold the cavity open before contracting.
-            Pose(elapsed < .22f ? Mathf.Lerp(.74f, .85f, elapsed / .22f)
+            Pose(elapsed < .22f ? Mathf.Lerp(SeatedPhase, .85f, elapsed / .22f)
                 : Mathf.Lerp(.85f, 1, (elapsed - .68f) / 1.6f));
         }
 

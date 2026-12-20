@@ -149,6 +149,8 @@ int id = picked ? target.Id : 0;
 
 Для [сборки APK и проекта Xcode из одного коммита](MobileInput.md#сборки-из-одного-коммита) запустите `python3 Game/Tools/build_mobile.py` из корня репозитория. По умолчанию выбрана `InputTest`. В [инструкции](MobileInput.md) описаны подключение префаба Tools, события [GestureRouter](Assets/Blackheads/Input/GestureRouter.cs) и протокол проверки на трёх телефонах.
 
+Для [десятиминутного отчёта](MobileInput.md#десятиминутный-отчёт-для-б23) добавьте `--performance-fps 30` или `--performance-fps 60`. Запись идёт локально при свёрнутой и открытой панели. В плотной раскладке `LoopSession.LayoutSeed` сохраняет начальное значение генератора при перезапуске.
+
 ## Что передать второму разработчику
 
 В [ProjectVersion.txt](ProjectSettings/ProjectVersion.txt) указан патч редактора. [Манифест](Packages/manifest.json) и [файл зависимостей](Packages/packages-lock.json) фиксируют версии пакетов. Используются URP 17.3.0, Input System 1.14.2, uGUI 2.0.0 с TextMeshPro и Unity Test Framework 1.6.0.

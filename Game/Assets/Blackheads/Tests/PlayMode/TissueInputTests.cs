@@ -382,6 +382,28 @@ namespace Blackheads.Tests
         }
 
         [UnityTest]
+        public IEnumerator CompletionCanSwitchToTissueBeforeLastFingerLifts()
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var router = scene.GetComponent<GestureInput>().Router;
+            var session = scene.Session;
+            session.Completed += _ => router.SelectTool(ToolKind.Tissue);
+            yield return TapToolButton(1);
+            yield return Extract(session, 1);
+            yield return Extract(session, 3);
+            yield return Extract(session, 2);
+            Assert.That(router.SelectedTool, Is.EqualTo(ToolKind.Tissue));
+            Assert.That(session.TryGetLoosePosition(2, out _), Is.True);
+            var tip = ScreenPoint("Tip Plug");
+            Send(3, Phase.Began, tip);
+            yield return null;
+            Send(3, Phase.Ended, tip);
+            yield return null;
+            Assert.That(session.GetPlugState(2), Is.EqualTo(PlugState.OnTissue));
+            Assert.That(session.Score, Is.EqualTo(3));
+        }
+
+        [UnityTest]
         public IEnumerator RestartDuringPressureIgnoresRemainderOfOldTouch()
         {
             var scene = Object.FindFirstObjectByType<TestSurfaceView>();

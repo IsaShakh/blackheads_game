@@ -114,13 +114,15 @@ namespace Blackheads.Gestures
             // Only the aligned fraction of the contact contributes to extraction.
             // Skin pressure remains visible even on a miss.
             var session = Session;
+            // Completed may switch tools and release the current contact inside Step.
+            var guide = selected;
             var result = session.Step(SelectedId, pressure, seconds, false, alignment);
             if (Session != session) return; // A completion listener may have restarted the scene.
             rim.widthMultiplier = Mathf.Lerp(0.00035f, 0.0012f, pressure);
-            selected?.ShowProgress(surface, result);
+            guide?.ShowProgress(surface, result);
             // Match the nose: pickup uses the support on the skin, not the raised display mesh.
             if (result.DetachedThisStep)
-                Session.TryTrackPlug(result.PoreId, LocalMeters(skin.ClosestPoint(selected.PlugPosition)));
+                session.TryTrackPlug(result.PoreId, LocalMeters(skin.ClosestPoint(guide.PlugPosition)));
         }
 
         public void Sweep(Vector3 from, Vector3 to, float radius)

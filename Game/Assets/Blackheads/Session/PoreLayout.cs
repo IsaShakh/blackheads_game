@@ -70,8 +70,8 @@ namespace Blackheads.Session
                 var b = Vertex(triangles[i + 1]);
                 var c = Vertex(triangles[i + 2]);
                 // Twice the area works as a weight. Keep zero-width intervals to preserve face indices.
-                float weight = Vector3.Cross(b - a, c - a).Length();
-                if (!float.IsFinite(weight)) throw new ArgumentException("Non-finite face area.", nameof(vertices));
+                double weight = TwiceArea(a, b, c);
+                if (!double.IsFinite(weight)) throw new ArgumentException("Non-finite face area.", nameof(vertices));
                 total += weight;
                 cumulative[face] = total;
             }
@@ -82,6 +82,17 @@ namespace Blackheads.Session
                 if (index < 0 || index >= vertices.Count) throw new ArgumentOutOfRangeException(nameof(triangles));
                 return vertices[index];
             }
+        }
+
+        // Widen before subtracting. Rounding the edges in float can give a line a nonzero area.
+        private static double TwiceArea(Vector3 a, Vector3 b, Vector3 c)
+        {
+            double ux = (double)b.X - a.X, uy = (double)b.Y - a.Y, uz = (double)b.Z - a.Z;
+            double vx = (double)c.X - a.X, vy = (double)c.Y - a.Y, vz = (double)c.Z - a.Z;
+            double x = uy * vz - uz * vy;
+            double y = uz * vx - ux * vz;
+            double z = ux * vy - uy * vx;
+            return Math.Sqrt(x * x + y * y + z * z);
         }
 
         // First upper bound strictly above the draw skips even a run of degenerate faces.

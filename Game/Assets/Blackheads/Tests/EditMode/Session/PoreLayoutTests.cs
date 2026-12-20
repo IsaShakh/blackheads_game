@@ -126,6 +126,15 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void CollinearVerticesNeverGenerateSitesRegardlessOfIndexOrder()
+        {
+            // All three vertices lie on y = 3x. Subtracting the first one in float can break collinearity.
+            Vector3[] line = { new(0.0014f, 0.0042f, 0), new(0.015625f, 0.046875f, 0), Vector3.Zero };
+            foreach (var order in new[] { new[] { 0, 1, 2 }, new[] { 2, 0, 1 }, new[] { 1, 2, 0 } })
+                Assert.That(PoreLayout.Generate(line, order, _ => true, 430, 42, Spacing, 10000), Is.Empty);
+        }
+
+        [Test]
         public void RejectsInvalidLimitsAndMissingMask()
         {
             Assert.Throws<ArgumentNullException>(() => PoreLayout.Generate(Patch, Faces, null, 1, 0, 0, 1));

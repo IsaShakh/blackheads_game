@@ -14,11 +14,11 @@ using Phase = UnityEngine.InputSystem.TouchPhase;
 namespace Blackheads.Tests
 {
     // Exercise the real EnhancedTouch and uGUI paths in the same frames as a player.
-    public class TouchInputTests
+    public abstract class TouchInputFixture
     {
         private Touchscreen screen;
-        private Camera view;
-        private Vector2 center;
+        protected Camera view;
+        protected Vector2 center;
 #if UNITY_EDITOR
         private InputSettings originalSettings;
         private InputSettings testSettings;
@@ -55,14 +55,14 @@ namespace Blackheads.Tests
 #endif
         }
 
-        private void Send(int id, Phase phase, Vector2 position)
+        protected void Send(int id, Phase phase, Vector2 position)
         {
             InputSystem.QueueStateEvent(screen, new TouchState {
                 touchId = id, phase = phase, position = position
             });
         }
 
-        private static Vector2 ButtonCenter(string name)
+        protected static Vector2 ButtonCenter(string name)
         {
             var button = GameObject.Find(name)?.GetComponent<Button>();
             Assert.That(button, Is.Not.Null, name);
@@ -72,9 +72,9 @@ namespace Blackheads.Tests
             return point;
         }
 
-        private IEnumerator TapToolButton(int id) => TapButton(id, "Tool Mode");
+        protected IEnumerator TapToolButton(int id) => TapButton(id, "Tool Mode");
 
-        private IEnumerator TapButton(int id, string name)
+        protected IEnumerator TapButton(int id, string name)
         {
             var button = ButtonCenter(name);
             Send(id, Phase.Began, button);
@@ -82,7 +82,10 @@ namespace Blackheads.Tests
             Send(id, Phase.Ended, button);
             yield return null;
         }
+    }
 
+    public class TouchInputTests : TouchInputFixture
+    {
         [UnityTest]
         public IEnumerator TissueSelectionSurvivesCameraAndNeverDrivesTheLoop()
         {

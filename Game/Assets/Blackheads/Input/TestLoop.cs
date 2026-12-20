@@ -107,6 +107,29 @@ namespace Blackheads.Gestures
             var result = Session.Step(SelectedId, pressure, seconds, false, alignment);
             rim.widthMultiplier = Mathf.Lerp(0.00035f, 0.0012f, pressure);
             selected?.ShowProgress(surface, result);
+            if (result.DetachedThisStep)
+                Session.TryTrackPlug(result.PoreId, LocalMeters(selected.PlugPosition));
+        }
+
+        public void Sweep(Vector3 from, Vector3 to, float radius)
+        {
+            var ids = Session.CollectWithTissue(LocalMeters(from), LocalMeters(to), radius);
+            for (int i = 0; i < ids.Count; i++)
+            {
+                foreach (var guide in guides)
+                {
+                    if (guide.State.PoreId != ids[i]) continue;
+                    guide.HidePlug();
+                    break;
+                }
+            }
+        }
+
+        private System.Numerics.Vector3 LocalMeters(Vector3 position)
+        {
+            // The sphere's scale is its diameter. Undo rotation and translation only.
+            var local = surface.InverseTransformDirection(position - surface.position);
+            return new System.Numerics.Vector3(local.x, local.y, local.z);
         }
 
         private sealed class Guide
@@ -115,6 +138,8 @@ namespace Blackheads.Gestures
             public readonly Transform Reference;
             private readonly Transform plug;
             private readonly Vector3 initialScale;
+            public Vector3 PlugPosition => plug.position;
+            public void HidePlug() => plug.gameObject.SetActive(false);
 
             public Guide(Transform surface, int id, string name)
             {

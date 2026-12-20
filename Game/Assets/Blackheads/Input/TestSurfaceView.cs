@@ -1,5 +1,6 @@
 using Blackheads.Session;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using Phase = UnityEngine.InputSystem.TouchPhase;
 
 namespace Blackheads.Gestures
@@ -18,8 +19,12 @@ namespace Blackheads.Gestures
         private float yaw, pitch;
         private float zoomRatio = 1f;
 
+        private const float TissueRadius = 0.004f;
         private TestLoop loop;
         private Transform tissueOutline;
+        private Vector3? previousContact;
+        private Vector2 previousScreen;
+        private InputSettings changedSettings;
         public LoopSession Session => loop.Session;
         public LoopResult LastStep => Session.LastStep;
         public float Alignment => loop.Alignment;
@@ -48,6 +53,13 @@ namespace Blackheads.Gestures
 
         private void OnEnable()
         {
+            // Touchscreen can merge consecutive moves before EnhancedTouch sees a turn or a miss.
+            var settings = InputSystem.settings;
+            if (!settings.disableRedundantEventsMerging)
+            {
+                changedSettings = settings;
+                settings.disableRedundantEventsMerging = true;
+            }
             router.Rotate += Orbit;
             router.Zoom += Zoom;
             router.Focus += Focus;
@@ -56,6 +68,9 @@ namespace Blackheads.Gestures
 
         private void OnDisable()
         {
+            if (changedSettings) changedSettings.disableRedundantEventsMerging = false;
+            changedSettings = null;
+            previousContact = null;
             loop.Release();
             router.Rotate -= Orbit;
             router.Zoom -= Zoom;
@@ -99,13 +114,47 @@ namespace Blackheads.Gestures
 
         private void Mark(int id, Phase phase, Vector2 point)
         {
-            MoveMarker(phase, point);
-            // The tissue uses the shared contact marker without advancing the loop.
-            if (router.SelectedTool != ToolKind.Loop) return;
-            if (marker && marker.gameObject.activeSelf)
-                loop.Touch(marker.position);
-            else
-                loop.Release();
+            bool tissue = router.SelectedTool == ToolKind.Tissue;
+            bool active = phase == Phase.Began || phase == Phase.Moved;
+            // A fast swipe may report its final movement only on finger-up. Never sweep a cancellation.
+            bool finish = tissue && phase == Phase.Ended && previousContact.HasValue && point != previousScreen;
+            if ((active || finish) && Hit(point, out var hit))
+            {
+                if (tissue) SweepTo(point, hit.point);
+                if (active)
+                {
+                    ShowMarker(hit, tissue);
+                    if (router.SelectedTool == ToolKind.Loop) loop.Touch(hit.point);
+                    return;
+                }
+            }
+
+            previousContact = null;
+            HideMarker();
+            if (router.SelectedTool == ToolKind.Loop) loop.Release();
+        }
+
+        private void SweepTo(Vector2 screen, Vector3 position)
+        {
+            // A long chord cuts through the sphere. Follow the screen stroke on its surface.
+            if (previousContact.HasValue)
+            {
+                int parts = Mathf.CeilToInt(Vector3.Distance(previousContact.Value, position) / TissueRadius);
+                for (int i = 1; i < parts; i++)
+                {
+                    var sample = Vector2.Lerp(previousScreen, screen, (float)i / parts);
+                    if (Hit(sample, out var hit)) SweepSample(hit.point);
+                    else previousContact = null;
+                }
+            }
+            SweepSample(position);
+            previousScreen = screen;
+        }
+
+        private void SweepSample(Vector3 point)
+        {
+            loop.Sweep(previousContact ?? point, point, TissueRadius);
+            previousContact = point;
         }
 
         // Test cue only. Keep the target visible inside the outline, even on a direct hit.
@@ -128,17 +177,12 @@ namespace Blackheads.Gestures
             return outline.transform;
         }
 
-        private void MoveMarker(Phase phase, Vector2 point)
+        private void ShowMarker(RaycastHit hit, bool tissue)
         {
-            if ((phase == Phase.Began || phase == Phase.Moved) && Hit(point, out var hit))
-            {
-                marker.position = hit.point;
-                bool tissue = router.SelectedTool == ToolKind.Tissue;
-                tissueOutline.gameObject.SetActive(tissue);
-                if (tissue) tissueOutline.rotation = Quaternion.FromToRotation(Vector3.back, hit.normal);
-                marker.gameObject.SetActive(true);
-            }
-            else HideMarker();
+            marker.position = hit.point;
+            tissueOutline.gameObject.SetActive(tissue);
+            if (tissue) tissueOutline.rotation = Quaternion.FromToRotation(Vector3.back, hit.normal);
+            marker.gameObject.SetActive(true);
         }
 
         private void HideMarker()

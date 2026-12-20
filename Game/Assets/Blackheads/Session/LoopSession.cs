@@ -49,6 +49,10 @@ namespace Blackheads.Session
             return tissue.TryTrack(pore.Detached, position);
         }
 
+        // Visibility must use the latest landing point, not the original pore anchor.
+        public bool TryGetLoosePosition(int poreId, out Vector3 position) =>
+            tissue.TryGetLoosePosition(poreId, out position);
+
         public IReadOnlyList<int> CollectWithTissue(Vector3 from, Vector3 to, float radius,
             Predicate<int> isVisible = null) => tissue.Collect(from, to, radius, isVisible);
 

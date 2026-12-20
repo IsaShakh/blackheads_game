@@ -12,6 +12,9 @@ namespace Blackheads.Session
 
         internal bool IsCollected(int poreId) => collected.Contains(poreId);
 
+        internal bool TryGetLoosePosition(int poreId, out Vector3 position) =>
+            loose.TryGetValue(poreId, out position);
+
         public void Track(DetachedPlug plug, Vector3 position) => TryTrack(plug, position);
 
         // The plug may move after detachment. A late position update cannot undo pickup.

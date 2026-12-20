@@ -25,18 +25,18 @@ namespace Blackheads.Tests
             Assert.That(loop.Step(3, 1, 1, false).DetachedThisStep, Is.True);
             Assert.That(loop.Score, Is.EqualTo(2));
 
-            var sweep = new TissueSweep();
             var edge = new Vector3(0, Radius, 0);
             var neighbor = new Vector3(0, -0.0021f, 0);
-            sweep.Track(tip.Detached, edge);
-            sweep.Track(wing.Detached, neighbor);
+            Assert.That(loop.TryTrackPlug(2, edge), Is.True);
+            Assert.That(loop.TryTrackPlug(3, neighbor), Is.True);
             Assert.That(Vector3.Distance(From, edge), Is.GreaterThan(Radius));
             Assert.That(Vector3.Distance(To, edge), Is.GreaterThan(Radius));
 
-            var first = sweep.Collect(From, To, Radius);
+            Assert.That(loop.CollectWithTissue(To, To, Radius), Is.Empty, "An endpoint-only test misses Tip");
+            var first = loop.CollectWithTissue(From, To, Radius);
             CollectionAssert.AreEqual(new[] { tip.PoreId }, first);
-            Assert.That(sweep.Collect(To, From, Radius), Is.Empty);
-            CollectionAssert.AreEqual(new[] { wing.PoreId }, sweep.Collect(neighbor, neighbor, Radius));
+            Assert.That(loop.CollectWithTissue(To, From, Radius), Is.Empty);
+            CollectionAssert.AreEqual(new[] { wing.PoreId }, loop.CollectWithTissue(neighbor, neighbor, Radius));
             CollectionAssert.AreEqual(new[] { tip.PoreId }, first, "Later calls must preserve the first result.");
             Assert.That((loop.Score, steps, sounds, haptics), Is.EqualTo((2, 2, 2, 2)));
             TestContext.WriteLine("20 mm sweep, radius 2 mm: [2], reverse [], neighbor [3], score 2 -> 2.");

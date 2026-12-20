@@ -155,6 +155,13 @@ namespace Blackheads.Gestures
             RefreshButtons();
         }
 
+        internal void RemoveToolChoices()
+        {
+            foreach (var button in toolChoices.Keys)
+                if (button) Destroy(button.gameObject);
+            toolChoices.Clear();
+        }
+
         private void RefreshButtons()
         {
             var active = new Color32(27, 128, 125, 255);

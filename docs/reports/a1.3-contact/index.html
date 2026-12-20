@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; media-src blob:">
+<title>А1.3 · Контакт петли</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: auto; padding: 2rem 4%; max-width: 1440px; background: #171b1e; color: #f7f6f1; font: 16px/1.45 system-ui, sans-serif }
+  header, .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem }
+  h1, h2, h3, p { margin: 0 }
+  h1 { font-size: clamp(1.7rem, 3.5vw, 2.5rem); letter-spacing: -.04em }
+  h2 { font-size: 1.25rem }
+  h3 { font-size: 1.05rem }
+  p, small, output { color: #bbc6cc }
+  p { margin: .6rem 0 1.2rem }
+  small, output { font-size: .9rem; font-variant-numeric: tabular-nums }
+  strong, a { color: #ffb585 }
+  button, select, input::file-selector-button { font: inherit; background: #30393e; border: 1px solid #546269; color: inherit; border-radius: .4rem; padding: .5rem .7rem; cursor: pointer }
+  button:hover, select:hover, input::file-selector-button:hover { background: #3f4b51 }
+  :focus-visible { outline: 3px solid #7fe6d2; outline-offset: 3px }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem }
+  #phases { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .6rem }
+  #phases button { padding: .2rem .2rem .5rem; border: 2px solid transparent; overflow: hidden }
+  #phases button[aria-pressed=true] { border-color: #ffb585; background: #4b372d }
+  canvas, video { display: block; width: 100%; aspect-ratio: 1; background: #0c0e0f; margin-bottom: .4rem }
+  video { object-fit: cover; margin: .8rem 0 }
+  .full video { object-fit: contain; aspect-ratio: 9/18 }
+  [hidden] { display: none }
+  section, details { margin-top: 1.6rem; padding-top: 1.2rem; border-top: 1px solid #424e54 }
+  article { background: #22292d; padding: 1rem; border-radius: .55rem }
+  input[type=file] { width: 100%; margin-top: .65rem; cursor: pointer; color: #cad3d9 }
+  input[type=checkbox] { accent-color: #ffb585 }
+  output { display: block; margin-top: .55rem }
+  summary { cursor: pointer; color: #ffb585 }
+  details img { width: 100%; display: block }
+  .evidence { overflow-x: auto; margin: .9rem 0 }
+  .evidence img { width: 100%; min-width: 1000px; display: block }
+  .evidence a { display: block; width: 100%; min-width: 1000px }
+  .evidence a:focus-visible { outline-offset: -3px }
+  #notes { margin: .5rem 0 }
+  #summary { color: #85e1d4 }
+  .timing { margin-top: 1.2rem }
+  .timing label { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap }
+  .bar button { flex-grow: 1 }
+  .timing button { flex-grow: 0 }
+  .grid > article { min-width: 0 }
+  button:disabled { opacity: .6; cursor: default }
+  @media (max-width: 900px) { #phases { grid-template-columns: repeat(3, minmax(0,1fr)) } .grid { grid-template-columns: 1fr } }
+  @media (max-width: 480px) { #phases { grid-template-columns: repeat(2, minmax(0,1fr)) } }
+</style>
+<header>
+  <div><strong>Blackheads · А1.3</strong><h1>Контакт петли</h1></div>
+  <div class="bar">
+    <select id="target" aria-label="Пора">
+      <option value="bridge">1 · Переносица</option>
+      <option value="tip" selected>2 · Кончик</option>
+      <option value="wing">3 · Крыло</option>
+    </select>
+    <select id="angle" aria-label="Поворот">
+      <option value="00">0°</option><option value="45">45°</option><option value="60" selected>60°</option>
+    </select>
+  </div>
+</header>
+<section aria-labelledby="galleryTitle">
+  <div class="bar">
+    <h2 id="galleryTitle">Unity и iPhone 14 Pro</h2>
+    <a id="zoom" href="iphone14/06.jpg">Открыть крупно</a>
+  </div>
+  <p id="notes" aria-live="polite"></p>
+  <div class="evidence" tabindex="0" aria-label="Сравнение кадров по фазам">
+    <a id="pair" href="iphone14/06.jpg"><img id="comparison" alt=""></a>
+  </div>
+  <div class="bar">
+    <a href="iphone14/tip.jpg">Tip 60° через 0,40 с</a>
+    <a href="iphone14/extra.jpg">Bridge 60° при потере цели</a>
+    <span id="summary">Иса принял А1.3 по iPhone 14 Pro и Unity. Записей iPhone 16 Pro и Galaxy M32 нет.</span>
+  </div>
+</section>
+<section>
+<h2>Синхронный просмотр</h2>
+<p>Эталон Unity · <a id="sheet" href="loop-60.png">Весь лист</a> · dae4063 · Поле 7,6 мм · Удержание 1,20 с · Отрыв через 0,933 с</p>
+<div class="bar timing">
+  <label>Совместить записи
+    <select id="sync">
+      <option value="start">По началу контакта</option>
+      <option value="detach">По отрыву</option>
+    </select>
+  </label>
+  <button id="jump" disabled>К отрыву</button>
+</div>
+<p id="guide"></p>
+<div class="grid" id="phases" aria-label="Моменты жеста"></div>
+<div class="bar timing">
+    <h3>Записи телефонов</h3>
+    <label><input id="full" type="checkbox"> Весь экран с панелью</label>
+  </div>
+  <p>Отметьте «Начало» при появлении петли и «Отрыв» при смене счёта. Для клипов iPhone 14 Pro выбранного ракурса отметки заполняются по имени и размеру файла. Выберите способ синхронизации и нажмите на кадр Unity.</p>
+  <div id="phones" class="grid"></div>
+  <p><small>Видео остаются на устройстве. Шаг 1/30 с задаёт сдвиг времени. Точность зависит от записи и браузера. При смене поры или ракурса ручные отметки сбрасываются.</small></p>
+</section>
+<template id="player">
+  <article>
+    <h3></h3>
+    <input type="file" accept="video/*">
+    <video hidden playsinline controls preload="metadata"></video>
+    <div hidden class="bar">
+      <button data-step="-1">−1/30 с</button>
+      <button class="mark">Начало</button>
+      <button class="detach">Отрыв</button>
+      <button data-step="1">+1/30 с</button>
+    </div>
+    <output aria-live="off"></output>
+  </article>
+</template>
+<details>
+  <summary>Первая запись Ромчика · iPhone 14 Pro</summary>
+  <p>Сверху показан эталон А1.2.1, снизу фрагменты с телефона. Ракурсы и масштаб различаются. На кончике нажатие прерывалось. Эта первая запись снята в одном ракурсе.</p>
+  <img id="old" alt="Пять фаз в А1.2.1 и записи Б1.3">
+</details>
+<script>
+  const byId = id => document.getElementById(id);
+  const target = byId('target'), angle = byId('angle'), phones = byId('phones');
+  const phases = ['До касания', 'Нажатие', 'Выход', 'Пора открыта', 'Без петли', 'Сужение'];
+  // Show the preceding instant for the rest pose. The five timed frames come from ContactReview.
+  const times = [-1/30, 24/60, 54/60, 68/60, 106/60, 195/60];
+  const seconds = t => t.toFixed(3).replace('.', ',') + ' с';
+  // Markers are on a 30 Hz presentation timeline, including the missing sample in 02.
+  const clips = [
+    {"file": "01-Bridge-00.mp4", "size": 2117405, "start": 32, "detach": 72, "note": "Петля смещена вниз от центра поры."},
+    {"file": "02-Bridge-45.mp4", "size": 2240913, "start": 25, "detach": 77, "note": "Угол около 42°. Хорошо видно изменение блика внутри обода."},
+    {"file": "03-Bridge-60.mp4", "size": 2285148, "start": 23, "detach": 122, "note": "ID 1 сохраняется. До отрыва проходит 3,30 с."},
+    {"file": "04-Tip-00.mp4", "size": 2177741, "start": 34, "detach": 76, "note": "Вертикальный наклон отличается от эталонного."},
+    {"file": "05-Tip-45.mp4", "size": 2967937, "start": 39, "detach": 104, "note": "Угол около 40°. Панель скрыта до 8,333 с. Время отрыва оценено по изображению."},
+    {"file": "06-Tip-60.mp4", "size": 1596100, "start": 15, "detach": 87, "note": "Через 0,40 с подъём слабее эталона. В 0,900 с давление 100%, прогресс 0%."},
+    {"file": "07-Wing-00.mp4", "size": 2300929, "start": 29, "detach": 65, "note": "Самый быстрый отрыв серии, через 1,20 с."},
+    {"file": "08-Wing-45.mp4", "size": 2027590, "start": 23, "detach": 92, "note": "Пора ниже центра экрана. Отрыв через 2,30 с."},
+    {"file": "09-Wing-60.mp4", "size": 2271449, "start": 39, "detach": 111, "note": "Пора левее и ниже центра экрана. Отверстие сужается ещё под петлёй."},
+    {"file": "Extra-Bridge-60.mp4", "size": 3555058, "start": 43, "detach": 181, "note": "В запасном дубле ID 1 пропадает с 3,733 до 5,300 с."}
+  ];
+  const sync = byId('sync'), jump = byId('jump');
+  const current = () => target.selectedIndex * 3 + angle.selectedIndex;
+  const recordings = [];
+  function refreshJump() {
+    jump.disabled = !recordings.some(rec => rec.detach !== null);
+  }
+  byId('full').onchange = e => phones.classList.toggle('full', e.target.checked);
+  for (const phone of ['iPhone 16 Pro', 'iPhone 14 Pro', 'Galaxy M32']) {
+    const card = byId('player').content.firstElementChild.cloneNode(true);
+    const video = card.querySelector('video'), file = card.querySelector('input');
+    const controls = card.querySelector('.bar'), status = card.querySelector('output');
+    card.querySelector('h3').textContent = phone;
+    file.setAttribute('aria-label', 'Запись ' + phone);
+    const record = {start: null, detach: null, seek, reset};
+    recordings.push(record);
+    function reset() {
+      video.pause();
+      record.start = null;
+      record.detach = null;
+      record.hint = '';
+      if (!video.hidden && phone === 'iPhone 14 Pro') {
+        const source = file.files[0];
+        const i = clips.findIndex(c => c.file === source.name && c.size === source.size);
+        if (i === current() || (i === 9 && current() === 2)) {
+          record.start = clips[i].start / 30;
+          record.detach = clips[i].detach / 30;
+          record.hint = i === 4 ? 'Отрыв оценочный. ' : i === 9 ? 'Запасной дубль. ' : '';
+          seek(record.start);
+        } else if (i !== -1) {
+          record.hint = 'Выбран другой ракурс или пора. ';
+        }
+      }
+      refreshJump();
+      video.ontimeupdate();
+    }
+    video.ontimeupdate = () => {
+      if (video.hidden) return;
+      const start = record.start === null ? 'Начало не отмечено' : 'Начало ' + seconds(record.start);
+      const detach = record.detach === null ? 'Отрыв не отмечен' : 'Отрыв ' + seconds(record.detach);
+      status.textContent = record.hint + start + ' · ' + detach + ' · Кадр ' + seconds(video.currentTime);
+    };
+    function seek(time) {
+      video.pause();
+      if (time < 0 || time >= video.duration) {
+        status.textContent = 'Момент вне записи. Кадр не изменён.';
+        return;
+      }
+      // Exact 30 Hz boundaries can round down to the previous frame in Chrome.
+      // Seek 100 µs inside the sample without accumulating drift on repeated steps.
+      const tick = Math.round(time * 30) / 30;
+      video.currentTime = Math.abs(time - tick) < 0.0002 ? tick + 0.0001 : time;
+      video.ontimeupdate();
+    }
+    file.onchange = () => {
+      if (!file.files.length) return;
+      if (video.src) URL.revokeObjectURL(video.src);
+      controls.hidden = video.hidden = true;
+      reset();
+      status.textContent = 'Открываем запись…';
+      video.src = URL.createObjectURL(file.files[0]);
+    };
+    video.onloadedmetadata = () => {
+      controls.hidden = video.hidden = false;
+      reset();
+    };
+    video.onerror = () => {
+      controls.hidden = video.hidden = true;
+      reset();
+      status.textContent = 'Не удалось прочитать видео. Попробуйте MP4 с H.264.';
+    };
+    controls.querySelector('.mark').onclick = () => {
+      record.start = video.currentTime;
+      seek(record.start);
+    };
+    controls.querySelector('.detach').onclick = () => {
+      record.detach = video.currentTime;
+      refreshJump();
+      seek(record.detach);
+    };
+    for (const button of controls.querySelectorAll('[data-step]')) {
+      button.onclick = () => seek(video.currentTime + Number(button.dataset.step) / 30);
+    }
+    phones.append(card);
+  }
+  const buttons = phases.map((name, i) => {
+    const button = document.createElement('button');
+    const time = i ? seconds(times[i]) : 'Покой';
+    button.innerHTML = '<canvas width="320" height="320"></canvas>' + name + '<br><small>' + time + '</small>';
+    button.onclick = () => {
+      for (const item of buttons) item.setAttribute('aria-pressed', item === button);
+      const offset = times[i] - (sync.value === 'detach' ? 56/60 : 0);
+      for (const rec of recordings) {
+        const mark = rec[sync.value];
+        if (mark !== null) rec.seek(mark + offset);
+      }
+    };
+    byId('phases').append(button);
+    return button;
+  });
+  function clearPhase() {
+    for (const button of buttons) button.setAttribute('aria-pressed', false);
+  }
+  sync.onchange = () => {
+    clearPhase();
+    byId('guide').textContent = sync.value === 'detach'
+      ? 'Отсчёт от зачёта. «Выход» на 0,033 с раньше, «Пора открыта» на 0,200 с позже. Начало и снятие могут различаться.'
+      : 'Отсчёт от появления обода. При долгом удержании отрыв и снятие на телефоне будут позже, чем в Unity.';
+  };
+  sync.onchange();
+  jump.onclick = () => {
+    clearPhase();
+    for (const rec of recordings) if (rec.detach !== null) rec.seek(rec.detach);
+  };
+  const sheet = new Image();
+  sheet.onload = () => {
+    // review_loop.sheet lays out six 320 px squares per row with an 8 px gap.
+    buttons.forEach((button, i) => {
+      button.querySelector('canvas').getContext('2d').drawImage(sheet,
+        186 + 328*i, 84 + 328*target.selectedIndex, 320, 320, 0, 0, 320, 320);
+    });
+  };
+  function selectView() {
+    for (const rec of recordings) rec.reset();
+    clearPhase();
+    const clip = clips[current()];
+    const path = 'iphone14/' + clip.file.slice(0, 2) + '.jpg';
+    byId('zoom').href = byId('pair').href = byId('comparison').src = path;
+    byId('comparison').alt = 'Восемь фаз и панель данных для ' + clip.file;
+    byId('notes').textContent = clip.file + ' · ' + clip.note;
+    sheet.src = byId('sheet').href = 'loop-' + angle.value + '.png';
+    byId('old').src = '../b1.3-mobile/iphone14/' + target.value + '.png';
+  }
+  target.onchange = angle.onchange = selectView;
+  selectView();
+</script>
+</html>

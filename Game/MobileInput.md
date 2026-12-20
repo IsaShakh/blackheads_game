@@ -23,11 +23,13 @@
 python3 Game/Tools/build_mobile.py
 ```
 
-Для одной платформы добавьте `--target Android` или `--target iOS`. Сцену указывайте путём от каталога `Game`. Например, когда в Б1.3 появится общая сцена, для сборки на iPhone подойдёт команда
+Для [проверки петли в Б1.3](../docs/reports/b1.3-mobile/README.md) соберите общую сцену сразу для Android и iOS. Путь к сцене указывайте от каталога `Game`.
 
 ```sh
-python3 Game/Tools/build_mobile.py --scene Assets/Blackheads/Scenes/Nose.unity --target iOS
+python3 Game/Tools/build_mobile.py --scene Assets/Blackheads/Scenes/Nose.unity
 ```
+
+Для одной платформы добавьте `--target Android` или `--target iOS`.
 
 1. Проверьте `git status -- Game experiments/nose/Maps`. Скрипт собирает `HEAD` и останавливается при незакоммиченных изменениях в этих каталогах. Для каждой платформы создаётся временная копия проекта и эталонных карт. Настройки импорта и выбор платформы остаются в копии.
 2. Скрипт проверяет сцену и её `.meta`, запускает `unity projects verify --strict`, затем EditMode и PlayMode с выбранной платформой в редакторе. Экспорт начинается, когда для всех выбранных платформ прошли оба набора. Пустой, отсутствующий или неуспешный отчёт останавливает процесс.

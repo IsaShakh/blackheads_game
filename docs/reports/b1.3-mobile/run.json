@@ -1,0 +1,9 @@
+{
+  "sha": "dae4063291f670fd1037d845d758cf1a2ca3d2fe",
+  "scene": "Assets/Blackheads/Scenes/Nose.unity",
+  "targets": [
+    "Android",
+    "iOS"
+  ],
+  "status": "passed"
+}

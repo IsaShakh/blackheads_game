@@ -22,9 +22,12 @@ python3 Game/Tools/build_mobile.py --scene Assets/Blackheads/Scenes/Nose.unity
 
 Архив `Blackheads-B1.3-dae4063.zip` содержит APK, экспорт Xcode, `START.txt`, `run.json`, `logs/`, замеры и два эталонных видео. В копиях журналов скрыты служебные данные лицензирования и местные пути. Оригиналы сохранены в каталоге сборки. Большие файлы передаются отдельно от Git.
 
+Для просмотра записей iPhone 14 Pro распакуйте `B1.3-iPhone14Pro-review.zip` целиком и откройте `index.html`. В нём можно перейти к нужному жесту и сравнить его с эталоном А1.2.1. Системные экраны из копий удалены. Таймкоды в отчётах отсчитываются от начала исходных записей.
+
 | Файл | SHA-256 |
 |---|---|
 | Blackheads-B1.3-dae4063.zip | `7a02c97d430bf3a83e2d5283ca8ff74c39e7f46bb1b967fd55cb1bfeed358885` |
+| B1.3-iPhone14Pro-review.zip | `ef4077efcb1f9d3fb61900b3493defe112d404d469bfe9deb96f7eb7e3a74c98` |
 | Android/Blackheads.apk | `082ce9a12832be3f0f6b6bfb0adb5a3d9543fd5db8600ecfa7c225abbc347157` |
 
 - **Android.** Проверены целостность APK, подпись v2, пакет `com.blackheads.prototype`, архитектура `arm64-v8a`, минимальный API 25 и целевой 36. Из корня распакованного комплекта выполнить `adb install -r Android/Blackheads.apk`. При конфликте подписи остановиться и сохранить текст ошибки.

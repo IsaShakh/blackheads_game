@@ -22,6 +22,8 @@ namespace Blackheads.Gestures
         private const float TissueRadius = 0.004f;
         private TestLoop loop;
         private Transform tissueOutline;
+        private TissueRustle rustle;
+        private float tissueTravel;
         private Vector3? previousContact;
         private Vector2 previousScreen;
         private InputSettings changedSettings;
@@ -35,6 +37,9 @@ namespace Blackheads.Gestures
             loop = new TestLoop(surface.transform, marker);
             tissueOutline = CreateTissueOutline();
             gameObject.AddComponent<LoopFeedback>().Bind(Session);
+            var audio = new GameObject("Tissue Rustle");
+            audio.transform.SetParent(transform, false);
+            rustle = audio.AddComponent<TissueRustle>();
             distance = Vector3.Distance(view.transform.position, pivot);
             var input = GetComponent<GestureInput>();
             router = input.Router;
@@ -70,7 +75,7 @@ namespace Blackheads.Gestures
         {
             if (changedSettings) changedSettings.disableRedundantEventsMerging = false;
             changedSettings = null;
-            previousContact = null;
+            StopTissue();
             loop.Release();
             router.Rotate -= Orbit;
             router.Zoom -= Zoom;
@@ -78,6 +83,24 @@ namespace Blackheads.Gestures
             router.ToolContact -= Mark;
             zoomRatio = 1f;
             HideMarker();
+        }
+
+        private void OnApplicationFocus(bool focused)
+        {
+            if (!focused) StopTissue();
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) StopTissue();
+        }
+
+        private void StopTissue()
+        {
+            // The next frame may be suspended, so there is no time for a release envelope.
+            previousContact = null;
+            tissueTravel = 0;
+            if (rustle) rustle.Stop();
         }
 
         private void Orbit(Vector2 pixels)
@@ -94,6 +117,8 @@ namespace Blackheads.Gestures
         private void Update()
         {
             loop.Tick(Time.deltaTime);
+            rustle.Tick(tissueTravel, Time.deltaTime, Session.SoundEnabled);
+            tissueTravel = 0;
             // Both fingers may move in the same frame. Clamp only their combined scale.
             if (zoomRatio == 1f) return;
             view.fieldOfView = Mathf.Clamp(view.fieldOfView / zoomRatio, 12f, 45f);
@@ -128,6 +153,11 @@ namespace Blackheads.Gestures
                     return;
                 }
             }
+            else if (tissue && (phase != Phase.Ended || finish))
+            {
+                // A miss or cancellation can follow a move before Update consumes the path.
+                tissueTravel = 0;
+            }
 
             previousContact = null;
             HideMarker();
@@ -144,7 +174,11 @@ namespace Blackheads.Gestures
                 {
                     var sample = Vector2.Lerp(previousScreen, screen, (float)i / parts);
                     if (Hit(sample, out var hit)) SweepSample(hit.point);
-                    else previousContact = null;
+                    else
+                    {
+                        previousContact = null;
+                        tissueTravel = 0;
+                    }
                 }
             }
             SweepSample(position);
@@ -153,6 +187,7 @@ namespace Blackheads.Gestures
 
         private void SweepSample(Vector3 point)
         {
+            if (previousContact.HasValue) tissueTravel += Vector3.Distance(previousContact.Value, point);
             loop.Sweep(previousContact ?? point, point, TissueRadius);
             previousContact = point;
         }

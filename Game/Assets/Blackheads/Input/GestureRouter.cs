@@ -32,6 +32,12 @@ namespace Blackheads.Gestures
         public event Action<Vector2> Focus;
         public event Action<int, Phase, Vector2> ToolContact;
 
+        // A scene with a separate tissue handler must not also press the loop.
+        // InputTest uses the common ToolContact handler for both tools.
+        internal Action<int, Phase, Vector2> TissueContact { get; set; }
+        private Action<int, Phase, Vector2> Contact =>
+            SelectedTool == ToolKind.Tissue && TissueContact != null ? TissueContact : ToolContact;
+
         public GestureRouter(float tapRadiusPixels = 16f) => tapRadius = tapRadiusPixels;
 
         public void SetMode(GestureMode mode)
@@ -109,7 +115,7 @@ namespace Blackheads.Gestures
             startTime = time;
             dragging = false;
             state = Mode == GestureMode.Camera ? State.Drag : State.Contact;
-            if (state == State.Contact) ToolContact?.Invoke(id, Phase.Began, point);
+            if (state == State.Contact) Contact?.Invoke(id, Phase.Began, point);
         }
 
         private void Move(int id, Vector2 point)
@@ -119,7 +125,7 @@ namespace Blackheads.Gestures
             {
                 case State.Contact:
                     primary = point;
-                    ToolContact?.Invoke(id, Phase.Moved, point);
+                    Contact?.Invoke(id, Phase.Moved, point);
                     break;
                 case State.Drag:
                     primary = point;
@@ -143,7 +149,7 @@ namespace Blackheads.Gestures
             var ended = state;
             state = held.Count == 0 ? State.Idle : State.WaitForRelease;
             if (ended == State.Contact)
-                ToolContact?.Invoke(id, Phase.Ended, point);
+                Contact?.Invoke(id, Phase.Ended, point);
 
             if (ended != State.Drag) return;
             if (dragging || time - startTime > MaxTapTime || Vector2.Distance(start, point) > tapRadius)
@@ -174,7 +180,7 @@ namespace Blackheads.Gestures
             bool active = state == State.Contact;
             state = held.Count == 0 ? State.Idle : State.WaitForRelease;
             lastTapTime = double.NegativeInfinity;
-            if (active) ToolContact?.Invoke(primaryId, Phase.Canceled, primary);
+            if (active) Contact?.Invoke(primaryId, Phase.Canceled, primary);
         }
     }
 }

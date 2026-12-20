@@ -17,6 +17,7 @@ namespace Blackheads.Gestures
 
         private readonly List<RaycastResult> uiHits = new();
         private readonly Dictionary<int, Button> buttonPresses = new();
+        private readonly Dictionary<Button, ToolKind> toolChoices = new();
         private GestureRouter router;
         private Rect safeArea;
         private Vector2Int resolution;
@@ -29,7 +30,8 @@ namespace Blackheads.Gestures
         private void OnEnable()
         {
             FitControls();
-            SelectMode(Router.Mode);
+            Router.SelectionChanged += RefreshButtons;
+            RefreshButtons();
             EnhancedTouchSupport.Enable();
             // The callbacks also deliver short taps that begin and end in one frame.
             Touch.onFingerDown += ReadTouch;
@@ -39,6 +41,7 @@ namespace Blackheads.Gestures
 
         private void OnDisable()
         {
+            Router.SelectionChanged -= RefreshButtons;
             Touch.onFingerDown -= ReadTouch;
             Touch.onFingerMove -= ReadTouch;
             Touch.onFingerUp -= ReadTouch;
@@ -80,10 +83,11 @@ namespace Blackheads.Gestures
                 var target = InterfaceAt(point);
                 var button = target ? target.GetComponentInParent<Button>() : null;
                 bool diagnostics = button && button.GetComponentInParent<LoopDiagnostics>();
-                if (button && button.IsInteractable() && (diagnostics || button == cameraButton || button == toolButton))
+                if (button && button.IsInteractable() &&
+                    (diagnostics || button == cameraButton || button == toolButton || toolChoices.ContainsKey(button)))
                     buttonPresses[id] = button;
-                // The router ignores moves and releases for fingers it never registered.
-                if (!diagnostics) Router.Handle(id, phase, point, time, overUi: target != null);
+                if (diagnostics) Router.BeginPassiveTouch(id);
+                else Router.Handle(id, phase, point, time, overUi: target != null);
                 return;
             }
 
@@ -93,8 +97,9 @@ namespace Blackheads.Gestures
             var released = InterfaceAt(point);
             if (!pressed || !pressed.IsInteractable() || !released || released.GetComponentInParent<Button>() != pressed)
                 return;
-            if (pressed == cameraButton) SelectMode(GestureMode.Camera);
-            else if (pressed == toolButton) SelectMode(GestureMode.Tool);
+            if (pressed == cameraButton) Router.SetMode(GestureMode.Camera);
+            else if (pressed == toolButton) Router.SetMode(GestureMode.Tool);
+            else if (toolChoices.TryGetValue(pressed, out var tool)) Router.SelectTool(tool);
             else pressed.GetComponentInParent<LoopDiagnostics>().Toggle();
         }
 
@@ -136,13 +141,28 @@ namespace Blackheads.Gestures
             safeAreaPanel.anchorMax = area.max / (Vector2)size;
         }
 
-        private void SelectMode(GestureMode mode)
+        // Only scenes that support multiple tools opt in. Keep the prefab's two mode buttons.
+        internal void AddToolChoice(ToolKind tool, string label)
         {
-            Router.SetMode(mode);
+            var button = Instantiate(toolButton, safeAreaPanel, false);
+            button.name = $"{tool} Tool";
+            button.GetComponentInChildren<Text>().text = label;
+            var rect = (RectTransform)button.transform;
+            int index = toolChoices.Count;
+            var column = (RectTransform)(index % 2 == 0 ? cameraButton : toolButton).transform;
+            rect.anchoredPosition = column.anchoredPosition + Vector2.up * ((index / 2 + 1) * (rect.sizeDelta.y + 8));
+            toolChoices.Add(button, tool);
+            RefreshButtons();
+        }
+
+        private void RefreshButtons()
+        {
             var active = new Color32(27, 128, 125, 255);
             var idle = new Color32(44, 58, 76, 255);
-            cameraButton.image.color = mode == GestureMode.Camera ? active : idle;
-            toolButton.image.color = mode == GestureMode.Tool ? active : idle;
+            cameraButton.image.color = Router.Mode == GestureMode.Camera ? active : idle;
+            toolButton.image.color = Router.Mode == GestureMode.Tool ? active : idle;
+            foreach (var choice in toolChoices)
+                choice.Key.image.color = choice.Value == Router.SelectedTool ? active : idle;
         }
     }
 }

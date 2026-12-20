@@ -37,6 +37,7 @@ namespace Blackheads.Gestures
             marker.localScale = Vector3.one * 0.0015f;
             rim = new GameObject("Loop Rim").AddComponent<LineRenderer>();
             rim.transform.SetParent(marker, false);
+            rim.gameObject.SetActive(false);
             rim.sharedMaterial = marker.GetComponent<Renderer>().sharedMaterial;
             rim.useWorldSpace = false;
             rim.loop = true;
@@ -53,6 +54,7 @@ namespace Blackheads.Gestures
         public void Touch(Vector3 position)
         {
             if (touching) pathMeters += Vector3.Distance(position, point);
+            else rim.gameObject.SetActive(true);
             touching = true;
             point = position;
             var previous = selected;
@@ -77,6 +79,7 @@ namespace Blackheads.Gestures
         {
             // A tap may begin and end before the next Tick updates LastStep.
             int releasedId = SelectedId;
+            if (rim) rim.gameObject.SetActive(false);
             touching = false;
             selected = null;
             alignment = 0;

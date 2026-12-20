@@ -50,6 +50,50 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void SwitchingToolsCancelsThePreviousToolOnceAndRequiresFreshContact()
+        {
+            var routed = new List<(ToolKind, Phase)>();
+            router.ToolContact += (_, phase, _) => routed.Add((router.SelectedTool, phase));
+            router.SetMode(GestureMode.Tool);
+            router.Handle(1, Phase.Began, Left, 0);
+            router.SelectTool(ToolKind.Loop);
+            router.Handle(1, Phase.Moved, Right, 0.1);
+            router.SelectTool(ToolKind.Tissue);
+            router.Handle(1, Phase.Moved, Left, 0.2);
+            router.Handle(2, Phase.Began, Right, 0.3);
+            router.Handle(1, Phase.Ended, Left, 0.4);
+            router.Handle(2, Phase.Moved, Left, 0.5);
+            router.Handle(2, Phase.Ended, Left, 0.6);
+            router.Handle(3, Phase.Began, Left, 0.7);
+            router.SelectTool(ToolKind.Loop);
+            router.Handle(3, Phase.Ended, Left, 0.8);
+            Assert.That(routed, Is.EqualTo(new[] {
+                (ToolKind.Loop, Phase.Began), (ToolKind.Loop, Phase.Moved),
+                (ToolKind.Loop, Phase.Canceled), (ToolKind.Tissue, Phase.Began),
+                (ToolKind.Tissue, Phase.Canceled)
+            }));
+        }
+
+        [Test]
+        public void ChoosingTissueInCameraPreservesCameraGesturesAndSurvivesModeChanges()
+        {
+            int turns = 0;
+            router.Rotate += _ => turns++;
+            router.SelectTool(ToolKind.Tissue);
+            router.Handle(1, Phase.Began, Left, 0);
+            router.Handle(1, Phase.Moved, Right, 0.1);
+            router.Handle(1, Phase.Ended, Right, 0.2);
+            Assert.That(turns, Is.EqualTo(1));
+            Assert.That(contacts, Is.Empty);
+            router.SetMode(GestureMode.Tool);
+            router.SetMode(GestureMode.Camera);
+            router.SetMode(GestureMode.Tool);
+            router.Handle(2, Phase.Began, Left, 0.3);
+            Assert.That(router.SelectedTool, Is.EqualTo(ToolKind.Tissue));
+            Assert.That(contacts, Is.EqualTo(new[] { (2, Phase.Began) }));
+        }
+
+        [Test]
         public void UiPressDraggedOntoSurfaceNeverStartsContact()
         {
             router.SetMode(GestureMode.Tool);

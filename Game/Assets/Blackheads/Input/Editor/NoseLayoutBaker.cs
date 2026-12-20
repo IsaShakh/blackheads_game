@@ -49,7 +49,12 @@ namespace Blackheads.Gestures.Editor
                 var sites = PoreLayout.Generate(vertices, mesh.triangles, Reachable, requested, Seed, Spacing, maxAttempts);
                 var entries = new NoseLayout.Binding[sites.Count];
                 for (int i = 0; i < entries.Length; i++) entries[i] = Bind(sites[i], i + 4);
-                var table = new NoseLayout.Table { unityMeshSha256 = face.MeshHash, entries = entries };
+                var table = new NoseLayout.Table
+                {
+                    unityMeshSha256 = face.MeshHash,
+                    generatorSeed = Seed.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    entries = entries
+                };
                 return JsonUtility.ToJson(table, true);
 
                 bool Reachable(PoreSite site)

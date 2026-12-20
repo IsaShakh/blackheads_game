@@ -71,7 +71,7 @@ def build(work, run, target, scene):
             raise RuntimeError(f"Не создан проект Xcode {project}")
 
 
-def pipeline(work, run, sha, scene, targets):
+def pipeline(work, run, sha, scene, targets, performance_fps=None):
     path = PurePosixPath(scene)
     if path.parts[:1] != ("Assets",) or ".." in path.parts or path.suffix != ".unity" or str(path) != scene:
         raise ValueError(f"Нужен путь Assets/…/*.unity, получено {scene!r}")
@@ -98,6 +98,12 @@ def pipeline(work, run, sha, scene, targets):
         for mode in ("EditMode", "PlayMode"):
             test(work / target, logs, target, mode)
     for target in targets:
+        # Enable recording only in the export, never in the test runner or the working tree.
+        if performance_fps:
+            settings = work / target / "Game/Assets/Blackheads/Input/Resources/BlackheadsPerformance.json"
+            if not settings.is_file():
+                raise RuntimeError(f"Нет настроек записи {settings}")
+            settings.write_text(json.dumps({"gitSha": sha, "targetFps": performance_fps}) + "\n")
         build(work / target, run, target, scene)
 
 
@@ -106,6 +112,8 @@ def main():
     parser.add_argument("--scene", default="Assets/Blackheads/Input/InputTest.unity",
                         help="Путь от каталога Game, по умолчанию InputTest")
     parser.add_argument("--target", choices=["Android", "iOS", "both"], default="both")
+    parser.add_argument("--performance-fps", type=int, choices=[30, 60],
+                        help="Записать десятиминутный отчёт в сборке с заданной целью кадров/с")
     args = parser.parse_args()
     if git("status", "--porcelain", "--untracked-files=all", "--", "Game", "experiments/nose/Maps"):
         raise RuntimeError("Есть незакоммиченные изменения. Проверьте git status -- Game experiments/nose/Maps.")
@@ -117,6 +125,8 @@ def main():
     (run / "logs").mkdir()
     print(f"{sha} | {args.scene} | {run}", flush=True)
     report = {"sha": sha, "scene": args.scene, "targets": targets, "status": "running"}
+    if args.performance_fps:
+        report["performanceFps"] = args.performance_fps
 
     def save():
         (run / "run.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
@@ -124,7 +134,7 @@ def main():
     save()
     try:
         with tempfile.TemporaryDirectory(prefix="blackheads-") as work:
-            pipeline(Path(work), run, sha, args.scene, targets)
+            pipeline(Path(work), run, sha, args.scene, targets, args.performance_fps)
         report["status"] = "passed"
         print(f"Готово — {run}")
     except (Exception, KeyboardInterrupt) as error:

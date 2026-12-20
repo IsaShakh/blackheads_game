@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using Blackheads.Session;
 using UnityEngine;
@@ -20,6 +21,8 @@ namespace Blackheads.Gestures
         public class Table
         {
             public string unityMeshSha256;
+            // Missing on older or hand-authored layouts. Zero is a valid seed.
+            public string generatorSeed;
             public Binding[] entries;
         }
 
@@ -72,6 +75,7 @@ namespace Blackheads.Gestures
 
         private const float MinNormalDot = .7f;
         private readonly Mesh rest;
+        private readonly int? seed;
         private readonly Target[] targets;
         public int Count => targets.Length;
         public Target this[int index] => targets[index];
@@ -82,12 +86,14 @@ namespace Blackheads.Gestures
             var table = JsonUtility.FromJson<Table>(json);
             if (table?.entries == null || string.IsNullOrEmpty(meshHash) || table.unityMeshSha256 != meshHash)
                 throw new InvalidDataException("Missing or stale nose layout. Rebuild after checking Nose_Game.");
-            return new NoseLayout(mesh, table.entries);
+            return new NoseLayout(mesh, table.entries, table.generatorSeed);
         }
 
-        private NoseLayout(Mesh mesh, Binding[] entries)
+        private NoseLayout(Mesh mesh, Binding[] entries, string generatorSeed)
         {
             rest = mesh;
+            if (int.TryParse(generatorSeed, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
+                seed = value;
             var surface = new Surface(mesh);
             targets = new Target[entries.Length];
             var ids = new HashSet<int>();
@@ -136,7 +142,7 @@ namespace Blackheads.Gestures
             if (Count == 0) return false;
             var others = new LoopState[Count - 1];
             for (int i = 1; i < Count; i++) others[i - 1] = new LoopState(targets[i].Id);
-            session = new LoopSession(new LoopState(targets[0].Id), others);
+            session = new LoopSession(new LoopState(targets[0].Id), others, seed);
             return true;
         }
     }

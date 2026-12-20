@@ -14,6 +14,7 @@ namespace Blackheads.Gestures
 
         private GestureRouter router;
         private LoopSession session;
+        private PerformanceRun performance;
         private Font font;
         private GameObject panel;
         private Text toggleLabel, fps, mode, pore, elapsed;
@@ -48,13 +49,32 @@ namespace Blackheads.Gestures
         {
             if (next == session) return;
             FlushJournal();
+            performance?.Stop();
             session = next;
+            if (isActiveAndEnabled) BeginMeasurement();
             loggedEvents = 0;
             displayedEvents = -1;
             if (panel.activeSelf) RefreshReadings();
         }
 
-        private void OnDisable() => FlushJournal();
+        private void OnEnable() => BeginMeasurement();
+
+        private void BeginMeasurement()
+        {
+            var config = Resources.Load<TextAsset>("BlackheadsPerformance");
+            performance = PerformanceRun.Start(session, config?.text, Application.persistentDataPath);
+        }
+
+        private void OnApplicationPause(bool paused)
+        {
+            if (paused) performance?.Stop();
+        }
+
+        private void OnDisable()
+        {
+            performance?.Stop();
+            FlushJournal();
+        }
 
         // Flush even while folded and before replacing the session mid-frame.
         private void FlushJournal()
@@ -83,6 +103,7 @@ namespace Blackheads.Gestures
 
         private void LateUpdate()
         {
+            performance?.CaptureFrame();
             FlushJournal();
             if (!panel.activeSelf) return;
 

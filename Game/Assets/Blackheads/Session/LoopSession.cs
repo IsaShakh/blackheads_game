@@ -17,10 +17,14 @@ namespace Blackheads.Session
         private LoopState active;
 
         public LoopSession(LoopState pore, params LoopState[] additionalPores)
-            : this(pore, additionalPores, SessionEventKind.Started) { }
+            : this(pore, additionalPores, null) { }
 
-        private LoopSession(LoopState pore, LoopState[] additionalPores, SessionEventKind start)
+        public LoopSession(LoopState pore, LoopState[] additionalPores, int? layoutSeed)
+            : this(pore, additionalPores, layoutSeed, SessionEventKind.Started) { }
+
+        private LoopSession(LoopState pore, LoopState[] additionalPores, int? layoutSeed, SessionEventKind start)
         {
+            LayoutSeed = layoutSeed;
             active = pore ?? throw new ArgumentNullException(nameof(pore));
             pores.Add(pore.PoreId, pore);
             if (additionalPores == null) throw new ArgumentNullException(nameof(additionalPores));
@@ -37,6 +41,7 @@ namespace Blackheads.Session
         public LoopResult LastStep { get; private set; }
         public int Score { get; private set; }
         public int InitialCount => pores.Count;
+        public int? LayoutSeed { get; }
         public int RemainingCount => InitialCount - Score;
         public int LooseCount => Score - CollectedCount;
         public int CollectedCount => tissue.CollectedCount;
@@ -66,7 +71,7 @@ namespace Blackheads.Session
             int i = 0;
             foreach (var pore in pores.Values)
                 if (pore != active) others[i++] = new LoopState(pore);
-            return new LoopSession(new LoopState(active), others, SessionEventKind.Restarted)
+            return new LoopSession(new LoopState(active), others, LayoutSeed, SessionEventKind.Restarted)
             {
                 SoundEnabled = SoundEnabled,
                 HapticsEnabled = HapticsEnabled

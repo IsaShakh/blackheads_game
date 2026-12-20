@@ -70,6 +70,8 @@ namespace Blackheads.Gestures
             }
         }
 
+        private const float MinNormalDot = .7f;
+        private readonly Mesh rest;
         private readonly Target[] targets;
         public int Count => targets.Length;
         public Target this[int index] => targets[index];
@@ -80,11 +82,13 @@ namespace Blackheads.Gestures
             var table = JsonUtility.FromJson<Table>(json);
             if (table?.entries == null || string.IsNullOrEmpty(meshHash) || table.unityMeshSha256 != meshHash)
                 throw new InvalidDataException("Missing or stale nose layout. Rebuild after checking Nose_Game.");
-            return new NoseLayout(new Surface(mesh), table.entries);
+            return new NoseLayout(mesh, table.entries);
         }
 
-        private NoseLayout(Surface surface, Binding[] entries)
+        private NoseLayout(Mesh mesh, Binding[] entries)
         {
+            rest = mesh;
+            var surface = new Surface(mesh);
             targets = new Target[entries.Length];
             var ids = new HashSet<int>();
             for (int i = 0; i < entries.Length; i++)
@@ -94,6 +98,36 @@ namespace Blackheads.Gestures
                     throw new InvalidDataException("Reserved or duplicate dense pore ID.");
                 targets[i] = surface.Resolve(entry);
             }
+        }
+
+        // Same rules as FaceBinding.Pick. The caller supplies the rest collider and a world ray.
+        public bool TryPick(MeshCollider collider, Ray ray, float radiusMeters, out Target target)
+        {
+            target = default;
+            if (Count == 0 || !collider || collider.convex || !rest || collider.sharedMesh != rest ||
+                !float.IsFinite(radiusMeters) || radiusMeters <= 0 ||
+                !collider.Raycast(ray, out var hit, float.PositiveInfinity)) return false;
+
+            var t = collider.transform;
+            var point = t.InverseTransformPoint(hit.point);
+            var normal = t.localToWorldMatrix.transpose.MultiplyVector(hit.normal).normalized;
+            float best = radiusMeters * radiusMeters;
+            for (int i = 0; i < targets.Length; i++)
+            {
+                ref readonly var candidate = ref targets[i];
+                float distance = (candidate.Position - point).sqrMagnitude;
+                if (distance > best || (distance == best && target.Id != 0 && candidate.Id >= target.Id) ||
+                    Vector3.Dot(normal, candidate.Normal) < MinNormalDot) continue;
+
+                // A closer patch behind a fold must not shrink the search radius.
+                var toCenter = t.TransformPoint(candidate.Position) - ray.origin;
+                if (Vector3.Dot(t.InverseTransformVector(toCenter), candidate.Normal) >= 0 ||
+                    !collider.Raycast(new Ray(ray.origin, toCenter), out var visible, float.PositiveInfinity) ||
+                    visible.triangleIndex != candidate.Triangle) continue;
+                best = distance;
+                target = candidate;
+            }
+            return target.Id != 0;
         }
 
         public bool TryCreateSession(out LoopSession session)

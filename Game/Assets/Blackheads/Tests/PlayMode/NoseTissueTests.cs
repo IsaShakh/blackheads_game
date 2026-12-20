@@ -106,9 +106,11 @@ namespace Blackheads.Tests
             for (int i = 0; i < 100 && session.Score == 0; i++) yield return null;
             router.Handle(-1, Phase.Ended, Screen(Tip), 2);
             Assert.That(session.Score, Is.EqualTo(1));
-            var landing = Screen(Tip + .004f * Vector3.right);
+            // Pressing the original pore must miss the landing even at the widest calibration.
+            var landing = Screen(Tip + .006f * Vector3.right);
             Assert.That(skin.Raycast(loop.Camera.ScreenPointToRay(landing), out var hit, 1), Is.True);
             var local = loop.transform.InverseTransformPoint(hit.point);
+            Assert.That(Vector3.Distance(local, Tip), Is.GreaterThan(.0045f));
             Assert.That(tissue.TryTrackPlug(2, local), Is.True);
 
             router.SetMode(GestureMode.Camera);
@@ -381,6 +383,8 @@ namespace Blackheads.Tests
         public IEnumerator FastReleaseCollectsOnlyTipBetweenFramesWithoutRepeatingFeedback(
             [ValueSource(nameof(FrameRates))] int fps)
         {
+            // This reference case checks the exact 2 mm contact offset independently of A2.2.
+            SetCalibrationRadius(.002f);
             Time.captureDeltaTime = 1f / fps;
             var session = loop.Session;
             var events = new List<IReadOnlyList<TissuePickup>>();

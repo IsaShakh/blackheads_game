@@ -2,9 +2,11 @@ using System.Collections.Generic;
 using System.IO;
 using Blackheads.Gestures;
 using Blackheads.Gestures.Editor;
+using Blackheads.Session;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using Phase = UnityEngine.InputSystem.TouchPhase;
 
 namespace Blackheads.Tests
 {
@@ -71,8 +73,59 @@ namespace Blackheads.Tests
             Assert.That(seen, Is.EqualTo(37));
             var empty = NoseLayout.Load(mesh, hash, json);
             Assert.That(empty.Count, Is.Zero);
-            Assert.That(empty.TryCreateSession(out var session), Is.False);
-            Assert.That(session, Is.Null);
+            var router = new GestureRouter();
+            int rotations = 0;
+            router.Rotate += _ => rotations++;
+            for (int run = 0; run < 2; run++)
+            {
+                Assert.That(empty.TryCreateSession(out var session), Is.False);
+                Assert.That(session, Is.Null);
+                router.Handle(1, Phase.Began, Vector2.zero, run);
+                router.Handle(1, Phase.Moved, Vector2.right * 80, run + .1);
+                router.Handle(1, Phase.Ended, Vector2.right * 80, run + .2);
+                Assert.That(rotations, Is.EqualTo(run + 1));
+            }
+        }
+
+        [Test]
+        public void SavedLayoutClearsAndRestartsWithAll430Ids()
+        {
+            var saved = NoseLayout.Load(mesh, hash, File.ReadAllText(Saved));
+            Assert.That(saved.Count, Is.EqualTo(430));
+            CheckLastPoreAndRestart(saved);
+        }
+
+        private static void CheckLastPoreAndRestart(NoseLayout layout)
+        {
+            Assert.That(layout.TryCreateSession(out var session), Is.True);
+            // The first saved ID is deliberately the last to detach.
+            int last = layout[0].Id;
+            var completed = new List<int>();
+            var point = System.Numerics.Vector3.Zero;
+            for (int run = 0; run < 2; run++)
+            {
+                if (run > 0) session = session.CreateRestarted();
+                session.Completed += completed.Add;
+                Assert.That(session.Score, Is.Zero);
+                Assert.That(session.RemainingCount, Is.EqualTo(layout.Count));
+                Assert.That(session.LastStep, Is.EqualTo(default(LoopResult)));
+                for (int i = layout.Count - 1; i >= 0; i--)
+                {
+                    int id = layout[i].Id;
+                    Assert.That(session.IsComplete, Is.False);
+                    Assert.That(session.GetPlugState(id), Is.EqualTo(PlugState.InPore));
+                    Assert.That(session.Step(id, 1, 1, false).DetachedThisStep, Is.True);
+                    Assert.That(session.RemainingCount, Is.EqualTo(i));
+                    Assert.That(completed.Count, Is.EqualTo(i == 0 ? run + 1 : run));
+                }
+                Assert.That(session.IsComplete, Is.True);
+                Assert.That(completed[run], Is.EqualTo(last));
+                Assert.That(session.TryTrackPlug(last, point), Is.True);
+                CollectionAssert.AreEqual(new[] { last }, session.CollectWithTissue(point, point, .001f));
+                Assert.That(session.Step(last, 1, 1, false).DetachedThisStep, Is.False);
+                Assert.That(session.Score, Is.EqualTo(layout.Count));
+                Assert.That(completed.Count, Is.EqualTo(run + 1));
+            }
         }
 
         [Test]
@@ -99,6 +152,7 @@ namespace Blackheads.Tests
             CollectionAssert.AreEqual(new[] { id }, session.CollectWithTissue(point, point, .001f));
             Assert.That(session.Score, Is.EqualTo(1));
             Assert.That(session.RemainingCount, Is.EqualTo(423));
+            CheckLastPoreAndRestart(layout);
         }
 
         [Test]

@@ -23,6 +23,7 @@ namespace Blackheads.Gestures
 
         private float contactRadius;
         private TestLoop loop;
+        private LoopDiagnostics diagnostics;
         private Transform tissueOutline;
         private Mesh tissueRing;
         private readonly Vector3[] ringVertices = new Vector3[64 * 2];
@@ -34,6 +35,18 @@ namespace Blackheads.Gestures
         public LoopSession Session => loop.Session;
         public LoopResult LastStep => Session.LastStep;
         public float Alignment => loop.Alignment;
+
+        [ContextMenu("Перезапустить сеанс")]
+        public void RestartSession()
+        {
+            if (!Application.isPlaying || loop == null) return;
+            GetComponent<GestureInput>().ResetInput();
+            StopTissue();
+            HideMarker();
+            loop.Restart();
+            GetComponent<LoopFeedback>().Bind(Session);
+            diagnostics.Bind(Session);
+        }
 
         private void Awake()
         {
@@ -49,7 +62,7 @@ namespace Blackheads.Gestures
             router = input.Router;
             input.AddToolChoice(ToolKind.Loop, "Петля");
             input.AddToolChoice(ToolKind.Tissue, "Салфетка");
-            LoopDiagnostics.Attach(input, Session);
+            diagnostics = LoopDiagnostics.Attach(input, Session);
         }
 
         private void Start()

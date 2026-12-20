@@ -49,7 +49,7 @@ namespace Blackheads.Gestures
             ResetInput();
         }
 
-        private void ResetInput()
+        internal void ResetInput()
         {
             buttonPresses.Clear();
             router?.Reset();

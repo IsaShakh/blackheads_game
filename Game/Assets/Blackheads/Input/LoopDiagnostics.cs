@@ -22,7 +22,7 @@ namespace Blackheads.Gestures
         private double sampleStart;
         private int sampleFrame;
 
-        public static void Attach(GestureInput input, LoopSession session)
+        public static LoopDiagnostics Attach(GestureInput input, LoopSession session)
         {
             var root = Rect(input.SafeAreaPanel, "Loop Diagnostics", 0, 10, 358, 140);
             root.anchorMin = root.anchorMax = root.pivot = new Vector2(0.5f, 1);
@@ -32,6 +32,16 @@ namespace Blackheads.Gestures
             diagnostics.router = input.Router;
             diagnostics.Build(root);
             root.gameObject.SetActive(true);
+            return diagnostics;
+        }
+
+        internal void Bind(LoopSession next)
+        {
+            session.Stepped -= RememberDetach;
+            session = next;
+            lastDetached = 0;
+            if (isActiveAndEnabled) session.Stepped += RememberDetach;
+            if (panel.activeSelf) RefreshReadings();
         }
 
         private void OnEnable() => session.Stepped += RememberDetach;

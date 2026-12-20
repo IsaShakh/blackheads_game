@@ -10,12 +10,18 @@ namespace Blackheads.Session
         private readonly Dictionary<int, Vector3> loose = new();
         private readonly HashSet<int> collected = new();
 
+        internal bool IsCollected(int poreId) => collected.Contains(poreId);
+
+        public void Track(DetachedPlug plug, Vector3 position) => TryTrack(plug, position);
+
         // The plug may move after detachment. A late position update cannot undo pickup.
-        public void Track(DetachedPlug plug, Vector3 position)
+        internal bool TryTrack(DetachedPlug plug, Vector3 position)
         {
             if (plug == null) throw new ArgumentNullException(nameof(plug));
             CheckPoint(position, nameof(position));
-            if (!collected.Contains(plug.PoreId)) loose[plug.PoreId] = position;
+            if (IsCollected(plug.PoreId)) return false;
+            loose[plug.PoreId] = position;
+            return true;
         }
 
         public IReadOnlyList<int> Collect(Vector3 from, Vector3 to, float radius) =>

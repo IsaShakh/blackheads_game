@@ -57,7 +57,8 @@ namespace Blackheads.Gestures
         private readonly int previousFps, targetFps;
         private readonly string metadata;
         private ulong lastTiming;
-        private double start = -1, previous;
+        private const long Second = 1_000_000_000;
+        private long start = -1, previous;
         private long initial, peak;
         private bool stopped;
         public string FilePath { get; }
@@ -104,20 +105,23 @@ namespace Blackheads.Gestures
         public void Sample(double now, long bytes, double cpuMs = 0, double gpuMs = 0)
         {
             if (stopped) return;
+            // Round timestamps before subtracting. A fractional origin must not move a
+            // boundary frame into the previous minute or put 25 ms just over the limit.
+            long timestamp = (long)Math.Round(now * Second);
             peak = Math.Max(peak, bytes);
             if (start < 0)
             {
                 initial = bytes;
-                start = previous = now;
+                start = previous = timestamp;
                 return;
             }
-            if (now <= previous) return;
+            if (timestamp <= previous) return;
             // Assign each whole frame once, according to its start time.
-            double elapsed = previous - start;
-            Minute window = elapsed < 60 ? first : elapsed >= 540 ? last : null;
-            window?.Add((now - previous) * 1000, 1500d / targetFps, cpuMs, gpuMs);
-            previous = now;
-            if (now - start < 600) return;
+            long elapsed = previous - start;
+            Minute window = elapsed < 60 * Second ? first : elapsed >= 540 * Second ? last : null;
+            window?.Add((timestamp - previous) / 1_000_000d, 1500d / targetFps, cpuMs, gpuMs);
+            previous = timestamp;
+            if (timestamp - start < 600 * Second) return;
 
             Stop();
             string seed = session.LayoutSeed?.ToString(CultureInfo.InvariantCulture) ?? "NA";

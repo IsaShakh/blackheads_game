@@ -57,6 +57,25 @@ namespace Blackheads.Tests
             Assert.That(File.ReadAllLines(run.FilePath), Is.EqualTo(rows));
         }
 
+        [TestCase(30, 1200)]
+        [TestCase(60, 2400)]
+        public void FramesExactlyAtTheLimitAreNotLong(int fps, int count)
+        {
+            run = PerformanceRun.Start(session, "{\"targetFps\":" + fps + "}", Application.temporaryCachePath);
+            const double origin = 4.002;
+            for (int i = 0; i <= count; i++) run.Sample(origin + i * 60d / count, 0);
+            run.Sample(origin + 540, 0);
+            for (int i = 1; i <= count; i++)
+                run.Sample(origin + 540 + i * 60d / count + (i == 1 ? .000001 : 0), 0);
+            var rows = File.ReadAllLines(run.FilePath);
+            foreach (var row in rows[1..])
+            {
+                var values = row.Split(',');
+                Assert.That(values[1], Is.EqualTo(count.ToString()), "Exclusive end of minute");
+                Assert.That(values[4], Is.EqualTo(values[0] == "first" ? "0" : "1"), "One extra microsecond");
+            }
+        }
+
         [Test]
         public void InterruptedRunRestoresLimitAndCannotProduceACompleteFile()
         {

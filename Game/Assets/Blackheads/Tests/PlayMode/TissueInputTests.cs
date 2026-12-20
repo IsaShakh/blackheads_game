@@ -310,6 +310,42 @@ namespace Blackheads.Tests
         }
 
         [UnityTest]
+        public IEnumerator ReenablingDiagnosticsCannotStartASecondRunForTheSameSession()
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var diagnostics = Object.FindFirstObjectByType<LoopDiagnostics>();
+            int previous = Application.targetFrameRate;
+            int target = previous == 60 ? 30 : 60;
+            diagnostics.PerformanceConfig = "{\"targetFps\":" + target + "}";
+            try
+            {
+                scene.RestartSession();
+                Assert.That(Application.targetFrameRate, Is.EqualTo(target));
+                yield return TapToolButton(1);
+                yield return Extract(scene.Session, 2);
+                diagnostics.enabled = false;
+                Assert.That(Application.targetFrameRate, Is.EqualTo(previous));
+                diagnostics.enabled = true;
+                Assert.That(Application.targetFrameRate, Is.EqualTo(previous));
+                diagnostics.enabled = false;
+                scene.RestartSession();
+                Assert.That((scene.Session.Score, scene.Session.CollectedCount), Is.EqualTo((0, 0)));
+                Assert.That(Application.targetFrameRate, Is.EqualTo(previous));
+                diagnostics.enabled = true;
+                Assert.That(Application.targetFrameRate, Is.EqualTo(target));
+                diagnostics.SendMessage("OnApplicationPause", true);
+                diagnostics.enabled = false;
+                diagnostics.enabled = true;
+                Assert.That(Application.targetFrameRate, Is.EqualTo(previous));
+            }
+            finally
+            {
+                diagnostics.enabled = false;
+                Application.targetFrameRate = previous;
+            }
+        }
+
+        [UnityTest]
         public IEnumerator PerformanceReportTracksTipAndPickupInInputTest(
             [ValueSource(nameof(FrameRates))] int fps)
         {

@@ -15,6 +15,7 @@ namespace Blackheads.Gestures
         private GestureRouter router;
         private LoopSession session;
         private PerformanceRun performance;
+        internal string PerformanceConfig { get; set; }
         private Font font;
         private GameObject panel;
         private Text toggleLabel, fps, mode, pore, elapsed;
@@ -39,6 +40,7 @@ namespace Blackheads.Gestures
             root.gameObject.SetActive(false);
             var diagnostics = root.gameObject.AddComponent<LoopDiagnostics>();
             diagnostics.session = session;
+            diagnostics.PerformanceConfig = Resources.Load<TextAsset>("BlackheadsPerformance")?.text;
             diagnostics.router = input.Router;
             diagnostics.Build(root);
             root.gameObject.SetActive(true);
@@ -50,6 +52,7 @@ namespace Blackheads.Gestures
             if (next == session) return;
             FlushJournal();
             performance?.Stop();
+            performance = null;
             session = next;
             if (isActiveAndEnabled) BeginMeasurement();
             loggedEvents = 0;
@@ -61,8 +64,9 @@ namespace Blackheads.Gestures
 
         private void BeginMeasurement()
         {
-            var config = Resources.Load<TextAsset>("BlackheadsPerformance");
-            performance = PerformanceRun.Start(session, config?.text, Application.persistentDataPath);
+            // Re-enabling diagnostics must not record a second run on the old counters.
+            if (session.Score == 0)
+                performance ??= PerformanceRun.Start(session, PerformanceConfig, Application.persistentDataPath);
         }
 
         private void OnApplicationPause(bool paused)

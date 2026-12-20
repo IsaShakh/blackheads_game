@@ -4,7 +4,7 @@
 
 ## Как получить состояние петли
 
-В сборке `Blackheads.Session` доступны [LoopState и LoopResult](Assets/Blackheads/Session/LoopState.cs) и [LoopSession](Assets/Blackheads/Session/LoopSession.cs). Создайте один сеанс с отдельным состоянием для каждого уникального ID. Сохраните его между касаниями и переключениями камеры. В `InputTest` готовый экземпляр доступен через `TestSurfaceView.Session`.
+В сборке `Blackheads.Session` доступны [LoopState и LoopResult](Assets/Blackheads/Session/LoopState.cs) и [LoopSession](Assets/Blackheads/Session/LoopSession.cs). Для каждого нового сеанса создавайте новые экземпляры `LoopState` по одному на каждый уникальный ID. Иначе вместе с ними в новую игру перейдёт прогресс предыдущей. Между касаниями и переключениями камеры сохраняйте один и тот же сеанс. В `InputTest` он доступен через `TestSurfaceView.Session`.
 
 ```csharp
 var bridge = new LoopState(1);

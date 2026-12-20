@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace Blackheads.Session
 {
+    public enum PlugState { InPore, PartiallyExtracted, Loose, OnTissue }
+
     // Only the selected pore advances. All contacts share one score and feedback path.
     public sealed class LoopSession
     {
         private readonly Dictionary<int, LoopState> pores = new();
+        private readonly TissueSweep tissue = new();
         private LoopState active;
 
         public LoopSession(LoopState pore, params LoopState[] additionalPores)
@@ -28,6 +32,25 @@ namespace Blackheads.Session
         public event Action SoundRequested;
         public event Action HapticRequested;
         public event Action<LoopResult> Stepped;
+
+        // A miss has no plug. Releasing pressure does not reset partial extraction.
+        public PlugState? GetPlugState(int poreId)
+        {
+            if (!pores.TryGetValue(poreId, out var pore)) return null;
+            if (pore.Detached == null)
+                return pore.Progress > 0 ? PlugState.PartiallyExtracted : PlugState.InPore;
+            return tissue.IsCollected(poreId) ? PlugState.OnTissue : PlugState.Loose;
+        }
+
+        // A detached plug becomes a pickup candidate once its head-local position is known.
+        public bool TryTrackPlug(int poreId, Vector3 position)
+        {
+            if (!pores.TryGetValue(poreId, out var pore) || pore.Detached == null) return false;
+            return tissue.TryTrack(pore.Detached, position);
+        }
+
+        public IReadOnlyList<int> CollectWithTissue(Vector3 from, Vector3 to, float radius,
+            Predicate<int> isVisible = null) => tissue.Collect(from, to, radius, isVisible);
 
         public LoopResult Step(int poreId, float pressure, float seconds, bool cancelled, float alignment = 1)
         {

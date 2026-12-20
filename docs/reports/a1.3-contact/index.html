@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; media-src blob:">
+<title>А1.3 · Контакт петли</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: auto; padding: 2rem 4%; max-width: 1440px; background: #171b1e; color: #f7f6f1; font: 16px/1.45 system-ui, sans-serif }
+  header, .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem }
+  h1, h2, h3, p { margin: 0 }
+  h1 { font-size: clamp(1.7rem, 3.5vw, 2.5rem); letter-spacing: -.04em }
+  h2 { font-size: 1.25rem }
+  h3 { font-size: 1.05rem }
+  p, small, output { color: #bbc6cc }
+  p { margin: .6rem 0 1.2rem }
+  small, output { font-size: .9rem; font-variant-numeric: tabular-nums }
+  strong, a { color: #ffb585 }
+  button, select, input::file-selector-button { font: inherit; background: #30393e; border: 1px solid #546269; color: inherit; border-radius: .4rem; padding: .5rem .7rem; cursor: pointer }
+  button:hover, select:hover, input::file-selector-button:hover { background: #3f4b51 }
+  :focus-visible { outline: 3px solid #7fe6d2; outline-offset: 3px }
+  .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem }
+  #phases { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .6rem }
+  #phases button { padding: .2rem .2rem .5rem; border: 2px solid transparent; overflow: hidden }
+  #phases button[aria-pressed=true] { border-color: #ffb585; background: #4b372d }
+  canvas, video { display: block; width: 100%; aspect-ratio: 1; background: #0c0e0f; margin-bottom: .4rem }
+  video { object-fit: cover; margin: .8rem 0 }
+  .full video { object-fit: contain; aspect-ratio: 9/18 }
+  [hidden] { display: none }
+  section, details { margin-top: 1.6rem; padding-top: 1.2rem; border-top: 1px solid #424e54 }
+  article { background: #22292d; padding: 1rem; border-radius: .55rem }
+  input[type=file] { width: 100%; margin-top: .65rem; cursor: pointer; color: #cad3d9 }
+  input[type=checkbox] { accent-color: #ffb585 }
+  output { display: block; margin-top: .55rem }
+  summary { cursor: pointer; color: #ffb585 }
+  details img { width: 100%; display: block }
+  @media (max-width: 900px) { #phases { grid-template-columns: repeat(3, minmax(0,1fr)) } .grid { grid-template-columns: 1fr } }
+  @media (max-width: 480px) { #phases { grid-template-columns: repeat(2, minmax(0,1fr)) } }
+</style>
+<header>
+  <div><strong>Blackheads · А1.3</strong><h1>Контакт петли</h1></div>
+  <div class="bar">
+    <select id="target" aria-label="Пора">
+      <option value="bridge">1 · Переносица</option>
+      <option value="tip" selected>2 · Кончик</option>
+      <option value="wing">3 · Крыло</option>
+    </select>
+    <select id="angle" aria-label="Поворот">
+      <option value="00">0°</option><option value="45">45°</option><option value="60" selected>60°</option>
+    </select>
+  </div>
+</header>
+<p>Эталон Unity · <a id="sheet" href="loop-60.png">Весь лист</a> · dae4063 · Поле 7,6 мм · Удержание 1,20 с · Отрыв через 0,933 с</p>
+<div class="grid" id="phases" aria-label="Моменты жеста"></div>
+<section>
+  <div class="bar">
+    <h2>Записи телефонов</h2>
+    <label><input id="full" type="checkbox"> Весь экран с панелью</label>
+  </div>
+  <p>Откройте видео, найдите первое появление петли и нажмите «Начало» на каждой записи. Затем выберите кадр Unity выше. Переход отсчитывает время от касания. При неточном наведении отрыв может наступить позже.</p>
+  <div id="phones" class="grid"></div>
+  <p><small>Видео остаются на устройстве. Шаг 1/30 с задаёт сдвиг времени. Точность зависит от записи и браузера. При смене поры или ракурса отметьте начало нового жеста.</small></p>
+</section>
+<template id="player">
+  <article>
+    <h3></h3>
+    <input type="file" accept="video/*">
+    <video hidden playsinline controls preload="metadata"></video>
+    <div hidden class="bar">
+      <button data-step="-1">−1/30 с</button>
+      <button class="mark">Начало</button>
+      <button data-step="1">+1/30 с</button>
+    </div>
+    <output aria-live="off"></output>
+  </article>
+</template>
+<details>
+  <summary>Первая запись Ромчика · iPhone 14 Pro</summary>
+  <p>Сверху показан эталон А1.2.1, снизу фрагменты с телефона. Ракурсы и масштаб различаются. На кончике нажатие прерывалось. Выбор угла выше меняет только лист Unity.</p>
+  <img id="old" alt="Пять фаз в А1.2.1 и записи Б1.3">
+</details>
+<script>
+  const byId = id => document.getElementById(id);
+  const target = byId('target'), angle = byId('angle'), phones = byId('phones');
+  const phases = ['До касания', 'Нажатие', 'Выход', 'Пора открыта', 'Без петли', 'Сужение'];
+  // Show the preceding instant for the rest pose. The five timed frames come from ContactReview.
+  const times = [-1/30, 24/60, 54/60, 68/60, 106/60, 195/60];
+  const seconds = t => t.toFixed(3).replace('.', ',') + ' с';
+  const recordings = [];
+  byId('full').onchange = e => phones.classList.toggle('full', e.target.checked);
+  for (const phone of ['iPhone 16 Pro', 'iPhone 14 Pro', 'Galaxy M32']) {
+    const card = byId('player').content.firstElementChild.cloneNode(true);
+    const video = card.querySelector('video'), file = card.querySelector('input');
+    const controls = card.querySelector('.bar'), status = card.querySelector('output');
+    card.querySelector('h3').textContent = phone;
+    file.setAttribute('aria-label', 'Запись ' + phone);
+    const record = {start: null, seek, reset};
+    recordings.push(record);
+    function reset() {
+      video.pause();
+      record.start = null;
+      if (!video.hidden) status.textContent = 'Отметьте начало жеста';
+    }
+    video.ontimeupdate = () => {
+      if (video.hidden) return;
+      const start = record.start === null ? 'Начало не отмечено' : 'Начало ' + seconds(record.start);
+      status.textContent = start + ' · Кадр ' + seconds(video.currentTime);
+    };
+    function seek(time) {
+      video.pause();
+      if (time < 0 || time >= video.duration) {
+        status.textContent = 'Момент вне записи. Кадр не изменён.';
+        return;
+      }
+      video.currentTime = time;
+      video.ontimeupdate();
+    }
+    file.onchange = () => {
+      if (!file.files.length) return;
+      if (video.src) URL.revokeObjectURL(video.src);
+      reset();
+      controls.hidden = video.hidden = true;
+      status.textContent = 'Открываем запись…';
+      video.src = URL.createObjectURL(file.files[0]);
+    };
+    video.onloadedmetadata = () => {
+      controls.hidden = video.hidden = false;
+      reset();
+    };
+    video.onerror = () => {
+      reset();
+      controls.hidden = video.hidden = true;
+      status.textContent = 'Не удалось прочитать видео. Попробуйте MP4 с H.264.';
+    };
+    controls.querySelector('.mark').onclick = () => {
+      record.start = video.currentTime;
+      seek(record.start);
+    };
+    for (const button of controls.querySelectorAll('[data-step]')) {
+      button.onclick = () => seek(video.currentTime + Number(button.dataset.step) / 30);
+    }
+    phones.append(card);
+  }
+  const buttons = phases.map((name, i) => {
+    const button = document.createElement('button');
+    const time = i ? times[i].toFixed(2).replace('.', ',') + ' с' : 'Покой';
+    button.innerHTML = '<canvas width="320" height="320"></canvas>' + name + '<br><small>' + time + '</small>';
+    button.onclick = () => {
+      for (const item of buttons) item.setAttribute('aria-pressed', item === button);
+      for (const rec of recordings) if (rec.start !== null) rec.seek(rec.start + times[i]);
+    };
+    byId('phases').append(button);
+    return button;
+  });
+  const sheet = new Image();
+  sheet.onload = () => {
+    // review_loop.sheet lays out six 320 px squares per row with an 8 px gap.
+    buttons.forEach((button, i) => {
+      button.querySelector('canvas').getContext('2d').drawImage(sheet,
+        186 + 328*i, 84 + 328*target.selectedIndex, 320, 320, 0, 0, 320, 320);
+    });
+  };
+  function selectView() {
+    for (const rec of recordings) rec.reset();
+    for (const button of buttons) button.setAttribute('aria-pressed', false);
+    sheet.src = byId('sheet').href = 'loop-' + angle.value + '.png';
+    byId('old').src = '../b1.3-mobile/iphone14/' + target.value + '.png';
+  }
+  target.onchange = angle.onchange = selectView;
+  selectView();
+</script>
+</html>

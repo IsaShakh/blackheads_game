@@ -38,6 +38,187 @@ namespace Blackheads.Tests
             Assert.That(session.GetPlugState(id), Is.EqualTo(PlugState.Loose), $"Pore {id}");
         }
 
+        private static AudioSource Rustle(TestSurfaceView scene)
+        {
+            var source = scene.transform.Find("Tissue Rustle")?.GetComponent<AudioSource>();
+            Assert.That(source, Is.Not.Null, "The tissue needs its own audio source");
+            Assert.That(source, Is.Not.SameAs(scene.GetComponent<AudioSource>()));
+            return source;
+        }
+
+        [UnityTest]
+        public IEnumerator TissueRustleFollowsSpeedAndFadesWhileHeld(
+            [ValueSource(nameof(FrameRates))] int fps)
+        {
+            Time.captureDeltaTime = 1f / fps;
+            var rustle = Rustle(Object.FindFirstObjectByType<TestSurfaceView>());
+            yield return TapToolButton(1);
+            yield return TapButton(2, "Tissue Tool");
+            Send(3, Phase.Began, center);
+            yield return null;
+            Assert.That(rustle.isPlaying, Is.False, "Touch without motion");
+
+            // Project a slow stroke, then a faster return over the central part of the sphere.
+            Vector2 At(float meters) => view.WorldToScreenPoint(new Vector3(meters, 0, -0.045f));
+            float first = 0;
+            for (int i = 1; i <= fps / 5; i++)
+            {
+                Send(3, Phase.Moved, At(0.020f * i / fps));
+                yield return null;
+                if (i == 1) first = rustle.volume;
+            }
+            float slow = rustle.volume;
+            Assert.That(rustle.isPlaying && rustle.loop && !rustle.mute, Is.True);
+            Assert.That(first, Is.GreaterThan(0).And.LessThan(slow), "Soft attack");
+            for (int i = 1; i <= fps / 5; i++)
+            {
+                Send(3, Phase.Moved, At(0.004f - 0.100f * i / fps));
+                yield return null;
+            }
+            float fast = rustle.volume;
+            Assert.That(fast, Is.GreaterThan(2 * slow));
+            yield return null;
+            Assert.That(rustle.volume, Is.GreaterThan(0).And.LessThan(fast), "Soft release");
+            for (int i = 0; i < fps / 3; i++) yield return null;
+            Assert.That(rustle.volume, Is.Zero);
+            Assert.That(rustle.isPlaying, Is.False, "Stopped finger must release the audio voice");
+            Send(3, Phase.Ended, At(-0.016f));
+            yield return null;
+            TestContext.WriteLine($"{fps} fps, first {first:F3}, slow {slow:F3}, fast {fast:F3}");
+        }
+
+        [UnityTest]
+        public IEnumerator TissueRustleHasAudibleMonoSamplesWithoutClipping()
+        {
+            var rustle = Rustle(Object.FindFirstObjectByType<TestSurfaceView>());
+            Assert.That(rustle.playOnAwake, Is.False);
+            Assert.That(rustle.isPlaying, Is.False);
+            var clip = rustle.clip;
+            Assert.That(clip, Is.Not.Null);
+            Assert.That(clip.channels, Is.EqualTo(1));
+            var samples = new float[clip.samples];
+            Assert.That(clip.GetData(samples, 0), Is.True);
+            float peak = 0, power = 0;
+            foreach (float value in samples)
+            {
+                peak = Mathf.Max(peak, Mathf.Abs(value));
+                power += value * value;
+            }
+            Assert.That(peak, Is.LessThan(1));
+            Assert.That(Mathf.Sqrt(power / samples.Length), Is.GreaterThan(0.03f));
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator TissueRustleUsesContactTravelAndRespectsSoundSetting()
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var rustle = Rustle(scene);
+            var session = scene.Session;
+            session.HapticsEnabled = false;
+            yield return TapToolButton(1);
+            yield return TapButton(2, "Tissue Tool");
+            var tip = ScreenPoint("Reference 2");
+            Send(3, Phase.Began, center);
+            yield return null;
+            // Out and back within one frame has zero displacement but non-zero travel.
+            Send(3, Phase.Moved, tip);
+            Send(3, Phase.Moved, center);
+            yield return null;
+            Assert.That(rustle.isPlaying, Is.True);
+            session.SoundEnabled = false;
+            Send(3, Phase.Moved, tip);
+            yield return null;
+            Assert.That(rustle.isPlaying, Is.False);
+            Assert.That(rustle.volume, Is.Zero);
+            session.SoundEnabled = true;
+            yield return null;
+            Assert.That(rustle.isPlaying, Is.False, "No replay of muted travel");
+            Send(3, Phase.Moved, Vector2.zero);
+            Send(3, Phase.Moved, center);
+            yield return null;
+            Assert.That(rustle.isPlaying, Is.False, "Re-entry starts at zero distance");
+            Send(3, Phase.Ended, tip);
+            yield return null;
+            Assert.That(rustle.isPlaying, Is.True, "Final movement only on release");
+            Assert.That(session.HapticsEnabled, Is.False);
+        }
+
+        private static readonly string[] Interruptions =
+            { "Miss", "Cancel", "Release", "Loop Tool", "Camera Mode", "Disable", "Focus", "Pause" };
+
+        [UnityTest]
+        public IEnumerator TissueRustleStopsAfterInterruption([ValueSource(nameof(Interruptions))] string kind)
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var rustle = Rustle(scene);
+            yield return TapToolButton(1);
+            yield return TapButton(2, "Tissue Tool");
+            var tip = ScreenPoint("Reference 2");
+            Send(3, Phase.Began, center);
+            yield return null;
+            Send(3, Phase.Moved, tip);
+            yield return null;
+            float moving = rustle.volume;
+            Assert.That(moving, Is.Positive);
+            // Do not play an extra attack from travel queued just before contact was lost.
+            if (kind == "Miss" || kind == "Cancel" || kind == "Loop Tool" || kind == "Camera Mode")
+                Send(3, Phase.Moved, center);
+            switch (kind)
+            {
+                case "Miss": Send(3, Phase.Moved, Vector2.zero); break;
+                case "Cancel": Send(3, Phase.Canceled, tip); break;
+                case "Release": Send(3, Phase.Ended, tip); break;
+                case "Loop Tool":
+                case "Camera Mode": Send(4, Phase.Began, ButtonCenter(kind)); break;
+                case "Disable": scene.enabled = false; break;
+                case "Focus": scene.SendMessage("OnApplicationFocus", false); break;
+                case "Pause": scene.SendMessage("OnApplicationPause", true); break;
+            }
+
+            // A suspended or disabled view may not receive another Update.
+            if (kind == "Disable" || kind == "Focus" || kind == "Pause")
+                Assert.That(rustle.isPlaying, Is.False, kind);
+            yield return null;
+            Assert.That(rustle.volume, Is.LessThan(moving), kind);
+            if (kind == "Loop Tool" || kind == "Camera Mode")
+            {
+                Send(4, Phase.Ended, ButtonCenter(kind));
+                Send(3, Phase.Ended, center);
+            }
+            for (int i = 0; i < 18; i++) yield return null;
+            Assert.That(rustle.volume, Is.Zero, kind);
+            Assert.That(rustle.isPlaying, Is.False, kind);
+            if (kind == "Disable") scene.enabled = true;
+            if (kind == "Focus") scene.SendMessage("OnApplicationFocus", true);
+            if (kind == "Pause") scene.SendMessage("OnApplicationPause", false);
+            yield return null;
+            Assert.That(rustle.isPlaying, Is.False, "No delayed restart");
+        }
+
+        [UnityTest]
+        public IEnumerator TissueRustleDoesNotReplayThePopOnPickup()
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var rustle = Rustle(scene);
+            var pop = scene.GetComponent<AudioSource>();
+            int pops = 0;
+            scene.Session.SoundRequested += () => pops++;
+            yield return TapToolButton(1);
+            yield return Extract(scene.Session, 2);
+            Assert.That(rustle.isPlaying, Is.False);
+            pop.Stop();
+            yield return TapButton(3, "Tissue Tool");
+            Send(4, Phase.Began, ScreenPoint("Reference 2"));
+            yield return null;
+            Send(4, Phase.Moved, ScreenPoint("Tip Plug"));
+            yield return null;
+            Assert.That(scene.Session.GetPlugState(2), Is.EqualTo(PlugState.OnTissue));
+            Assert.That(rustle.isPlaying, Is.True);
+            Assert.That(pop.isPlaying, Is.False);
+            Assert.That((pops, scene.Session.Score), Is.EqualTo((1, 1)));
+        }
+
         [UnityTest]
         public IEnumerator FastTissueStrokeCollectsTwoLoosePlugsAndLeavesWing(
             [ValueSource(nameof(FrameRates))] int fps)

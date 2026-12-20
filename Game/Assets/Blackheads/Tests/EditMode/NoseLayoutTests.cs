@@ -31,6 +31,9 @@ namespace Blackheads.Tests
             string json = NoseLayoutBaker.Generate();
             var layout = NoseLayout.Load(mesh, hash, json);
             Assert.That(layout.Count, Is.EqualTo(430));
+            Assert.That(layout.TryCreateSession(out var session), Is.True);
+            Assert.That(session.LayoutSeed, Is.EqualTo(20261220));
+            Assert.That(session.CreateRestarted().LayoutSeed, Is.EqualTo(session.LayoutSeed));
             Assert.That(NoseLayoutBaker.Generate(), Is.EqualTo(json));
             Assert.That(File.ReadAllText(Saved).Replace("\r\n", "\n").TrimEnd(), Is.EqualTo(json));
 

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.IO;
 using Blackheads.Gestures;
 using Blackheads.Session;
 using NUnit.Framework;
@@ -306,6 +307,81 @@ namespace Blackheads.Tests
             if (kind == "Pause") scene.SendMessage("OnApplicationPause", false);
             yield return null;
             Assert.That(rustle.isPlaying, Is.False, "No delayed restart");
+        }
+
+        [UnityTest]
+        public IEnumerator ReenablingDiagnosticsCannotStartASecondRunForTheSameSession()
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var diagnostics = Object.FindFirstObjectByType<LoopDiagnostics>();
+            int previous = Application.targetFrameRate;
+            int target = previous == 60 ? 30 : 60;
+            diagnostics.PerformanceConfig = "{\"targetFps\":" + target + "}";
+            try
+            {
+                scene.RestartSession();
+                Assert.That(Application.targetFrameRate, Is.EqualTo(target));
+                yield return TapToolButton(1);
+                yield return Extract(scene.Session, 2);
+                diagnostics.enabled = false;
+                Assert.That(Application.targetFrameRate, Is.EqualTo(previous));
+                diagnostics.enabled = true;
+                Assert.That(Application.targetFrameRate, Is.EqualTo(previous));
+                diagnostics.enabled = false;
+                scene.RestartSession();
+                Assert.That((scene.Session.Score, scene.Session.CollectedCount), Is.EqualTo((0, 0)));
+                Assert.That(Application.targetFrameRate, Is.EqualTo(previous));
+                diagnostics.enabled = true;
+                Assert.That(Application.targetFrameRate, Is.EqualTo(target));
+                diagnostics.SendMessage("OnApplicationPause", true);
+                diagnostics.enabled = false;
+                diagnostics.enabled = true;
+                Assert.That(Application.targetFrameRate, Is.EqualTo(previous));
+            }
+            finally
+            {
+                diagnostics.enabled = false;
+                Application.targetFrameRate = previous;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator PerformanceReportTracksTipAndPickupInInputTest(
+            [ValueSource(nameof(FrameRates))] int fps)
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var run = PerformanceRun.Start(scene.Session, "{\"targetFps\":" + fps +
+                ",\"gitSha\":\"simulated\"}", Application.temporaryCachePath);
+            Assert.That(run, Is.Not.Null);
+            try
+            {
+                run.Sample(0, 0);
+                yield return TapToolButton(1);
+                yield return Extract(scene.Session, 2);
+                yield return TapButton(3, "Tissue Tool");
+                Send(4, Phase.Began, ScreenPoint("Reference 2"));
+                yield return null;
+                var tip = ScreenPoint("Tip Plug");
+                Send(4, Phase.Moved, tip);
+                yield return null;
+                Send(4, Phase.Ended, tip);
+                yield return null;
+                Assert.That(scene.Session.CollectedCount, Is.EqualTo(1));
+                // Feed a repeatable ten-minute clock without waiting on the test machine.
+                for (int i = 1; i <= 600 * fps; i++) run.Sample((double)i / fps, 0);
+                var rows = File.ReadAllLines(run.FilePath);
+                Assert.That(rows.Length, Is.EqualTo(3));
+                foreach (var row in rows[1..])
+                    Assert.That(row, Does.Contain($",NA,NA,NA,{fps},3,NA,1,1,simulated,"));
+                Assert.That(rows[1], Does.StartWith($"first,{60 * fps},{fps}.000,"));
+                Assert.That(rows[2], Does.StartWith($"last,{60 * fps},{fps}.000,"));
+                Debug.Log("[Simulated performance]\n" + File.ReadAllText(run.FilePath));
+            }
+            finally
+            {
+                run.Stop();
+                if (File.Exists(run.FilePath)) File.Delete(run.FilePath);
+            }
         }
 
         [UnityTest]

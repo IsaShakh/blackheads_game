@@ -10,6 +10,7 @@ import unittest
 
 
 UNITY = '''#!/usr/bin/env python3
+import json
 import os
 from pathlib import Path
 import sys
@@ -20,6 +21,11 @@ def arg(name):
     return args[args.index(name) + 1]
 
 stage = args[1]
+settings = json.loads(Path("Game/Assets/Blackheads/Input/Resources/BlackheadsPerformance.json").read_text())
+if stage == "build" and os.environ.get("EXPECTED_FPS"):
+    assert settings == {"targetFps": int(os.environ["EXPECTED_FPS"]), "gitSha": os.environ["EXPECTED_SHA"]}
+else:
+    assert settings == {}
 if stage == "test":
     stage = arg("--mode")
 with open(os.environ["CALLS"], "a") as log:
@@ -71,6 +77,9 @@ class MobileBuildTests(unittest.TestCase):
         shutil.copyfile(Path(__file__).with_name("build_mobile.py"), self.script)
         self.scene = "Assets/Other Scene.unity"
         (self.game / "Assets").mkdir()
+        self.settings = self.game / "Assets/Blackheads/Input/Resources/BlackheadsPerformance.json"
+        self.settings.parent.mkdir(parents=True)
+        self.settings.write_text("{}")
         (self.game / self.scene).write_text("scene")
         (self.game / (self.scene + ".meta")).write_text("guid: 123")
         maps = self.root / "experiments/nose/Maps"
@@ -89,11 +98,28 @@ class MobileBuildTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
 
-    def invoke(self, failure="", scene=None):
+    def invoke(self, failure="", scene=None, fps=None):
         env = dict(os.environ, PATH=str(self.root) + os.pathsep + os.environ["PATH"],
                    CALLS=str(self.calls), FAIL=failure)
-        return subprocess.run([sys.executable, self.script, "--scene", scene or self.scene],
+        extra = []
+        if fps is not None:
+            extra = ["--performance-fps", str(fps)]
+            env.update(EXPECTED_FPS=str(fps), EXPECTED_SHA=self.git("rev-parse", "HEAD"))
+        return subprocess.run([sys.executable, self.script, "--scene", scene or self.scene, *extra],
                               cwd=self.root, env=env, capture_output=True, text=True)
+
+    def test_performance_only_in_requested_exports(self):
+        for fps in (30, 60):
+            result = self.invoke(fps=fps)
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.settings.read_text(), "{}")
+        runs = (self.game / "Builds/Mobile").glob("*/run.json")
+        self.assertCountEqual([json.loads(p.read_text())["performanceFps"] for p in runs], [30, 60])
+        self.assertEqual(self.calls.read_text().splitlines().count("build"), 4)
+
+    def test_invalid_performance_rate_stops_before_unity(self):
+        self.assertNotEqual(self.invoke(fps=45).returncode, 0)
+        self.assertFalse(self.calls.exists())
 
     def test_missing_scene_stops_before_unity(self):
         result = self.invoke(scene="Assets/Missing.unity")

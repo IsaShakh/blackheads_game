@@ -12,6 +12,8 @@ namespace Blackheads.Gestures
         [SerializeField] private Camera view;
         [SerializeField] private Collider surface;
         [SerializeField] private Transform marker;
+        [SerializeField, Range(2f, 4.5f), Tooltip("Радиус подбора на сфере в мм. Действует со следующего касания.")]
+        private float tissueRadiusMm = 4f;
 
         private GestureRouter router;
         private Vector3 pivot;
@@ -19,9 +21,11 @@ namespace Blackheads.Gestures
         private float yaw, pitch;
         private float zoomRatio = 1f;
 
-        private const float TissueRadius = 0.004f;
+        private float contactRadius;
         private TestLoop loop;
         private Transform tissueOutline;
+        private Mesh tissueRing;
+        private readonly Vector3[] ringVertices = new Vector3[64 * 2];
         private TissueRustle rustle;
         private float tissueTravel;
         private Vector3? previousContact;
@@ -34,8 +38,8 @@ namespace Blackheads.Gestures
         private void Awake()
         {
             pivot = surface.bounds.center;
-            loop = new TestLoop(surface.transform, marker);
-            tissueOutline = CreateTissueOutline();
+            loop = new TestLoop(surface, marker);
+            CreateTissueOutline();
             gameObject.AddComponent<LoopFeedback>().Bind(Session);
             var audio = new GameObject("Tissue Rustle");
             audio.transform.SetParent(transform, false);
@@ -140,6 +144,7 @@ namespace Blackheads.Gestures
         private void Mark(int id, Phase phase, Vector2 point)
         {
             bool tissue = router.SelectedTool == ToolKind.Tissue;
+            if (tissue && phase == Phase.Began) SetContactRadius();
             bool active = phase == Phase.Began || phase == Phase.Moved;
             // A fast swipe may report its final movement only on finger-up. Never sweep a cancellation.
             bool finish = tissue && phase == Phase.Ended && previousContact.HasValue && point != previousScreen;
@@ -169,7 +174,7 @@ namespace Blackheads.Gestures
             // A long chord cuts through the sphere. Follow the screen stroke on its surface.
             if (previousContact.HasValue)
             {
-                int parts = Mathf.CeilToInt(Vector3.Distance(previousContact.Value, position) / TissueRadius);
+                int parts = Mathf.CeilToInt(Vector3.Distance(previousContact.Value, position) / contactRadius);
                 for (int i = 1; i < parts; i++)
                 {
                     var sample = Vector2.Lerp(previousScreen, screen, (float)i / parts);
@@ -188,28 +193,70 @@ namespace Blackheads.Gestures
         private void SweepSample(Vector3 point)
         {
             if (previousContact.HasValue) tissueTravel += Vector3.Distance(previousContact.Value, point);
-            loop.Sweep(previousContact ?? point, point, TissueRadius);
+            loop.Sweep(previousContact ?? point, point, contactRadius);
             previousContact = point;
         }
 
         // Test cue only. Keep the target visible inside the outline, even on a direct hit.
-        private Transform CreateTissueOutline()
+        private void CreateTissueOutline()
         {
-            var outline = new GameObject("Tissue Outline").AddComponent<LineRenderer>();
-            outline.transform.SetParent(marker, false);
-            outline.sharedMaterial = marker.GetComponent<Renderer>().sharedMaterial;
-            outline.useWorldSpace = false;
-            outline.generateLightingData = true;
-            outline.loop = true;
-            outline.widthMultiplier = 0.0007f;
-            outline.numCornerVertices = 3;
-            float mm = 0.001f / marker.lossyScale.x;
-            outline.positionCount = 5;
-            outline.SetPositions(new[] {
-                new Vector3(-5, -4, 0) * mm, new Vector3(5, -4, 0) * mm,
-                new Vector3(5, 2, 0) * mm, new Vector3(3, 4, 0) * mm, new Vector3(-5, 4, 0) * mm
-            });
-            return outline.transform;
+            var outline = new GameObject("Tissue Outline");
+            tissueOutline = outline.transform;
+            tissueOutline.SetParent(marker, false);
+            tissueOutline.localScale = Vector3.one / marker.lossyScale.x;
+            outline.AddComponent<MeshRenderer>().sharedMaterial = marker.GetComponent<Renderer>().sharedMaterial;
+            tissueRing = new Mesh { name = "Tissue pickup radius" };
+            outline.AddComponent<MeshFilter>().sharedMesh = tissueRing;
+
+            // Wind both triangles of every segment toward the outside of the sphere (local -Z).
+            var indices = new int[ringVertices.Length * 3];
+            for (int i = 0; i < ringVertices.Length; i += 2)
+            {
+                int next = (i + 2) % ringVertices.Length;
+                int k = i * 3;
+                indices[k] = i;
+                indices[k + 1] = next;
+                indices[k + 2] = i + 1;
+                indices[k + 3] = i + 1;
+                indices[k + 4] = next;
+                indices[k + 5] = next + 1;
+            }
+            tissueRing.vertices = ringVertices;
+            tissueRing.triangles = indices;
+            SetContactRadius();
+        }
+
+        private void OnDestroy()
+        {
+            if (tissueRing) Destroy(tissueRing);
+        }
+
+        // Freeze the inspector value for the entire stroke, including the final finger-up sample.
+        private void SetContactRadius()
+        {
+            float radius = Mathf.Clamp(tissueRadiusMm, 2f, 4.5f) / 1000f;
+            if (contactRadius == radius) return;
+            contactRadius = radius;
+
+            // The sweep measures a chord in 3D. Intersect the pickup sphere with the test sphere.
+            float diameter = surface.bounds.size.x;
+            const float lift = .000025f, halfWidth = .0002f;
+            for (int i = 0; i < ringVertices.Length; i += 2)
+            {
+                float angle = 2 * Mathf.PI * i / ringVertices.Length;
+                var radial = new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0);
+                ringVertices[i] = Edge(radial, radius - halfWidth);
+                ringVertices[i + 1] = Edge(radial, radius + halfWidth);
+            }
+            tissueRing.vertices = ringVertices;
+            tissueRing.RecalculateNormals();
+            tissueRing.RecalculateBounds();
+
+            Vector3 Edge(Vector3 radial, float chord)
+            {
+                float depth = chord * chord / diameter;
+                return radial * Mathf.Sqrt(chord * chord - depth * depth) + Vector3.forward * (depth - lift);
+            }
         }
 
         private void ShowMarker(RaycastHit hit, bool tissue)

@@ -106,6 +106,9 @@ namespace Blackheads.Tests
             {
                 if (run > 0) session = session.CreateRestarted();
                 session.Completed += completed.Add;
+                Assert.That(session.InitialCount, Is.EqualTo(layout.Count));
+                Assert.That(session.Journal.Count, Is.EqualTo(1));
+                Assert.That(session.Journal[0].InitialCount, Is.EqualTo(layout.Count));
                 Assert.That(session.Score, Is.Zero);
                 Assert.That(session.RemainingCount, Is.EqualTo(layout.Count));
                 Assert.That(session.LastStep, Is.EqualTo(default(LoopResult)));
@@ -125,6 +128,10 @@ namespace Blackheads.Tests
                 Assert.That(session.Step(last, 1, 1, false).DetachedThisStep, Is.False);
                 Assert.That(session.Score, Is.EqualTo(layout.Count));
                 Assert.That(completed.Count, Is.EqualTo(run + 1));
+                Assert.That(session.Journal.Count, Is.EqualTo(layout.Count + 3));
+                var pickup = session.Journal[session.Journal.Count - 1];
+                Assert.That((pickup.PoreId, pickup.LooseCount, pickup.CollectedCount),
+                    Is.EqualTo((last, layout.Count - 1, 1)));
             }
         }
 

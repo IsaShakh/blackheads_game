@@ -10,21 +10,23 @@ namespace Blackheads.Gestures
         private static readonly Color Mint = new Color32(96, 231, 201, 255);
         private static readonly Color Amber = new Color32(255, 199, 109, 255);
         private static readonly Color Track = new Color32(54, 74, 94, 255);
+        private const int Width = 358, Height = 222;
 
         private GestureRouter router;
         private LoopSession session;
         private Font font;
         private GameObject panel;
-        private Text toggleLabel, fps, mode, pore, score, detach;
+        private Text toggleLabel, fps, mode, pore, elapsed;
+        private Text initial, score, remaining, loose, collected, detach, pickup;
         private Meter pressure, progress;
-        private int lastDetached;
-        private int displayedId = -1, displayedScore = -1, displayedDetach = -1;
+        private int displayedId = -1, displayedEvents = -1, loggedEvents;
+        private long displayedSeconds = -1;
         private double sampleStart;
         private int sampleFrame;
 
         public static LoopDiagnostics Attach(GestureInput input, LoopSession session)
         {
-            var root = Rect(input.SafeAreaPanel, "Loop Diagnostics", 0, 10, 358, 140);
+            var root = Rect(input.SafeAreaPanel, "Loop Diagnostics", 0, 10, Width, Height);
             root.anchorMin = root.anchorMax = root.pivot = new Vector2(0.5f, 1);
             root.gameObject.SetActive(false);
             var diagnostics = root.gameObject.AddComponent<LoopDiagnostics>();
@@ -37,20 +39,28 @@ namespace Blackheads.Gestures
 
         internal void Bind(LoopSession next)
         {
-            session.Stepped -= RememberDetach;
+            if (next == session) return;
+            FlushJournal();
             session = next;
-            lastDetached = 0;
-            if (isActiveAndEnabled) session.Stepped += RememberDetach;
+            loggedEvents = 0;
+            displayedEvents = -1;
             if (panel.activeSelf) RefreshReadings();
         }
 
-        private void OnEnable() => session.Stepped += RememberDetach;
-        private void OnDisable() => session.Stepped -= RememberDetach;
+        private void OnDisable() => FlushJournal();
 
-        private void RememberDetach(LoopResult step)
+        // Flush even while folded and before replacing the session mid-frame.
+        private void FlushJournal()
         {
-            // A release can replace LastStep in the same frame, even while folded.
-            if (step.DetachedThisStep) lastDetached = step.PoreId;
+            var entries = session.Journal;
+            while (loggedEvents < entries.Count)
+            {
+                var e = entries[loggedEvents++];
+                Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, this,
+                    "[LoopSession] t={0}ms event={1} id={2} initial={3} score={4} remaining={5} loose={6} collected={7}",
+                    e.ElapsedMilliseconds, e.Kind, e.PoreId, e.InitialCount, e.Score, e.RemainingCount,
+                    e.LooseCount, e.CollectedCount);
+            }
         }
 
         internal void Toggle()
@@ -66,6 +76,7 @@ namespace Blackheads.Gestures
 
         private void LateUpdate()
         {
+            FlushJournal();
             if (!panel.activeSelf) return;
 
             double now = Time.realtimeSinceStartupAsDouble;
@@ -94,15 +105,22 @@ namespace Blackheads.Gestures
                     _ => $"ID {displayedId}"
                 };
             }
-            if (displayedScore != session.Score)
+            long seconds = session.ElapsedMilliseconds / 1000;
+            if (displayedSeconds != seconds)
             {
-                displayedScore = session.Score;
-                score.text = $"Счёт {displayedScore}";
+                displayedSeconds = seconds;
+                elapsed.text = $"{seconds / 3600:00}:{seconds / 60 % 60:00}:{seconds % 60:00}";
             }
-            if (displayedDetach != lastDetached)
+            if (displayedEvents != session.Journal.Count)
             {
-                displayedDetach = lastDetached;
-                detach.text = lastDetached == 0 ? "Отрыв —" : $"Отрыв ID {lastDetached}";
+                displayedEvents = session.Journal.Count;
+                initial.text = $"Старт {session.InitialCount}";
+                score.text = $"Счёт {session.Score}";
+                remaining.text = $"Осталось {session.RemainingCount}";
+                loose.text = $"Свободно {session.LooseCount}";
+                collected.text = $"Собрано {session.CollectedCount}";
+                detach.text = session.LastDetachedId == 0 ? "Отрыв —" : $"Отрыв ID {session.LastDetachedId}";
+                pickup.text = session.LastCollectedId == 0 ? "Подбор —" : $"Подбор ID {session.LastCollectedId}";
             }
             pressure.Show(Mathf.RoundToInt(step.Pressure * 100));
             // Rounding a nearly complete pull to 100% would suggest an unearned point.
@@ -113,16 +131,23 @@ namespace Blackheads.Gestures
         private void Build(RectTransform root)
         {
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            var body = Box(root, "Diagnostics Panel", 0, 0, 358, 140, new Color32(19, 33, 49, 245));
+            var body = Box(root, "Diagnostics Panel", 0, 0, Width, Height, new Color32(19, 33, 49, 245));
             panel = body.gameObject;
             mode = Label(body, "Mode", 16, 10, 132, 17, Color.white);
             fps = Label(body, "FPS", 152, 10, 84, 15, Mint, TextAnchor.MiddleRight);
             Box(body, "Divider", 16, 47, 326, 1, Track);
-            pore = Label(body, "Pore", 16, 56, 110, 16, Color.white);
-            detach = Label(body, "Detach", 128, 56, 128, 15, Amber, TextAnchor.MiddleCenter);
-            score = Label(body, "Score", 256, 56, 86, 16, Color.white, TextAnchor.MiddleRight);
+            pore = Label(body, "Pore", 16, 55, 152, 16, Color.white);
+            elapsed = Label(body, "Time", 190, 55, 152, 16, Color.white, TextAnchor.MiddleRight);
             pressure = BuildMeter(body, "Pressure", "Давление", 16, Mint);
             progress = BuildMeter(body, "Progress", "Прогресс", 190, Amber);
+            Box(body, "Session Divider", 16, 135, 326, 1, Track);
+            initial = Label(body, "Initial", 16, 141, 94, 15, Color.white);
+            score = Label(body, "Score", 112, 141, 98, 15, Mint, TextAnchor.MiddleCenter);
+            remaining = Label(body, "Remaining", 212, 141, 130, 15, Color.white, TextAnchor.MiddleRight);
+            loose = Label(body, "Loose", 16, 165, 152, 15, Color.white);
+            collected = Label(body, "Collected", 190, 165, 152, 15, Color.white, TextAnchor.MiddleRight);
+            detach = Label(body, "Detach", 16, 189, 152, 15, Amber);
+            pickup = Label(body, "Pickup", 190, 189, 152, 15, Mint, TextAnchor.MiddleRight);
             panel.SetActive(false);
 
             var tab = Box(root, "Diagnostics Toggle", 250, 0, 108, 44, new Color32(44, 58, 76, 255));

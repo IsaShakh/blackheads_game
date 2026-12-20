@@ -476,6 +476,92 @@ namespace Blackheads.Tests
         }
 
         [UnityTest]
+        public IEnumerator DiagnosticsFitDenseReadoutsInsideSafeArea()
+        {
+            var input = Object.FindFirstObjectByType<GestureInput>();
+            Object.FindFirstObjectByType<LoopDiagnostics>().gameObject.SetActive(false);
+            var others = new LoopState[429];
+            for (int i = 0; i < others.Length; i++) others[i] = new LoopState(i + 4);
+            var dense = new LoopSession(new LoopState(433), others);
+            dense.Step(433, 1, 1, false);
+            dense.TryTrackPlug(433, System.Numerics.Vector3.Zero);
+            dense.CollectWithTissue(System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero, .002f);
+            var diagnostics = LoopDiagnostics.Attach(input, dense);
+            yield return ToggleDiagnostics(1);
+            Assert.That(Readout("Initial"), Is.EqualTo("Старт 430"));
+            Assert.That(Readout("Remaining"), Is.EqualTo("Осталось 429"));
+            Assert.That(Readout("Pickup"), Is.EqualTo("Подбор ID 433"));
+            Assert.That(Readout("Detach"), Is.EqualTo("Отрыв ID 433"));
+            Canvas.ForceUpdateCanvases();
+            var corners = new Vector3[4];
+            ((RectTransform)diagnostics.transform).GetWorldCorners(corners);
+            foreach (var corner in corners)
+                Assert.That(Screen.safeArea.Contains(RectTransformUtility.WorldToScreenPoint(null, corner)), Is.True);
+            foreach (var label in diagnostics.GetComponentsInChildren<Text>())
+            {
+                Assert.That(label.preferredWidth, Is.LessThanOrEqualTo(label.rectTransform.rect.width + 1), label.name);
+                Assert.That(label.raycastTarget, Is.False, label.name);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator DiagnosticsMatchHiddenEventsAndRestartInTheSameFrame()
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var session = scene.Session;
+            var point = System.Numerics.Vector3.Zero;
+            var messages = new List<string>();
+            void Capture(string message, string trace, LogType type)
+            {
+                if (message.StartsWith("[LoopSession]")) messages.Add(message);
+            }
+            Application.logMessageReceived += Capture;
+            try
+            {
+                foreach (int id in new[] { 3, 1 })
+                {
+                    session.Step(id, 1, 1, false);
+                    session.TryTrackPlug(id, point);
+                }
+                var hits = session.CollectWithTissue(point, point, .002f);
+                Assert.That(hits.Count, Is.EqualTo(2));
+                yield return ToggleDiagnostics(1);
+                Assert.That(Readout("Initial"), Is.EqualTo("Старт 3"));
+                Assert.That(Readout("Score"), Is.EqualTo("Счёт 2"));
+                Assert.That(Readout("Remaining"), Is.EqualTo("Осталось 1"));
+                Assert.That(Readout("Loose"), Is.EqualTo("Свободно 0"));
+                Assert.That(Readout("Collected"), Is.EqualTo("Собрано 2"));
+                Assert.That(Readout("Detach"), Is.EqualTo("Отрыв ID 1"));
+                Assert.That(Readout("Pickup"), Is.EqualTo($"Подбор ID {hits[1]}"));
+                Assert.That(messages.Count, Is.EqualTo(4));
+                yield return ToggleDiagnostics(2);
+                yield return new WaitForSecondsRealtime(1.05f);
+                yield return ToggleDiagnostics(3);
+                Assert.That(Readout("Time"), Is.Not.EqualTo("00:00:00"));
+                Assert.That(messages.Count, Is.EqualTo(4), "Opening the panel must not replay the log.");
+
+                session.Step(2, 1, 1, false);
+                scene.RestartSession();
+                session.TryTrackPlug(2, point);
+                session.CollectWithTissue(point, point, .002f);
+                yield return null;
+                yield return null;
+                Assert.That(messages.Count, Is.EqualTo(7));
+                Assert.That(messages[4], Does.Contain("event=Detached id=2"));
+                Assert.That(messages[5], Does.Contain("event=Completed id=2"));
+                Assert.That(messages[6], Does.Contain("t=0ms event=Restarted id=0"));
+                Assert.That(messages[6], Does.Contain("initial=3 score=0 remaining=3 loose=0 collected=0"));
+                Assert.That(Readout("Time"), Is.EqualTo("00:00:00"));
+                Assert.That(Readout("Remaining"), Is.EqualTo("Осталось 3"));
+                Assert.That(Readout("Collected"), Is.EqualTo("Собрано 0"));
+                Assert.That(Readout("Pickup"), Is.EqualTo("Подбор —"));
+                Assert.That(Readout("Detach"), Is.EqualTo("Отрыв —"));
+                Assert.That(scene.Session.Journal.Count, Is.EqualTo(1));
+            }
+            finally { Application.logMessageReceived -= Capture; }
+        }
+
+        [UnityTest]
         public IEnumerator DiagnosticsReserveFullProgressForClearedPores()
         {
             var session = Object.FindFirstObjectByType<TestSurfaceView>().Session;

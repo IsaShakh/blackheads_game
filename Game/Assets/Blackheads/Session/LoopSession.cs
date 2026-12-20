@@ -27,6 +27,7 @@ namespace Blackheads.Session
 
         public LoopResult LastStep { get; private set; }
         public int Score { get; private set; }
+        public int RemainingCount => pores.Count - Score;
         public bool SoundEnabled { get; set; } = true;
         public bool HapticsEnabled { get; set; } = true;
         public event Action SoundRequested;

@@ -86,8 +86,8 @@ namespace Blackheads.Gestures
                 if (button && button.IsInteractable() &&
                     (diagnostics || button == cameraButton || button == toolButton || toolChoices.ContainsKey(button)))
                     buttonPresses[id] = button;
-                // The router ignores moves and releases for fingers it never registered.
-                if (!diagnostics) Router.Handle(id, phase, point, time, overUi: target != null);
+                if (diagnostics) Router.BeginPassiveTouch(id);
+                else Router.Handle(id, phase, point, time, overUi: target != null);
                 return;
             }
 

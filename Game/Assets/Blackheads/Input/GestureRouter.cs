@@ -15,6 +15,7 @@ namespace Blackheads.Gestures
 
         private const double MaxTapTime = 0.3;
         private readonly HashSet<int> held = new();
+        private readonly HashSet<int> passiveUi = new();
         private readonly float tapRadius;
         private State state;
         private int primaryId;
@@ -54,7 +55,15 @@ namespace Blackheads.Gestures
         public void Reset()
         {
             held.Clear();
+            passiveUi.Clear();
             Cancel();
+        }
+
+        // Diagnostics do not interrupt a gesture, but cannot bypass a pending release.
+        internal void BeginPassiveTouch(int id)
+        {
+            if (state == State.WaitForRelease) held.Add(id);
+            else passiveUi.Add(id);
         }
 
         public void Handle(int id, Phase phase, Vector2 position, double time, bool overUi = false)
@@ -69,6 +78,7 @@ namespace Blackheads.Gestures
                     break;
                 case Phase.Ended:
                 case Phase.Canceled:
+                    if (passiveUi.Remove(id)) return;
                     if (!held.Remove(id)) return;
                     if (phase == Phase.Canceled) Cancel();
                     else End(id, position, time);
@@ -156,6 +166,11 @@ namespace Blackheads.Gestures
 
         private void Cancel()
         {
+            if (passiveUi.Count > 0)
+            {
+                held.UnionWith(passiveUi);
+                passiveUi.Clear();
+            }
             bool active = state == State.Contact;
             state = held.Count == 0 ? State.Idle : State.WaitForRelease;
             lastTapTime = double.NegativeInfinity;

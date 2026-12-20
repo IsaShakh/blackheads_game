@@ -145,6 +145,41 @@ namespace Blackheads.Tests
             Assert.That(contacts, Is.Zero);
         }
 
+        private static readonly bool[] DiagnosticTouchOrders = { true, false };
+
+        [UnityTest]
+        public IEnumerator ToolSwitchWaitsForFingerOnDiagnostics(
+            [ValueSource(nameof(DiagnosticTouchOrders))] bool diagnosticsFirst)
+        {
+            yield return TapToolButton(1);
+            var toggle = ButtonCenter("Diagnostics Toggle");
+            Send(2, Phase.Began, center);
+            yield return null;
+            if (diagnosticsFirst)
+            {
+                Send(3, Phase.Began, toggle);
+                yield return null;
+                Assert.That(GameObject.Find("Loop Rim"), Is.Not.Null);
+            }
+            yield return TapButton(4, "Tissue Tool");
+            if (!diagnosticsFirst) Send(3, Phase.Began, toggle);
+            Send(2, Phase.Ended, center);
+            yield return null;
+            Send(5, Phase.Began, center);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Null, "Diagnostics finger still held");
+            Send(3, Phase.Ended, toggle);
+            Send(5, Phase.Moved, center + Vector2.right);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Null);
+            Send(5, Phase.Ended, center);
+            Send(6, Phase.Began, center);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Not.Null);
+            Send(6, Phase.Ended, center);
+            yield return null;
+        }
+
         [UnityTest]
         public IEnumerator SwitchingToTissuePreservesPartialAndLoosePlugsUntilFreshTouch(
             [ValueSource(nameof(FrameRates))] int fps)

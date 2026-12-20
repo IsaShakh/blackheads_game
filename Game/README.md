@@ -34,9 +34,12 @@ unity test ./Game --mode PlayMode --output Game/Logs/PlayMode.xml
 
 ```csharp
 var layout = NoseLayout.Load(surface.sharedMesh, face.MeshHash, denseBindings.text);
-if (!layout.TryCreateSession(out var session)) return; // В этой зоне нет целей.
-Session = session;
+bool hasTargets = layout.TryCreateSession(out var session);
 ```
+
+Если `hasTargets` равен `false`, покажите 0 и оставьте доступным осмотр камерой. В этом режиме `session` равна `null`. Одного выхода из `Initialize` недостаточно. В `Awake` пропустите привязку отклика и `LoopDiagnostics.Attach`, в `Connect` и `Disconnect` отделите подписки камеры от контакта инструмента и `Session.Stepped`. Пропускайте обновление пор и инструментов, сохраняя управление камерой и отписку её обработчиков при отключении.
+
+При наличии целей присвойте `Session = session` до подключения обработчиков.
 
 - Переберите `layout[0]` … `layout[layout.Count - 1]`. [Target](Assets/Blackheads/Input/NoseLayout.cs) даёт `Triangle`, `Weights`, `UV`, локальную позицию в метрах `Position` и единичную нормаль `Normal`. Для отображения и вызова `Session.Step` используйте `target.Id`. Индекс массива служит только для обхода.
 - Включайте один набор на сеанс. В плотном наборе ID начинаются с 4. Ноль означает промах, ID 1–3 остаются за контрольными порами. Для выбора среди соседей проверяйте видимость треугольника и выбирайте ближайший центр по правилам [FaceBinding.Pick](Assets/Blackheads/Face/FaceBinding.cs). Эту же `Session` передайте петле, салфетке и отклику.

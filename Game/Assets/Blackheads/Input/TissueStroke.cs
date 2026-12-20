@@ -10,11 +10,13 @@ namespace Blackheads.Gestures
     {
         public readonly Vector3 Center, Normal, Right, Up;
 
-        internal TissuePose(Vector3 center, Vector3 normal, Vector3 cameraUp)
+        internal TissuePose(Vector3 center, Vector3 normal, Vector3 cameraUp, Vector3 cameraRight)
         {
             Center = center;
             Normal = normal;
             Right = Vector3.Cross(normal, cameraUp).normalized;
+            if (Right == Vector3.zero)
+                Right = Vector3.ProjectOnPlane(cameraRight, normal).normalized;
             Up = Vector3.Cross(Right, normal);
         }
     }
@@ -98,9 +100,12 @@ namespace Blackheads.Gestures
                 !surface.Raycast(view.ScreenPointToRay(screen), out var hit, view.farClipPlane)) return false;
             var point = head.InverseTransformPoint(hit.point);
             var axis = head.localToWorldMatrix.transpose.MultiplyVector(hit.normal).normalized;
-            pose = new TissuePose(point, axis, head.InverseTransformDirection(view.transform.up));
+            pose = PoseAt(point, axis);
             return true;
         }
+
+        private TissuePose PoseAt(Vector3 center, Vector3 normal) => new(center, normal,
+            head.InverseTransformDirection(view.transform.up), head.InverseTransformDirection(view.transform.right));
 
         private float Sweep(TissuePose target)
         {
@@ -125,23 +130,42 @@ namespace Blackheads.Gestures
                 !Hit(screen, out var skin) || Vector3.Distance(skin.Center, point) > SurfaceTolerance)
                 return false;
 
-            var pose = FirstContact(point);
-            if (Vector3.Dot(pose.Normal, skin.Normal) < MinNormalDot) return false;
+            if (!FirstContact(point, skin.Normal, out var pose)) return false;
             (pickups ??= new List<TissuePickup>()).Add(new TissuePickup(id, pose, point));
             return true;
         }
 
-        private TissuePose FirstContact(Vector3 point)
+        private bool FirstContact(Vector3 point, Vector3 plugNormal, out TissuePose pose)
         {
             // Entry into the radius, not the closest approach or the end-of-frame position.
+            pose = start;
             var offset = point - start.Center;
             var path = end.Center - start.Center;
-            if (offset.sqrMagnitude <= radius * radius || path.sqrMagnitude == 0) return start;
+            if (path.sqrMagnitude == 0) return Vector3.Dot(start.Normal, plugNormal) >= MinNormalDot;
             float along = Vector3.Dot(offset, path);
             float discriminant = along * along - path.sqrMagnitude * (offset.sqrMagnitude - radius * radius);
-            float t = Mathf.Clamp01((along - Mathf.Sqrt(Mathf.Max(0, discriminant))) / path.sqrMagnitude);
-            return new TissuePose(Vector3.Lerp(start.Center, end.Center, t),
-                Vector3.Lerp(start.Normal, end.Normal, t).normalized, head.InverseTransformDirection(view.transform.up));
+            float halfSpan = Mathf.Sqrt(Mathf.Max(0, discriminant));
+            float t = Mathf.Clamp01((along - halfSpan) / path.sqrMagnitude);
+            var normal = Vector3.Slerp(start.Normal, end.Normal, t);
+            if (Vector3.Dot(normal, plugNormal) < MinNormalDot)
+            {
+                // The plug can enter the allowed angle later, while still under the cloth.
+                // In the plane of the normal arc the dot is x*cos(angle) + y*sin(angle).
+                var tangent = Vector3.ProjectOnPlane(end.Normal, start.Normal);
+                float turn = Mathf.Atan2(tangent.magnitude, Vector3.Dot(start.Normal, end.Normal));
+                if (turn < .00001f) return false;
+                float x = Vector3.Dot(plugNormal, start.Normal);
+                float y = Vector3.Dot(plugNormal, tangent.normalized);
+                float amplitude = Mathf.Sqrt(x * x + y * y);
+                if (amplitude < MinNormalDot) return false;
+                float allowed = (Mathf.Atan2(y, x) - Mathf.Acos(MinNormalDot / amplitude)) / turn;
+                if (allowed < t || allowed > 1 || allowed > (along + halfSpan) / path.sqrMagnitude)
+                    return false;
+                t = allowed;
+                normal = Vector3.Slerp(start.Normal, end.Normal, t);
+            }
+            pose = PoseAt(Vector3.Lerp(start.Center, end.Center, t), normal);
+            return true;
         }
 
         private static System.Numerics.Vector3 Meters(Vector3 v) => new(v.x, v.y, v.z);

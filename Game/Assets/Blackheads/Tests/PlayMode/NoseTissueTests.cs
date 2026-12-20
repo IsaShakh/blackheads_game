@@ -19,6 +19,7 @@ namespace Blackheads.Tests
         private float previousDelta;
         private LoopView loop;
         private GestureRouter router;
+        private GestureInput input;
         private MeshCollider skin;
         private TissueInput tissue;
 
@@ -31,8 +32,8 @@ namespace Blackheads.Tests
             yield return null;
             loop = Object.FindFirstObjectByType<LoopView>();
             skin = loop.GetComponentInChildren<MeshCollider>();
-            var input = Object.FindFirstObjectByType<GestureInput>();
-            tissue = TissueInput.Attach(input, loop.Session, loop.transform, skin, loop.Camera);
+            input = Object.FindFirstObjectByType<GestureInput>();
+            tissue = BindTissue();
             router = input.Router;
             loop.Session.HapticsEnabled = false;
             Physics.SyncTransforms();
@@ -47,6 +48,10 @@ namespace Blackheads.Tests
             loop.Camera.WorldToScreenPoint(loop.transform.TransformPoint(local));
 
         private Vector3 Tip => loop.Pore(2).Target.Position;
+
+        // A2.2 can already have attached the scene's handler during Start.
+        private TissueInput BindTissue() => input.GetComponentInChildren<TissueInput>(true) ??
+            TissueInput.Attach(input, loop.Session, loop.transform, skin, loop.Camera);
 
         [Test]
         public void TissueCannotPressLoopEvenWhenAimedAtAnUntouchedPore()
@@ -168,6 +173,79 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void SetupReusesTheBindingInstalledByTheScene()
+        {
+            var existing = BindTissue();
+            Assert.That(existing, Is.SameAs(tissue));
+            Assert.That(input.GetComponentsInChildren<TissueRustle>(), Has.Length.EqualTo(1));
+        }
+
+        private Vector3 At(float x, float y, float z) => skin.transform.InverseTransformPoint(
+            loop.transform.TransformPoint(Tip) + loop.Camera.transform.rotation * new Vector3(x, y, z));
+
+        private Vector3 Local(float x, float z) =>
+            loop.transform.InverseTransformPoint(skin.transform.TransformPoint(At(x, 0, z)));
+
+        [Test]
+        public void ShortReleaseFindsFirstAllowedNormalWhilePlugRemainsInsideRadius()
+        {
+            // Three visible faces at 0, 30 and 60 degrees. The stroke is shorter than one subdivision.
+            var mesh = new Mesh();
+            var original = skin.sharedMesh;
+            try
+            {
+                const float bend = -.000173205f;
+                mesh.vertices = new[] {
+                    At(-.005f, -.005f, 0), At(-.005f, .005f, 0), At(0, -.005f, 0), At(0, .005f, 0),
+                    At(.0003f, -.005f, bend), At(.0003f, .005f, bend),
+                    At(.0023f, -.005f, bend - .0034641f), At(.0023f, .005f, bend - .0034641f)
+                };
+                mesh.triangles = new[] { 0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4, 4, 5, 6, 5, 7, 6 };
+                skin.sharedMesh = mesh;
+                var plug = Local(.0006f, bend - .000519615f);
+                loop.Session.Step(2, 1, 1, false);
+                Assert.That(tissue.TryTrackPlug(2, plug), Is.True);
+                router.Handle(-1, Phase.Began, Screen(Local(-.00015f, 0)), 0);
+                Assert.That(loop.Session.GetPlugState(2), Is.EqualTo(PlugState.Loose));
+                router.Handle(-1, Phase.Ended, Screen(Local(.00015f, bend / 2)), .01);
+                Assert.That(loop.Session.GetPlugState(2), Is.EqualTo(PlugState.OnTissue));
+            }
+            finally
+            {
+                skin.sharedMesh = original;
+                Object.Destroy(mesh);
+            }
+        }
+
+        [Test]
+        public void HorizontalLedgeStillHasTwoClothAxes()
+        {
+            var mesh = new Mesh();
+            var original = skin.sharedMesh;
+            try
+            {
+                mesh.vertices = new[] {
+                    At(-.01f, -.005f, -.01f), At(-.01f, -.005f, .01f),
+                    At(.01f, -.005f, -.01f), At(.01f, -.005f, .01f)
+                };
+                mesh.triangles = new[] { 0, 1, 2, 1, 3, 2 };
+                skin.sharedMesh = mesh;
+                var screen = loop.Camera.WorldToScreenPoint(skin.transform.TransformPoint(At(0, -.005f, 0)));
+                router.Handle(-1, Phase.Began, screen, 0);
+                Assert.That(tissue.Pose.HasValue, Is.True);
+                var pose = tissue.Pose.Value;
+                Assert.That(pose.Right.magnitude, Is.EqualTo(1).Within(.0001f));
+                Assert.That(pose.Up.magnitude, Is.EqualTo(1).Within(.0001f));
+                Assert.That(Vector3.Dot(pose.Up, pose.Right), Is.EqualTo(0).Within(.0001f));
+            }
+            finally
+            {
+                skin.sharedMesh = original;
+                Object.Destroy(mesh);
+            }
+        }
+
+        [Test]
         public void VisiblePointsAcrossASharpFoldAreNotOnTheSamePatch()
         {
             // Two visible faces, 63 degrees apart. Both points fit inside one 2 mm footprint.
@@ -175,16 +253,12 @@ namespace Blackheads.Tests
             var original = skin.sharedMesh;
             try
             {
-                Vector3 At(float x, float y, float z) => skin.transform.InverseTransformPoint(
-                    loop.transform.TransformPoint(Tip) + loop.Camera.transform.rotation * new Vector3(x, y, z));
                 mesh.vertices = new[] {
                     At(-.005f, -.005f, 0), At(-.005f, .005f, 0), At(0, -.005f, 0),
                     At(0, .005f, 0), At(.005f, -.005f, -.010f), At(.005f, .005f, -.010f)
                 };
                 mesh.triangles = new[] { 0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4 };
                 skin.sharedMesh = mesh;
-                Vector3 Local(float x, float z) =>
-                    loop.transform.InverseTransformPoint(skin.transform.TransformPoint(At(x, 0, z)));
                 var plug = Local(.0005f, -.001f);
                 loop.Session.Step(2, 1, 1, false);
                 Assert.That(tissue.TryTrackPlug(2, plug), Is.True);

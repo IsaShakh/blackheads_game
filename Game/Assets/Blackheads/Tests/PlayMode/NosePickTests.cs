@@ -80,8 +80,9 @@ namespace Blackheads.Tests
         [Test]
         public void RejectsSteepNormalEvenOnVisibleTriangle()
         {
-            mesh.normals = new[] { Vector3.right, Vector3.right, Vector3.right,
-                Vector3.back, Vector3.back, Vector3.back };
+            // Still front-facing. Only the dot product with the hit normal (0.6 < 0.7) excludes it.
+            var steep = new Vector3(.8f, 0, -.6f);
+            mesh.normals = new[] { steep, steep, steep, Vector3.back, Vector3.back, Vector3.back };
             Assert.That(Layout(Pore(4, 0)).TryPick(skin, At(0), Radius, out _), Is.False);
         }
 

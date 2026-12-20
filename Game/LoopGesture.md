@@ -43,7 +43,7 @@ loop.Stepped += ApplyToSkin;
 
 ## Диагностика для Б1.3
 
-В `InputTest` [панель](Assets/Blackheads/Input/LoopDiagnostics.cs) уже подключена и по умолчанию свёрнута. В другой тестовой сцене один раз при создании сеанса вызовите `LoopDiagnostics.Attach(input, loop)` с компонентом `GestureInput` из Tools и тем же экземпляром `LoopSession`. Сам префаб панель не создаёт.
+В `InputTest` [панель](Assets/Blackheads/Input/LoopDiagnostics.cs) уже подключена и по умолчанию свёрнута. В другой тестовой сцене при создании сеанса вызовите `LoopDiagnostics.Attach(input, loop)` с компонентом `GestureInput` из Tools и тем же экземпляром `LoopSession`. Сам префаб панель не создаёт. При перезапуске из `LoopView` вызовите `LoopDiagnostics.Attach(input, next)` с новым сеансом. На том же компоненте ввода сохранится одна панель с прежним состоянием кнопки и обновлёнными показаниями.
 
 Панель читает режим из `Router.Mode`, текущий контакт из `LastStep`, счётчики и последние ID из `LoopSession`. После отпускания `LastDetachedId` и `LastCollectedId` сохраняются независимо от контакта. Длительность `DetachedThisStep` остаётся равной одному шагу. [Порядок ручной проверки](README.md#диагностика-в-inputtest).
 

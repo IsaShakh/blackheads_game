@@ -479,7 +479,7 @@ namespace Blackheads.Tests
         public IEnumerator DiagnosticsFitDenseReadoutsInsideSafeArea()
         {
             var input = Object.FindFirstObjectByType<GestureInput>();
-            Object.FindFirstObjectByType<LoopDiagnostics>().gameObject.SetActive(false);
+            var existing = Object.FindFirstObjectByType<LoopDiagnostics>();
             var others = new LoopState[429];
             for (int i = 0; i < others.Length; i++) others[i] = new LoopState(i + 4);
             var dense = new LoopSession(new LoopState(433), others);
@@ -487,6 +487,7 @@ namespace Blackheads.Tests
             dense.TryTrackPlug(433, System.Numerics.Vector3.Zero);
             dense.CollectWithTissue(System.Numerics.Vector3.Zero, System.Numerics.Vector3.Zero, .002f);
             var diagnostics = LoopDiagnostics.Attach(input, dense);
+            Assert.That(diagnostics, Is.SameAs(existing), "A second panel would keep the old session visible.");
             yield return ToggleDiagnostics(1);
             Assert.That(Readout("Initial"), Is.EqualTo("Старт 430"));
             Assert.That(Readout("Remaining"), Is.EqualTo("Осталось 429"));
@@ -502,6 +503,13 @@ namespace Blackheads.Tests
                 Assert.That(label.preferredWidth, Is.LessThanOrEqualTo(label.rectTransform.rect.width + 1), label.name);
                 Assert.That(label.raycastTarget, Is.False, label.name);
             }
+            // Attach is also available to the face assembly. Keep one open panel across restarts.
+            var next = dense.CreateRestarted();
+            Assert.That(LoopDiagnostics.Attach(input, next), Is.SameAs(existing));
+            Assert.That(Readout("Remaining"), Is.EqualTo("Осталось 430"));
+            Assert.That(Readout("Pickup"), Is.EqualTo("Подбор —"));
+            Assert.That(Readout("Detach"), Is.EqualTo("Отрыв —"));
+            Assert.That(input.GetComponentsInChildren<LoopDiagnostics>(true).Length, Is.EqualTo(1));
         }
 
         [UnityTest]

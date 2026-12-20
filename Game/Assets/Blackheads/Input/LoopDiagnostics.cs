@@ -26,6 +26,13 @@ namespace Blackheads.Gestures
 
         public static LoopDiagnostics Attach(GestureInput input, LoopSession session)
         {
+            // The shared scene can replace its session through the same public entry point.
+            var existing = input.SafeAreaPanel.GetComponentInChildren<LoopDiagnostics>(true);
+            if (existing)
+            {
+                existing.Bind(session);
+                return existing;
+            }
             var root = Rect(input.SafeAreaPanel, "Loop Diagnostics", 0, 10, Width, Height);
             root.anchorMin = root.anchorMax = root.pivot = new Vector2(0.5f, 1);
             root.gameObject.SetActive(false);

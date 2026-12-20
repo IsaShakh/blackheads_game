@@ -28,11 +28,27 @@ namespace Blackheads.Session
         public LoopResult LastStep { get; private set; }
         public int Score { get; private set; }
         public int RemainingCount => pores.Count - Score;
+        public bool IsComplete => RemainingCount == 0;
         public bool SoundEnabled { get; set; } = true;
         public bool HapticsEnabled { get; set; } = true;
         public event Action SoundRequested;
         public event Action HapticRequested;
         public event Action<LoopResult> Stepped;
+        public event Action<int> Completed;
+
+        // Keep the same layout and preferences. Views bind to the new run explicitly.
+        public LoopSession CreateRestarted()
+        {
+            var others = new LoopState[pores.Count - 1];
+            int i = 0;
+            foreach (var pore in pores.Values)
+                if (pore != active) others[i++] = new LoopState(pore);
+            return new LoopSession(new LoopState(active), others)
+            {
+                SoundEnabled = SoundEnabled,
+                HapticsEnabled = HapticsEnabled
+            };
+        }
 
         // A miss has no plug. Releasing pressure does not reset partial extraction.
         public PlugState? GetPlugState(int poreId)
@@ -67,13 +83,17 @@ namespace Blackheads.Session
             }
             var result = active.Step(poreId, pressure, seconds * Math.Clamp(alignment, 0, 1), cancelled);
             LastStep = result;
+            bool completedThisStep = false;
             if (result.DetachedThisStep)
             {
                 Score++;
+                completedThisStep = IsComplete;
                 if (SoundEnabled) SoundRequested?.Invoke();
                 if (HapticsEnabled) HapticRequested?.Invoke();
             }
             Stepped?.Invoke(result);
+            // Completion is a notification. The last loose plug can still land and be collected.
+            if (completedThisStep) Completed?.Invoke(result.PoreId);
             return result;
         }
     }

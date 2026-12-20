@@ -5,6 +5,7 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.TestTools;
+using UnityEngine.UI;
 using Phase = UnityEngine.InputSystem.TouchPhase;
 
 namespace Blackheads.Tests
@@ -328,6 +329,76 @@ namespace Blackheads.Tests
             Assert.That(rustle.isPlaying, Is.True);
             Assert.That(pop.isPlaying, Is.False);
             Assert.That((pops, scene.Session.Score), Is.EqualTo((1, 1)));
+        }
+
+        [UnityTest]
+        public IEnumerator LastPickupThenRestartRestoresGuidesAndReconnectsInput(
+            [ValueSource(nameof(FrameRates))] int fps)
+        {
+            Time.captureDeltaTime = 1f / fps;
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var session = scene.Session;
+            int last = 0, completions = 0;
+            session.Completed += id => { last = id; completions++; };
+            var tip = GameObject.Find("Reference 2").transform;
+            var initialScale = tip.localScale;
+            yield return TapToolButton(1);
+            yield return Extract(session, 1);
+            yield return Extract(session, 3);
+            Assert.That(completions, Is.Zero);
+            yield return Extract(session, 2);
+            Assert.That((last, completions), Is.EqualTo((2, 1)));
+            yield return TapButton(3, "Tissue Tool");
+            var end = ScreenPoint("Tip Plug");
+            Send(4, Phase.Began, ScreenPoint("Reference 2"));
+            yield return null;
+            Send(4, Phase.Moved, end);
+            yield return null;
+            Assert.That(session.GetPlugState(2), Is.EqualTo(PlugState.OnTissue));
+            Assert.That((session.Score, completions), Is.EqualTo((3, 1)));
+
+            scene.RestartSession();
+            Send(4, Phase.Moved, center);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Null);
+            Assert.That(Rustle(scene).isPlaying, Is.False);
+            Send(4, Phase.Ended, center);
+            yield return null;
+            Assert.That(scene.Session, Is.Not.SameAs(session));
+            Assert.That(scene.Session.RemainingCount, Is.EqualTo(3));
+            Assert.That(tip.localScale, Is.EqualTo(initialScale));
+            foreach (var name in new[] { "Bridge Plug", "Tip Plug", "Wing Plug" })
+                Assert.That(GameObject.Find(name), Is.Null, name);
+            yield return TapButton(5, "Diagnostics Toggle");
+            string Readout(string name) => GameObject.Find("Diagnostic " + name).GetComponent<Text>().text;
+            Assert.That(Readout("Score"), Is.EqualTo("Счёт 0"));
+            Assert.That(Readout("Detach"), Is.EqualTo("Отрыв —"));
+            yield return TapButton(6, "Loop Tool");
+            yield return Extract(scene.Session, 2);
+            Assert.That(Readout("Score"), Is.EqualTo("Счёт 1"));
+            Assert.That(Readout("Detach"), Is.EqualTo("Отрыв ID 2"));
+            Assert.That(session.GetPlugState(2), Is.EqualTo(PlugState.OnTissue));
+            Assert.That(GameObject.Find("Tip Plug"), Is.Not.Null);
+        }
+
+        [UnityTest]
+        public IEnumerator RestartDuringPressureIgnoresRemainderOfOldTouch()
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            yield return TapToolButton(1);
+            var point = ScreenPoint("Reference 2");
+            Send(2, Phase.Began, point);
+            for (int i = 0; i < 40; i++) yield return null;
+            Assert.That(scene.Session.GetPlugState(2), Is.EqualTo(PlugState.PartiallyExtracted));
+            scene.RestartSession();
+            Send(2, Phase.Moved, point + Vector2.right);
+            for (int i = 0; i < 60; i++) yield return null;
+            Send(2, Phase.Ended, point);
+            yield return null;
+            Assert.That(scene.LastStep, Is.EqualTo(default(LoopResult)));
+            Assert.That(GameObject.Find("Tip Plug"), Is.Null);
+            Assert.That(GameObject.Find("Loop Rim"), Is.Null);
+            yield return Extract(scene.Session, 2);
         }
 
         [UnityTest]

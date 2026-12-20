@@ -63,6 +63,15 @@ namespace Blackheads.Session
             travelSeconds = depthMeters / MetersPerSecond;
         }
 
+        // A new run reuses only the physical parameters, never preload, travel or a detached plug.
+        internal LoopState(LoopState source)
+        {
+            PoreId = source.PoreId;
+            resistanceSeconds = source.resistanceSeconds;
+            travelSeconds = source.travelSeconds;
+            lengthMeters = source.lengthMeters;
+        }
+
         internal void ResetResistance() => preload = 0;
 
         public LoopResult Step(int poreId, float pressure, float deltaSeconds, bool cancelled)

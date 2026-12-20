@@ -20,9 +20,9 @@ namespace Blackheads.Gestures
         private float heldSeconds;
         private float pathMeters;
 
-        public LoopSession Session { get; }
+        public LoopSession Session { get; private set; }
         private LoopResult LastStep => Session.LastStep;
-        private int SelectedId => selected?.State.PoreId ?? 0;
+        private int SelectedId => selected?.Id ?? 0;
         public float Alignment => alignment;
 
         public TestLoop(Collider skin, Transform marker)
@@ -33,7 +33,7 @@ namespace Blackheads.Gestures
             var tip = new Guide(surface, 2, "Tip");
             var wing = new Guide(surface, 3, "Wing");
             guides = new[] { bridge, tip, wing };
-            Session = new LoopSession(bridge.State, tip.State, wing.State);
+            Session = new LoopSession(new LoopState(bridge.Id), new LoopState(tip.Id), new LoopState(wing.Id));
 
             // Keep the orange contact visible without obscuring the center of the ring.
             marker.localScale = Vector3.one * 0.0015f;
@@ -51,6 +51,13 @@ namespace Blackheads.Gestures
                 float angle = 2 * Mathf.PI * i / rim.positionCount;
                 rim.SetPosition(i, radius * new Vector3(Mathf.Cos(angle), Mathf.Sin(angle), 0));
             }
+        }
+
+        public void Restart()
+        {
+            if (touching) Release();
+            Session = Session.CreateRestarted();
+            foreach (var guide in guides) guide.Reset();
         }
 
         public void Touch(Vector3 position)
@@ -106,7 +113,9 @@ namespace Blackheads.Gestures
             float pressure = Mathf.Clamp01(heldSeconds / RampSeconds) / (1 + speed / SlideSpeed);
             // Only the aligned fraction of the contact contributes to extraction.
             // Skin pressure remains visible even on a miss.
-            var result = Session.Step(SelectedId, pressure, seconds, false, alignment);
+            var session = Session;
+            var result = session.Step(SelectedId, pressure, seconds, false, alignment);
+            if (Session != session) return; // A completion listener may have restarted the scene.
             rim.widthMultiplier = Mathf.Lerp(0.00035f, 0.0012f, pressure);
             selected?.ShowProgress(surface, result);
             // Match the nose: pickup uses the support on the skin, not the raised display mesh.
@@ -121,7 +130,7 @@ namespace Blackheads.Gestures
             {
                 foreach (var guide in guides)
                 {
-                    if (guide.State.PoreId != ids[i]) continue;
+                    if (guide.Id != ids[i]) continue;
                     guide.HidePlug();
                     break;
                 }
@@ -137,7 +146,7 @@ namespace Blackheads.Gestures
 
         private sealed class Guide
         {
-            public readonly LoopState State;
+            public readonly int Id;
             public readonly Transform Reference;
             private readonly Transform plug;
             private readonly Vector3 initialScale;
@@ -146,7 +155,7 @@ namespace Blackheads.Gestures
 
             public Guide(Transform surface, int id, string name)
             {
-                State = new LoopState(id);
+                Id = id;
                 Reference = surface.Find($"Reference {id}");
                 initialScale = Reference.localScale;
                 plug = Object.Instantiate(Reference, surface);
@@ -155,9 +164,15 @@ namespace Blackheads.Gestures
                 plug.gameObject.SetActive(false);
             }
 
+            public void Reset()
+            {
+                Reference.localScale = initialScale;
+                HidePlug();
+            }
+
             public void ShowProgress(Transform surface, LoopResult result)
             {
-                if (result.Progress <= 0 || (State.IsCleared && !result.DetachedThisStep)) return;
+                if (result.Progress <= 0 || (result.Progress == 1 && !result.DetachedThisStep)) return;
                 Vector3 normal = (Reference.position - surface.position).normalized;
                 Vector3 tangent = Vector3.Cross(normal, surface.up).normalized;
                 plug.gameObject.SetActive(true);

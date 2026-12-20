@@ -9,6 +9,7 @@ namespace Blackheads.Gestures
         private const float Radius = 0.006f;
         private const float RampSeconds = 0.4f;
         private const float SlideSpeed = 0.08f;
+        private readonly Collider skin;
         private readonly Transform surface;
         private readonly Guide[] guides;
         private readonly LineRenderer rim;
@@ -24,9 +25,10 @@ namespace Blackheads.Gestures
         private int SelectedId => selected?.State.PoreId ?? 0;
         public float Alignment => alignment;
 
-        public TestLoop(Transform surface, Transform marker)
+        public TestLoop(Collider skin, Transform marker)
         {
-            this.surface = surface;
+            this.skin = skin;
+            surface = skin.transform;
             var bridge = new Guide(surface, 1, "Bridge");
             var tip = new Guide(surface, 2, "Tip");
             var wing = new Guide(surface, 3, "Wing");
@@ -107,8 +109,9 @@ namespace Blackheads.Gestures
             var result = Session.Step(SelectedId, pressure, seconds, false, alignment);
             rim.widthMultiplier = Mathf.Lerp(0.00035f, 0.0012f, pressure);
             selected?.ShowProgress(surface, result);
+            // Match the nose: pickup uses the support on the skin, not the raised display mesh.
             if (result.DetachedThisStep)
-                Session.TryTrackPlug(result.PoreId, LocalMeters(selected.PlugPosition));
+                Session.TryTrackPlug(result.PoreId, LocalMeters(skin.ClosestPoint(selected.PlugPosition)));
         }
 
         public void Sweep(Vector3 from, Vector3 to, float radius)

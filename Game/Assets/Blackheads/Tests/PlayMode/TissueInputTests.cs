@@ -47,6 +47,117 @@ namespace Blackheads.Tests
         }
 
         [UnityTest]
+        public IEnumerator CalibrationUsesSupportOnSphereInsteadOfRaisedPlugCenter()
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            yield return TapToolButton(1);
+            yield return Extract(scene.Session, 2);
+            Assert.That(scene.Session.TryGetLoosePosition(2, out var stored), Is.True);
+            var sphere = GameObject.Find("Test Surface").GetComponent<SphereCollider>();
+            var plug = GameObject.Find("Tip Plug").transform;
+            var support = sphere.ClosestPoint(plug.position);
+            var actual = sphere.transform.position +
+                sphere.transform.TransformDirection(new Vector3(stored.X, stored.Y, stored.Z));
+            Assert.That(Vector3.Distance(actual, support), Is.LessThan(.00001f));
+        }
+
+        [UnityTest]
+        public IEnumerator CalibrationOutlineMatchesDistanceAndPickup(
+            [ValueSource(nameof(RadiiMm))] float mm)
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+#if UNITY_EDITOR
+            using var settings = new UnityEditor.SerializedObject(scene);
+            var radius = settings.FindProperty("tissueRadiusMm");
+            Assert.That(radius, Is.Not.Null, "InputTest needs an adjustable pickup radius");
+            Assert.That(radius.floatValue, Is.EqualTo(4f));
+            radius.floatValue = mm;
+            settings.ApplyModifiedPropertiesWithoutUndo();
+#endif
+            var sphere = GameObject.Find("Test Surface").GetComponent<SphereCollider>();
+            var ray = view.ScreenPointToRay(center);
+            Assert.That(sphere.Raycast(ray, out var hit, view.farClipPlane), Is.True);
+            var session = scene.Session;
+            // Place test supports 0.1 mm to either side of the selected perimeter.
+            for (int id = 1; id <= 2; id++)
+            {
+                Assert.That(session.Step(id, 1, 1, false).DetachedThisStep, Is.True);
+                float chord = (mm + (id == 1 ? -.1f : .1f)) * .001f;
+                float r = sphere.bounds.extents.x;
+                float angle = 2 * Mathf.Asin(chord / (2 * r)) * Mathf.Rad2Deg;
+                Vector3 local = sphere.transform.InverseTransformDirection(
+                    Quaternion.AngleAxis(angle, Vector3.up) * hit.normal * r);
+                Assert.That(session.TryTrackPlug(id, new(local.x, local.y, local.z)), Is.True);
+            }
+
+            yield return TapToolButton(1);
+            yield return TapButton(2, "Tissue Tool");
+            Send(3, Phase.Began, center);
+            yield return null;
+            var outline = GameObject.Find("Tissue Outline").GetComponent<MeshFilter>();
+            Assert.That(outline, Is.Not.Null, "Use a closed band with a front face around the entire circle");
+            var mesh = outline.sharedMesh;
+            var vertices = mesh.vertices;
+            var triangles = mesh.triangles;
+            Assert.That(vertices.Length, Is.GreaterThanOrEqualTo(64));
+            Assert.That(triangles.Length, Is.EqualTo(vertices.Length * 3));
+            Vector3 World(int i) => outline.transform.TransformPoint(vertices[i]);
+            for (int i = 0; i < vertices.Length; i += 2)
+            {
+                var edge = (World(i) + World(i + 1)) * .5f;
+                Assert.That(Vector3.Distance(hit.point, edge) * 1000, Is.EqualTo(mm).Within(.01f));
+                Assert.That(Vector3.Distance(sphere.bounds.center, edge),
+                    Is.EqualTo(sphere.bounds.extents.x).Within(.00006f));
+            }
+            for (int i = 0; i < triangles.Length; i += 3)
+            {
+                var a = World(triangles[i]);
+                var normal = Vector3.Cross(World(triangles[i + 1]) - a, World(triangles[i + 2]) - a);
+                Assert.That(Vector3.Dot(normal, hit.normal), Is.Positive, $"Back-facing triangle {i / 3}");
+            }
+            Assert.That(session.GetPlugState(1), Is.EqualTo(PlugState.OnTissue));
+            Assert.That(session.GetPlugState(2), Is.EqualTo(PlugState.Loose));
+            Send(3, Phase.Ended, center);
+            yield return null;
+            Assert.That(GameObject.Find("Tissue Outline"), Is.Null);
+        }
+
+#if UNITY_EDITOR
+        private static readonly float[] RadiiMm = { 2, 4, 4.5f };
+
+        [UnityTest]
+        public IEnumerator CalibrationChangesOnlyOnTheNextTouch()
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            using var settings = new UnityEditor.SerializedObject(scene);
+            var radius = settings.FindProperty("tissueRadiusMm");
+            radius.floatValue = 2;
+            settings.ApplyModifiedPropertiesWithoutUndo();
+            var surface = GameObject.Find("Test Surface").GetComponent<SphereCollider>();
+            var support = surface.ClosestPoint(new Vector3(.003f, 0, -.045f));
+            var session = scene.Session;
+            session.Step(2, 1, 1, false);
+            Assert.That(session.TryTrackPlug(2, new(support.x, support.y, support.z)), Is.True);
+            yield return TapToolButton(1);
+            yield return TapButton(2, "Tissue Tool");
+            Send(3, Phase.Began, center);
+            yield return null;
+            radius.floatValue = 4.5f;
+            settings.ApplyModifiedPropertiesWithoutUndo();
+            Send(3, Phase.Ended, center + Vector2.up);
+            yield return null;
+            Assert.That(session.GetPlugState(2), Is.EqualTo(PlugState.Loose));
+            Send(4, Phase.Began, center);
+            yield return null;
+            Assert.That(session.GetPlugState(2), Is.EqualTo(PlugState.OnTissue));
+            Send(4, Phase.Ended, center);
+            yield return null;
+        }
+#else
+        private static readonly float[] RadiiMm = { 4 };
+#endif
+
+        [UnityTest]
         public IEnumerator TissueRustleFollowsSpeedAndFadesWhileHeld(
             [ValueSource(nameof(FrameRates))] int fps)
         {

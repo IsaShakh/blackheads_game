@@ -116,24 +116,26 @@ namespace Blackheads.Tests
             CollectionAssert.AreEquivalent(new[] { left[0], right[0] }, fast.Collect(From, To, Radius));
         }
 
-        [Test]
-        public void DiagonalEdgeMatchesSplitStrokeAndRejectsTheNextFloatOutside()
+        [TestCase(.002f)]
+        [TestCase(.004f)]
+        [TestCase(.0045f)]
+        public void DiagonalEdgeMatchesSplitStrokeAndRejectsTheNextFloatOutside(float radius)
         {
             var to = new Vector3(0.010f, 0.008f, 0);
             var middle = to / 2;
-            float outside = BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(Radius) + 1);
+            float outside = BitConverter.Int32BitsToSingle(BitConverter.SingleToInt32Bits(radius) + 1);
             var fast = new TissueSweep();
             var split = new TissueSweep();
             foreach (var sweep in new[] { fast, split })
             {
-                sweep.Track(Detach(1), middle + new Vector3(0, 0, Radius));
+                sweep.Track(Detach(1), middle + new Vector3(0, 0, radius));
                 sweep.Track(Detach(2), middle + new Vector3(0, 0, outside));
             }
-            var firstHalf = split.Collect(Vector3.Zero, middle, Radius);
+            var firstHalf = split.Collect(Vector3.Zero, middle, radius);
             CollectionAssert.AreEqual(new[] { 1 }, firstHalf);
-            Assert.That(split.Collect(middle, to, Radius), Is.Empty);
-            CollectionAssert.AreEqual(firstHalf, fast.Collect(Vector3.Zero, to, Radius));
-            Assert.That(fast.Collect(to, Vector3.Zero, Radius), Is.Empty);
+            Assert.That(split.Collect(middle, to, radius), Is.Empty);
+            CollectionAssert.AreEqual(firstHalf, fast.Collect(Vector3.Zero, to, radius));
+            Assert.That(fast.Collect(to, Vector3.Zero, radius), Is.Empty);
         }
 
         [Test]

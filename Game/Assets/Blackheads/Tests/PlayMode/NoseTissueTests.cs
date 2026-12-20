@@ -5,6 +5,7 @@ using Blackheads.Face;
 using Blackheads.Gestures;
 using Blackheads.Session;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -245,10 +246,24 @@ namespace Blackheads.Tests
             }
         }
 
-        [Test]
-        public void VisiblePointsAcrossASharpFoldAreNotOnTheSamePatch()
+        // Use independent Tools in the disposable scene. A2.2 owns the scene binding and its radius.
+        private void SetCalibrationRadius(float radius)
         {
-            // Two visible faces, 63 degrees apart. Both points fit inside one 2 mm footprint.
+            input.gameObject.SetActive(false);
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Blackheads/Input/Tools.prefab");
+            input = Object.Instantiate(prefab).GetComponent<GestureInput>();
+            tissue = TissueInput.Attach(input, loop.Session, loop.transform, skin, loop.Camera, radius);
+            router = input.Router;
+            router.SetMode(GestureMode.Tool);
+            router.SelectTool(ToolKind.Tissue);
+        }
+
+        [TestCase(.002f)]
+        [TestCase(.0045f)]
+        public void VisiblePointsAcrossASharpFoldAreNotOnTheSamePatch(float radius)
+        {
+            SetCalibrationRadius(radius);
+            // Two visible faces, 63 degrees apart. Both points fit inside either footprint.
             var mesh = new Mesh();
             var original = skin.sharedMesh;
             try
@@ -300,6 +315,66 @@ namespace Blackheads.Tests
             Assert.That(tissue.Pose.HasValue, Is.False);
             Assert.That(events.Count, Is.EqualTo(1));
             Assert.That(events[0].Count, Is.EqualTo(2));
+        }
+
+        [UnityTest]
+        public IEnumerator CalibrationNarrowSweepCollectsTip([ValueSource(nameof(FrameRates))] int fps) =>
+            ReplayCalibration(fps, .002f, .009f, false);
+
+        [UnityTest]
+        public IEnumerator CalibrationWideSweepCollectsTipAndWing([ValueSource(nameof(FrameRates))] int fps) =>
+            ReplayCalibration(fps, .0045f, .009f, true);
+
+        [UnityTest]
+        public IEnumerator CalibrationShortWideSweepStopsBeforeWing([ValueSource(nameof(FrameRates))] int fps) =>
+            ReplayCalibration(fps, .0045f, .006f, false);
+
+        private IEnumerator ReplayCalibration(int fps, float radius, float endX, bool expectWing)
+        {
+            SetCalibrationRadius(radius);
+            Time.captureDeltaTime = 1f / fps;
+            var session = loop.Session;
+            var ids = new List<int>();
+            int sounds = 0, haptics = 0;
+            session.SoundRequested += () => sounds++;
+            session.HapticRequested += () => haptics++;
+            session.HapticsEnabled = true;
+            tissue.Collected += hits =>
+            {
+                foreach (var hit in hits) ids.Add(hit.PoreId);
+            };
+            foreach (int id in new[] { 2, 3 })
+            {
+                Assert.That(session.Step(id, 1, 1, false).DetachedThisStep, Is.True);
+                Assert.That(tissue.TryTrackPlug(id, loop.Pore(id).Target.Position), Is.True);
+            }
+
+            // The same 100 ms gesture, sampled at two frame rates. Use the release as the last sample.
+            var left = Screen(Tip - Vector3.right * .009f);
+            var right = Screen(Tip + Vector3.right * endX);
+            yield return Swipe(left, right, 0);
+            int[] expected = expectWing ? new[] { 2, 3 } : new[] { 2 };
+            CollectionAssert.AreEqual(expected, ids);
+            Assert.That(session.GetPlugState(2), Is.EqualTo(PlugState.OnTissue));
+            Assert.That(session.GetPlugState(3), Is.EqualTo(expectWing ? PlugState.OnTissue : PlugState.Loose));
+            ids.Clear();
+            yield return Swipe(right, left, 1);
+            Assert.That(ids, Is.Empty);
+            Assert.That((session.Score, sounds, haptics), Is.EqualTo((2, 2, 2)));
+            TestContext.WriteLine($"{fps} Hz, radius {radius * 1000} mm, end +{endX * 1000} mm: " +
+                $"[{string.Join(",", expected)}], reverse [], score {session.Score}.");
+
+            IEnumerator Swipe(Vector2 from, Vector2 to, double start)
+            {
+                router.Handle(-1, Phase.Began, from, start);
+                int frames = fps / 10;
+                for (int i = 1; i <= frames; i++)
+                {
+                    yield return null;
+                    router.Handle(-1, i == frames ? Phase.Ended : Phase.Moved,
+                        Vector2.Lerp(from, to, (float)i / frames), start + (double)i / fps);
+                }
+            }
         }
 
         [UnityTest]

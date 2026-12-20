@@ -382,6 +382,40 @@ namespace Blackheads.Tests
         }
 
         [UnityTest]
+        public IEnumerator DiagnosticsTogglesLeaveTissueStrokeAndFeedbackIntact(
+            [ValueSource(nameof(FrameRates))] int fps)
+        {
+            Time.captureDeltaTime = 1f / fps;
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var session = scene.Session;
+            int sounds = 0, haptics = 0;
+            session.SoundRequested += () => sounds++;
+            session.HapticRequested += () => haptics++;
+            yield return TapToolButton(1);
+            yield return Extract(session, 2);
+            yield return TapButton(3, "Tissue Tool");
+            var tip = ScreenPoint("Tip Plug");
+            Send(4, Phase.Began, ScreenPoint("Reference 2"));
+            yield return null;
+            yield return TapButton(5, "Diagnostics Toggle");
+            string Readout(string name) => GameObject.Find("Diagnostic " + name).GetComponent<Text>().text;
+            Assert.That(Readout("Loose"), Is.EqualTo("Свободно 1"));
+            yield return TapButton(6, "Diagnostics Toggle");
+            Assert.That(GameObject.Find("Tissue Outline"), Is.Not.Null);
+            Send(4, Phase.Moved, tip);
+            yield return null;
+            Assert.That(Rustle(scene).isPlaying, Is.True);
+            Send(4, Phase.Ended, tip);
+            yield return null;
+            yield return TapButton(7, "Diagnostics Toggle");
+            Assert.That(Readout("Pickup"), Is.EqualTo("Подбор ID 2"));
+            Assert.That(Readout("Loose"), Is.EqualTo("Свободно 0"));
+            Assert.That(Readout("Collected"), Is.EqualTo("Собрано 1"));
+            Assert.That((session.Score, sounds, haptics), Is.EqualTo((1, 1, 1)));
+            Assert.That(session.Journal.Count, Is.EqualTo(3));
+        }
+
+        [UnityTest]
         public IEnumerator CompletionCanSwitchToTissueBeforeLastFingerLifts()
         {
             var scene = Object.FindFirstObjectByType<TestSurfaceView>();

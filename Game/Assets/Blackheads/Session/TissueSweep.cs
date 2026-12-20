@@ -10,6 +10,7 @@ namespace Blackheads.Session
         private readonly Dictionary<int, Vector3> loose = new();
         private readonly HashSet<int> collected = new();
 
+        internal int CollectedCount => collected.Count;
         internal bool IsCollected(int poreId) => collected.Contains(poreId);
 
         internal bool TryGetLoosePosition(int poreId, out Vector3 position) =>

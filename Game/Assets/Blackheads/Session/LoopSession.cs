@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Numerics;
 
 namespace Blackheads.Session
@@ -11,9 +12,14 @@ namespace Blackheads.Session
     {
         private readonly Dictionary<int, LoopState> pores = new();
         private readonly TissueSweep tissue = new();
+        private readonly List<SessionEvent> journal = new();
+        private readonly Stopwatch clock = new();
         private LoopState active;
 
         public LoopSession(LoopState pore, params LoopState[] additionalPores)
+            : this(pore, additionalPores, SessionEventKind.Started) { }
+
+        private LoopSession(LoopState pore, LoopState[] additionalPores, SessionEventKind start)
         {
             active = pore ?? throw new ArgumentNullException(nameof(pore));
             pores.Add(pore.PoreId, pore);
@@ -23,11 +29,21 @@ namespace Blackheads.Session
                 if (other == null) throw new ArgumentNullException(nameof(additionalPores));
                 pores.Add(other.PoreId, other);
             }
+            Journal = journal.AsReadOnly();
+            Record(start, 0);
+            clock.Start();
         }
 
         public LoopResult LastStep { get; private set; }
         public int Score { get; private set; }
-        public int RemainingCount => pores.Count - Score;
+        public int InitialCount => pores.Count;
+        public int RemainingCount => InitialCount - Score;
+        public int LooseCount => Score - CollectedCount;
+        public int CollectedCount => tissue.CollectedCount;
+        public int LastDetachedId { get; private set; }
+        public int LastCollectedId { get; private set; }
+        public long ElapsedMilliseconds => clock.ElapsedMilliseconds;
+        public IReadOnlyList<SessionEvent> Journal { get; }
         public bool IsComplete => RemainingCount == 0;
         public bool SoundEnabled { get; set; } = true;
         public bool HapticsEnabled { get; set; } = true;
@@ -36,6 +52,13 @@ namespace Blackheads.Session
         public event Action<LoopResult> Stepped;
         public event Action<int> Completed;
 
+        // One start, at most one detachment and pickup per pore, and one completion.
+        private void Record(SessionEventKind kind, int id, int pendingPickups = 0)
+        {
+            journal.Add(new SessionEvent(kind, ElapsedMilliseconds, id,
+                InitialCount, Score, CollectedCount - pendingPickups));
+        }
+
         // Keep the same layout and preferences. Views bind to the new run explicitly.
         public LoopSession CreateRestarted()
         {
@@ -43,7 +66,7 @@ namespace Blackheads.Session
             int i = 0;
             foreach (var pore in pores.Values)
                 if (pore != active) others[i++] = new LoopState(pore);
-            return new LoopSession(new LoopState(active), others)
+            return new LoopSession(new LoopState(active), others, SessionEventKind.Restarted)
             {
                 SoundEnabled = SoundEnabled,
                 HapticsEnabled = HapticsEnabled
@@ -71,7 +94,17 @@ namespace Blackheads.Session
             tissue.TryGetLoosePosition(poreId, out position);
 
         public IReadOnlyList<int> CollectWithTissue(Vector3 from, Vector3 to, float radius,
-            Predicate<int> isVisible = null) => tissue.Collect(from, to, radius, isVisible);
+            Predicate<int> isVisible = null)
+        {
+            var hits = tissue.Collect(from, to, radius, isVisible);
+            // Collect commits the whole batch. Show the intermediate counts in returned order.
+            for (int i = 0; i < hits.Count; i++)
+            {
+                LastCollectedId = hits[i];
+                Record(SessionEventKind.Collected, hits[i], hits.Count - i - 1);
+            }
+            return hits;
+        }
 
         public LoopResult Step(int poreId, float pressure, float seconds, bool cancelled, float alignment = 1)
         {
@@ -88,6 +121,9 @@ namespace Blackheads.Session
             {
                 Score++;
                 completedThisStep = IsComplete;
+                LastDetachedId = result.PoreId;
+                Record(SessionEventKind.Detached, result.PoreId);
+                if (completedThisStep) Record(SessionEventKind.Completed, result.PoreId);
                 if (SoundEnabled) SoundRequested?.Invoke();
                 if (HapticsEnabled) HapticRequested?.Invoke();
             }

@@ -6,6 +6,7 @@ using Phase = UnityEngine.InputSystem.TouchPhase;
 namespace Blackheads.Gestures
 {
     public enum GestureMode { Camera, Tool }
+    public enum ToolKind { Loop, Tissue }
 
     /// <summary>Routes screen-space input. Time is monotonic, in seconds.</summary>
     public sealed class GestureRouter
@@ -23,6 +24,8 @@ namespace Blackheads.Gestures
         private bool dragging;
 
         public GestureMode Mode { get; private set; }
+        public ToolKind SelectedTool { get; private set; } = ToolKind.Loop;
+        internal event Action SelectionChanged;
         public event Action<Vector2> Rotate;
         public event Action<float> Zoom;
         public event Action<Vector2> Focus;
@@ -35,6 +38,16 @@ namespace Blackheads.Gestures
             if (mode == Mode) return;
             Cancel();
             Mode = mode;
+            SelectionChanged?.Invoke();
+        }
+
+        public void SelectTool(ToolKind tool)
+        {
+            if (tool == SelectedTool) return;
+            // Deliver Canceled while the subscriber still sees the old tool.
+            if (Mode == GestureMode.Tool) Cancel();
+            SelectedTool = tool;
+            SelectionChanged?.Invoke();
         }
 
         // Focus loss or device reset can discard the matching finger-up events.

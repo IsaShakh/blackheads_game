@@ -72,13 +72,136 @@ namespace Blackheads.Tests
             return point;
         }
 
-        private IEnumerator TapToolButton(int id)
+        private IEnumerator TapToolButton(int id) => TapButton(id, "Tool Mode");
+
+        private IEnumerator TapButton(int id, string name)
         {
-            var button = ButtonCenter("Tool Mode");
+            var button = ButtonCenter(name);
             Send(id, Phase.Began, button);
             yield return null;
             Send(id, Phase.Ended, button);
             yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator TissueSelectionSurvivesCameraAndNeverDrivesTheLoop()
+        {
+            var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+            var router = scene.GetComponent<GestureInput>().Router;
+            var tip = view.WorldToScreenPoint(GameObject.Find("Reference 2").transform.position);
+            yield return TapButton(1, "Tissue Tool");
+            Assert.That(router.Mode, Is.EqualTo(GestureMode.Camera));
+            Assert.That(router.SelectedTool, Is.EqualTo(ToolKind.Tissue));
+            yield return TapToolButton(2);
+            yield return TapButton(3, "Camera Mode");
+            yield return TapToolButton(4);
+
+            int steps = 0;
+            scene.Session.Stepped += _ => steps++;
+            Send(5, Phase.Began, tip);
+            yield return null;
+            var marker = GameObject.Find("Contact Marker");
+            Assert.That(marker, Is.Not.Null);
+            Assert.That(GameObject.Find("Loop Rim"), Is.Null);
+            // A dot at the hit point disappears inside the blue target. The cue must extend past it.
+            var bounds = marker.GetComponent<Renderer>().bounds;
+            foreach (var part in marker.GetComponentsInChildren<Renderer>()) bounds.Encapsulate(part.bounds);
+            var guide = GameObject.Find("Reference 2").GetComponent<Renderer>().bounds;
+            Assert.That(bounds.size.x, Is.GreaterThan(guide.size.x));
+            Assert.That(bounds.size.y, Is.GreaterThan(guide.size.y));
+            Send(5, Phase.Moved, tip + Vector3.right);
+            yield return null;
+            Send(5, Phase.Ended, tip);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Null);
+            Assert.That(steps, Is.Zero);
+            Assert.That(scene.Session.GetPlugState(2), Is.EqualTo(PlugState.InPore));
+
+            yield return TapButton(6, "Loop Tool");
+            Send(7, Phase.Began, tip);
+            yield return null;
+            Assert.That(GameObject.Find("Loop Rim"), Is.Not.Null);
+            Assert.That(scene.LastStep.Pressure, Is.Positive);
+            Send(7, Phase.Ended, tip);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator CanceledOrDraggedToolChoiceCannotSwitchOrPressSkin()
+        {
+            yield return TapToolButton(1);
+            var router = Object.FindFirstObjectByType<GestureInput>().Router;
+            int contacts = 0;
+            router.ToolContact += (_, _, _) => contacts++;
+            var tissue = ButtonCenter("Tissue Tool");
+            Send(2, Phase.Began, tissue);
+            Send(2, Phase.Canceled, tissue);
+            yield return null;
+            Send(3, Phase.Began, tissue);
+            Send(3, Phase.Moved, center);
+            Send(3, Phase.Ended, center);
+            yield return null;
+            Assert.That(router.SelectedTool, Is.EqualTo(ToolKind.Loop));
+            Assert.That(contacts, Is.Zero);
+        }
+
+        [UnityTest]
+        public IEnumerator SwitchingToTissuePreservesPartialAndLoosePlugsUntilFreshTouch(
+            [ValueSource(nameof(FrameRates))] int fps)
+        {
+            float previous = Time.captureDeltaTime;
+            try
+            {
+                Time.captureDeltaTime = 1f / fps;
+                yield return TapToolButton(1);
+                var scene = Object.FindFirstObjectByType<TestSurfaceView>();
+                var session = scene.Session;
+                int sounds = 0, pulses = 0;
+                session.SoundRequested += () => sounds++;
+                session.HapticRequested += () => pulses++;
+                var tip = view.WorldToScreenPoint(GameObject.Find("Reference 2").transform.position);
+                var bridge = view.WorldToScreenPoint(GameObject.Find("Reference 1").transform.position);
+                Send(2, Phase.Began, tip);
+                for (int i = 0; i < fps; i++) yield return null;
+                Send(2, Phase.Ended, tip);
+                yield return null;
+                Assert.That(session.GetPlugState(2), Is.EqualTo(PlugState.Loose));
+                Send(3, Phase.Began, bridge);
+                for (int i = 0; i < fps * 2 / 3; i++) yield return null;
+                float partial = scene.LastStep.Progress;
+                Assert.That(partial, Is.InRange(0.01f, 0.99f));
+
+                yield return TapButton(4, "Tissue Tool");
+                Assert.That(scene.LastStep.Pressure, Is.Zero);
+                Send(3, Phase.Moved, tip);
+                yield return null;
+                Assert.That(GameObject.Find("Contact Marker"), Is.Null);
+                Send(3, Phase.Ended, tip);
+                yield return null;
+                Send(5, Phase.Began, bridge);
+                yield return null;
+                Assert.That(GameObject.Find("Contact Marker"), Is.Not.Null);
+                Assert.That(GameObject.Find("Loop Rim"), Is.Null);
+                Assert.That(scene.LastStep.Progress, Is.EqualTo(partial));
+                Assert.That(scene.LastStep.Pressure, Is.Zero);
+                yield return TapButton(6, "Loop Tool");
+                Send(5, Phase.Ended, bridge);
+                yield return null;
+                Assert.That(scene.Session, Is.SameAs(session));
+                Assert.That(session.GetPlugState(1), Is.EqualTo(PlugState.PartiallyExtracted));
+                Assert.That(session.GetPlugState(2), Is.EqualTo(PlugState.Loose));
+                Assert.That((session.Score, sounds, pulses), Is.EqualTo((1, 1, 1)));
+                Send(7, Phase.Began, bridge);
+                yield return null;
+                Assert.That(scene.LastStep.Progress, Is.GreaterThanOrEqualTo(partial));
+                Assert.That(scene.LastStep.Pressure, Is.Positive);
+                Send(7, Phase.Ended, bridge);
+                yield return null;
+            }
+            finally
+            {
+                Time.captureDeltaTime = previous;
+            }
         }
 
         [UnityTest]

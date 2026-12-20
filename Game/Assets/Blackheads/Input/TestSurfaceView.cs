@@ -19,6 +19,7 @@ namespace Blackheads.Gestures
         private float zoomRatio = 1f;
 
         private TestLoop loop;
+        private Transform tissueOutline;
         public LoopSession Session => loop.Session;
         public LoopResult LastStep => Session.LastStep;
         public float Alignment => loop.Alignment;
@@ -27,10 +28,13 @@ namespace Blackheads.Gestures
         {
             pivot = surface.bounds.center;
             loop = new TestLoop(surface.transform, marker);
+            tissueOutline = CreateTissueOutline();
             gameObject.AddComponent<LoopFeedback>().Bind(Session);
             distance = Vector3.Distance(view.transform.position, pivot);
             var input = GetComponent<GestureInput>();
             router = input.Router;
+            input.AddToolChoice(ToolKind.Loop, "Петля");
+            input.AddToolChoice(ToolKind.Tissue, "Салфетка");
             LoopDiagnostics.Attach(input, Session);
         }
 
@@ -96,10 +100,32 @@ namespace Blackheads.Gestures
         private void Mark(int id, Phase phase, Vector2 point)
         {
             MoveMarker(phase, point);
+            // The tissue uses the shared contact marker without advancing the loop.
+            if (router.SelectedTool != ToolKind.Loop) return;
             if (marker && marker.gameObject.activeSelf)
                 loop.Touch(marker.position);
             else
                 loop.Release();
+        }
+
+        // Test cue only. Keep the target visible inside the outline, even on a direct hit.
+        private Transform CreateTissueOutline()
+        {
+            var outline = new GameObject("Tissue Outline").AddComponent<LineRenderer>();
+            outline.transform.SetParent(marker, false);
+            outline.sharedMaterial = marker.GetComponent<Renderer>().sharedMaterial;
+            outline.useWorldSpace = false;
+            outline.generateLightingData = true;
+            outline.loop = true;
+            outline.widthMultiplier = 0.0007f;
+            outline.numCornerVertices = 3;
+            float mm = 0.001f / marker.lossyScale.x;
+            outline.positionCount = 5;
+            outline.SetPositions(new[] {
+                new Vector3(-5, -4, 0) * mm, new Vector3(5, -4, 0) * mm,
+                new Vector3(5, 2, 0) * mm, new Vector3(3, 4, 0) * mm, new Vector3(-5, 4, 0) * mm
+            });
+            return outline.transform;
         }
 
         private void MoveMarker(Phase phase, Vector2 point)
@@ -107,6 +133,9 @@ namespace Blackheads.Gestures
             if ((phase == Phase.Began || phase == Phase.Moved) && Hit(point, out var hit))
             {
                 marker.position = hit.point;
+                bool tissue = router.SelectedTool == ToolKind.Tissue;
+                tissueOutline.gameObject.SetActive(tissue);
+                if (tissue) tissueOutline.rotation = Quaternion.FromToRotation(Vector3.back, hit.normal);
                 marker.gameObject.SetActive(true);
             }
             else HideMarker();

@@ -32,6 +32,9 @@ Shader "Blackheads/Skin"
             float2 uv : TEXCOORD0;
             float4 profile : TEXCOORD1;
             half4 color : COLOR;
+            float3 seat : TEXCOORD2;
+            float3 lifted : TEXCOORD3;
+            UNITY_VERTEX_INPUT_INSTANCE_ID
         };
         struct Varyings
         {
@@ -46,15 +49,26 @@ Shader "Blackheads/Skin"
 
         Varyings Vert(Input v)
         {
+            UNITY_SETUP_INSTANCE_ID(v);
             Varyings o;
             float3 position = v.position.xyz;
             float4 effect;
-            Deform(position, v.normal, v.tangent, v.profile, effect);
+            if (_Part > 2.5)
+            {
+                int index = (int)v.profile.w;
+                #if defined(UNITY_INSTANCING_ENABLED)
+                    index = (int)unity_InstanceID + (int)_First;
+                #endif
+                float2 slots = Row(7,index).xy;
+                int slot = (int)(_Part < 3.5 ? slots.x : slots.y);
+                WaxPose(position,v.normal,v.color,v.profile.xyz,v.seat,v.lifted,slot,effect);
+            }
+            else Deform(position, v.normal, v.tangent, v.profile, effect);
             o.world = TransformObjectToWorld(position);
             o.clipPos = TransformWorldToHClip(o.world);
             o.normal = TransformObjectToWorldNormal(v.normal);
             o.tangent = half4(TransformObjectToWorldDir(v.tangent.xyz, false), v.tangent.w);
-            o.uv = v.uv;
+            o.uv = _Part > 2.5 ? v.position.xy : v.uv;
             o.pigment = v.color;
             o.effect = effect;
             return o;
@@ -75,7 +89,7 @@ Shader "Blackheads/Skin"
             float3 fill = normalize(float3(102,50,-70) - i.world*1000);
             float3 rim = normalize(float3(70,80,32) - i.world*1000);
 
-            if (_Part > 1.5)
+            if (_Part > 1.5 && _Part < 2.5)
             {
                 // Reflected strip lights and dark studio flags in polished steel.
                 float3 reflected = reflect(-view,n);
@@ -92,6 +106,21 @@ Shader "Blackheads/Skin"
                 float spec = .086*Spec(n,view,key,21) + .032*Spec(n,view,fill,35)
                     + .09*Spec(n,view,key,76) + .053*Spec(n,view,rim,34);
                 float3 wax = i.pigment.rgb * float3(.97,1.04,1.36);
+                if (_Part > 2.5)
+                {
+                    // Local coordinates survive pickup, camera motion and LOD.
+                    float2 grain = i.uv*33+.34;
+                    float fibre = SAMPLE_TEXTURE2D(_Micro,sampler_Micro,grain).r-.5;
+                    float variation = SAMPLE_TEXTURE2D(_Micro,sampler_Micro,grain*.31+.17).r-.5;
+                    float dark = 1-smoothstep(.04,.31,wax.r);
+                    wax *= 1 + dark*(.42*variation+.26*fibre);
+                    spec *= lerp(1, .77+.55*variation+.33*fibre, dark);
+                    wax += dark*float3(.012,.006,.003);
+                    spec += .043*dark*Spec(n,view,normalize(float3(-.25,.78,-1)),18);
+                    float edgeTint = 1-smoothstep(.47,.82,i.pigment.a);
+                    wax = lerp(wax,float3(.158,.068,.039),edgeTint*.51);
+                    spec *= 1-.73*edgeTint;
+                }
                 float edge = saturate(dot(n,view));
                 return half4((wax * light + .014)*(.76+.24*edge) + spec, 1);
             }
@@ -149,6 +178,8 @@ Shader "Blackheads/Skin"
             Tags { "LightMode"="UniversalForward" }
             HLSLPROGRAM
             #pragma target 3.5
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling nolightprobe nolightmap
             #pragma vertex Vert
             #pragma fragment Shade
             ENDHLSL
@@ -160,6 +191,8 @@ Shader "Blackheads/Skin"
             ColorMask R
             HLSLPROGRAM
             #pragma target 3.5
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling nolightprobe nolightmap
             #pragma vertex Vert
             #pragma fragment Depth
             ENDHLSL
@@ -170,6 +203,8 @@ Shader "Blackheads/Skin"
             Tags { "LightMode"="DepthNormals" }
             HLSLPROGRAM
             #pragma target 3.5
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling nolightprobe nolightmap
             #pragma vertex Vert
             #pragma fragment Normals
             ENDHLSL
@@ -181,6 +216,8 @@ Shader "Blackheads/Skin"
             ColorMask 0
             HLSLPROGRAM
             #pragma target 3.5
+            #pragma multi_compile_instancing
+            #pragma instancing_options assumeuniformscaling nolightprobe nolightmap
             #pragma vertex Shadow
             #pragma fragment Depth
             ENDHLSL

@@ -24,6 +24,7 @@ Shader "Blackheads/Cotton"
             float3 normal : NORMAL;
             float4 rest : TEXCOORD0;
             float4 axis : TEXCOORD1;
+            float shadow : COLOR;
         };
         struct Varyings
         {
@@ -43,7 +44,7 @@ Shader "Blackheads/Cotton"
             o.rest = v.rest;
             if (v.axis.w > .99)
             {
-                float shadow = 0;
+                float shadow = v.shadow;
                 [unroll] for (int j=0; j<3; ++j)
                     shadow = max(shadow,PlugShadow(v.position.xyz,_Feet[j],_Caps[j]));
                 o.rest.w *= 1-.64*shadow;

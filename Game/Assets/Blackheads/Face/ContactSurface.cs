@@ -8,11 +8,43 @@ namespace Blackheads.Face
     // retain the imported order. The same edge always gets the same midpoint.
     internal static class ContactSurface
     {
-        public static Mesh Create(Mesh source, PoreMotion[] pores, byte[] visibility, string meshHash)
+        public static Mesh Create(Mesh source, PoreMotion[] pores, byte[] visibility, string meshHash, bool dense = false)
         {
             if (visibility.Length != meshHash.Length + source.vertexCount * 4 ||
                 System.Text.Encoding.ASCII.GetString(visibility, 0, meshHash.Length) != meshHash)
                 throw new System.IO.InvalidDataException("Stale studio shadows. Rebuild from the checked mesh.");
+            var grid = new Dictionary<Vector2Int,List<int>>();
+            Vector2Int Cell(Vector3 v) => new(Mathf.FloorToInt(v.x*500),Mathf.FloorToInt(v.y*500));
+            if (dense)
+            {
+                for (int i = 0; i < pores.Length; i++)
+                {
+                    var c = Cell(pores[i].Target.Position);
+                    for (int y = -1; y <= 1; y++)
+                    for (int x = -1; x <= 1; x++)
+                    {
+                        var key = c+new Vector2Int(x,y);
+                        if (!grid.TryGetValue(key,out var list)) grid.Add(key,list = new List<int>());
+                        list.Add(i);
+                    }
+                }
+            }
+
+            int Nearest(Vector3 point, out float distance)
+            {
+                int slot = -1;
+                distance = .002f*.002f;
+                if (!grid.TryGetValue(Cell(point),out var candidates)) return slot;
+                foreach (int i in candidates)
+                {
+                    float d = (point-pores[i].Target.Position).sqrMagnitude;
+                    if (d >= distance) continue;
+                    distance = d;
+                    slot = i;
+                }
+                return slot;
+            }
+
             var light = new List<Color32>(source.vertexCount);
             for (int i = meshHash.Length; i < visibility.Length; i += 4)
                 light.Add(new Color32(visibility[i], visibility[i+1], visibility[i+2], visibility[i+3]));
@@ -30,23 +62,35 @@ namespace Blackheads.Face
             // gradient in UV1. No texture seams are welded across the surface.
             var profile = new Vector4[v.Count];
             for (int i = 0; i < v.Count; i++)
-            foreach (var pore in pores)
             {
-                var d = (v[i] - pore.Target.Position) * 1000;
-                if (d.sqrMagnitude > 2.25f || Vector3.Dot(n[i], pore.Target.Normal) < .7f) continue;
-                float x = Vector3.Dot(d, pore.Right), y = Vector3.Dot(d, pore.Up);
-                float r = Radius(x, y);
-                const float h = .001f;
-                profile[i] = new Vector4((Radius(x+h, y)-Radius(x-h, y))/(2*h),
-                    (Radius(x, y+h)-Radius(x, y-h))/(2*h), r, pore.Target.Id);
-                break;
-
-                float Radius(float a, float b)
+                int first = dense ? Nearest(v[i],out _) : 0;
+                if (first < 0) continue;
+                for (int j = first; j < (dense ? first+1 : pores.Length); j++)
                 {
-                    b /= .91f;
-                    float angle = Mathf.Atan2(b, a);
-                    return Mathf.Sqrt(a*a + b*b) / (pore.RadiusMm * .965f *
-                        (1 + .038f * Mathf.Sin(3 * angle + pore.Target.Id * 2.3f)));
+                    var pore = pores[j];
+                    var d = (v[i] - pore.Target.Position) * 1000;
+                    if (d.sqrMagnitude > 2.25f || Vector3.Dot(n[i], pore.Target.Normal) < .7f) continue;
+                    var right = Vector3.Cross(pore.Target.Normal,Vector3.up).normalized;
+                    var up = Vector3.Cross(right,pore.Target.Normal);
+                    float x = Vector3.Dot(d, right), y = Vector3.Dot(d, up);
+                    float r = Radius(x, y);
+                    const float h = .001f;
+                    profile[i] = new Vector4((Radius(x+h, y)-Radius(x-h, y))/(2*h),
+                        (Radius(x, y+h)-Radius(x, y-h))/(2*h), r, j+1);
+                    break;
+
+                    float Radius(float a, float b)
+                    {
+                        if (dense)
+                        {
+                            float c = Vector3.Dot(right,pore.Right), s = Vector3.Dot(up,pore.Right);
+                            (a,b) = (a*c + b*s,b*c - a*s);
+                        }
+                        b /= .91f;
+                        float angle = Mathf.Atan2(b, a);
+                        return Mathf.Sqrt(a*a + b*b) / (pore.RadiusMm * .965f *
+                            (1 + .038f * Mathf.Sin(3 * angle + pore.Target.Id * 2.3f)));
+                    }
                 }
             }
 
@@ -68,6 +112,15 @@ namespace Blackheads.Face
             {
                 float sq = (v[a] - v[b]).sqrMagnitude;
                 var mid = (v[a] + v[b]) * .5f;
+                if (dense)
+                {
+                    if (sq < .000115f*.000115f) return 0;
+                    Nearest(mid,out float nearest);
+                    // Continuous falloff prevents alternating splits of a
+                    // sliver straddling a sudden change in target edge size.
+                    float limit = Mathf.Max(.000115f,.000115f+(Mathf.Sqrt(nearest)-.00042f)*.55f);
+                    return sq > limit*limit ? sq : 0;
+                }
                 foreach (var pore in pores)
                 {
                     float d = (mid - pore.Target.Position).sqrMagnitude;

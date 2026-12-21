@@ -11,7 +11,7 @@ namespace Blackheads.Face
         public const float Clear = 2f/60, Touch = 10f/60, Stop = 14f/60;
         public readonly Vector3 Support, Root;
         public readonly Quaternion Rest;
-        readonly Vector3 pivot;
+        readonly Vector3 pivot, correction;
         readonly Quaternion impact;
 
         public static PlugFlight For(int id) => id switch
@@ -28,12 +28,13 @@ namespace Blackheads.Face
             _ => throw new System.ArgumentOutOfRangeException(nameof(id))
         };
 
-        PlugFlight(Vector3 support, Vector3 contact, Vector3 root, Quaternion hit, Quaternion rest)
+        internal PlugFlight(Vector3 support, Vector3 contact, Vector3 root, Quaternion hit, Quaternion rest, Vector3 correction = default)
         {
             Support = support*.001f;
             pivot = contact*.001f;
             Root = root*.001f;
             impact = hit;
+            this.correction = correction;
             Rest = rest;
         }
 
@@ -43,12 +44,13 @@ namespace Blackheads.Face
             if (seconds >= Stop) return new Pose(Root,Rest);
             if (seconds >= Touch)
             {
-                var q = Quaternion.Slerp(impact,Rest,Out((seconds-Touch)/(Stop-Touch)));
-                return new Pose(pivot-q*arm,q);
+                float settle = Out((seconds-Touch)/(Stop-Touch));
+                var q = Quaternion.Slerp(impact,Rest,settle);
+                return new Pose(pivot-q*arm+correction*(1-settle),q);
             }
             float t = Mathf.InverseLerp(Clear,Touch,seconds);
             float tilt = Mathf.SmoothStep(0,1,t);
-            var delta = pivot-impact*arm-start;
+            var delta = pivot-impact*arm-start+correction;
             float lateral = Out(t);
             float h = Vector3.Dot(delta,axis)*(tilt-lateral)+.00070f*t*Mathf.Pow(1-t,5);
             return new Pose(start+delta*lateral+axis*h,Quaternion.Slerp(Quaternion.identity,impact,tilt));

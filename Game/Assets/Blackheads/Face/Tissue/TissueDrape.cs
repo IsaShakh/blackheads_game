@@ -25,6 +25,7 @@ namespace Blackheads.Face
         internal struct Vertex
         {
             public float3 position, normal;
+            public float shadow;
         }
 
         [ReadOnly] public NativeArray<float3> skin;

@@ -23,12 +23,62 @@ namespace Blackheads.Face
         readonly Mesh mesh;
         readonly Vector3[] rest, points, emerge, seat;
         readonly int root;
-        internal readonly PlugFlight Flight;
+        internal PlugFlight Flight;
         internal readonly MeshRenderer Renderer;
         internal float SinceDetach { get; private set; }
         internal bool Landed { get; private set; }
         internal bool Carried { get; set; }
-        internal Vector3 ClearRoot => points[root];
+        internal Vector3 ClearRoot => template == null ? points[root] : Point(template.Root);
+        internal Vector3 Point(int i) => template == null ? points[i] :
+            Target.Position + Orientation * (template.Clear[i] * Scale);
+        internal int VertexCount => template == null ? points.Length : template.Clear.Length;
+        internal float Progress => progress;
+        internal bool Detailed => Phase > 0;
+        internal bool Visible = true;
+        internal readonly Quaternion Orientation;
+        internal readonly float Scale, Tint, Setback;
+        internal bool Changed = true;
+        internal Pose Rigid = new(Vector3.zero, Quaternion.identity);
+        readonly WaxTemplate template;
+        internal Vector3[] Emerge => emerge;
+        internal Vector3[] Seat => seat;
+        internal int RootIndex => root;
+        internal int RootIndexDense => template.Root;
+
+        // Only state and a transform per dense target. Shape keys and pigment
+        // live once on the shared template, including the hidden taper.
+        internal PoreMotion(Blackheads.Gestures.NoseLayout.Target target, WaxTemplate source)
+        {
+            template = source;
+            Target = new FaceBinding.Target(target.Id,target.Triangle,target.Weights,
+                target.Position,target.Normal,target.UV,null);
+            uint seed = unchecked((uint)target.Id * 2654435761u);
+            float Sample()
+            {
+                seed ^= seed << 13;
+                seed ^= seed >> 17;
+                seed ^= seed << 5;
+                return (seed >> 8) / 16777216f;
+            }
+            Scale = Mathf.Lerp(.80f,1.005f,Sample());
+            Tint = Mathf.Lerp(.68f,1.24f,Sample());
+            Setback = Mathf.Lerp(-.000012f,.000039f,Sample());
+            RadiusMm = .45f * Scale;
+            LengthMm = 1.95f * Scale;
+            var spin = Quaternion.AngleAxis(360*Sample(),target.Normal);
+            Right = spin * Vector3.Cross(target.Normal,Vector3.up).normalized;
+            Up = Vector3.Cross(Right,target.Normal);
+            Orientation = Quaternion.LookRotation(-target.Normal,Up)*source.InverseBasis;
+        }
+
+        internal void Reset()
+        {
+            Visible = Changed = true;
+            Detached = Landed = Carried = travelling = false;
+            Phase = SinceDetach = elapsed = progress = load = 0;
+            Flight = default;
+            Rigid = new Pose(Vector3.zero,Quaternion.identity);
+        }
         internal Vector3[] Points => points;
 
         public PoreMotion(FaceBinding.Target target, Mesh copy)
@@ -72,7 +122,7 @@ namespace Blackheads.Face
         }
 
         Vector3 Offset(float x, float y, float z) => (Right * x + Up * y + Target.Normal * z) * .001f;
-        static float Ease(float a, float b, float t) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, t));
+        internal static float Ease(float a, float b, float t) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, t));
 
         internal void Apply(LoopResult result)
         {
@@ -85,6 +135,7 @@ namespace Blackheads.Face
         {
             if (!Detached)
             {
+                if (force == 0 && load == 0 && progress == 0) return;
                 // While the pore resists, raise the cap along the original shape key.
                 // Limit the rate when sliding onto a new target under full pressure.
                 // Once travel starts, retain the loaded pose across interrupted holds.
@@ -118,20 +169,37 @@ namespace Blackheads.Face
                     Place(flight.position,flight.rotation);
                 }
             }
+            Changed = true;
             Phase = phase;
         }
 
-        internal void Place(Vector3 rootPosition, Quaternion rotation) =>
-            Target.Plug.SetLocalPositionAndRotation(rootPosition-rotation*ClearRoot,rotation);
+        internal void Place(Vector3 rootPosition, Quaternion rotation)
+        {
+            Changed = true;
+            Rigid = new Pose(rootPosition-rotation*ClearRoot,rotation);
+            if (template == null) Target.Plug.SetLocalPositionAndRotation(Rigid.position,rotation);
+        }
+
+        internal void Show(bool visible)
+        {
+            Changed |= visible != Visible;
+            Visible = visible;
+            if (template == null) Renderer.enabled = visible;
+        }
+
+        internal static Vector3 ReleaseOffset(float phase, float length) =>
+            new Vector3(0,0,.34f * length) * Ease(.735f,.785f,phase)
+            + new Vector3(-5,5,3.8f - .34f * length) * Ease(.76f,.82f,phase);
 
         void Pose(float phase)
         {
             if (phase == Phase) return;
             Phase = phase;
+            if (template != null) { Changed = true; return; }
             float lift = Ease(.15f, .74f, phase);
             float trail = Ease(.50f, .625f, phase) * (1 - Ease(.64f, .765f, phase));
-            var release = Offset(0, 0, .34f * LengthMm) * Ease(.735f, .785f, phase)
-                + Offset(-5, 5, 3.8f - .34f * LengthMm) * Ease(.76f, .82f, phase);
+            var delta = ReleaseOffset(phase,LengthMm);
+            var release = Offset(delta.x,delta.y,delta.z);
             for (int i = 0; i < rest.Length; ++i)
                 points[i] = rest[i] + emerge[i] * lift + seat[i] * trail + release;
             mesh.vertices = points;

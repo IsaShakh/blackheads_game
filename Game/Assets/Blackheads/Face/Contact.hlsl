@@ -9,10 +9,14 @@ CBUFFER_START(UnityPerMaterial)
     float4 _Axis;    // xyz normal, w wire present
     float4 _Shapes[3]; // opening, recovery, depth (mm), radius (mm)
     float4 _PoreNormals[3]; // normal, Blender phase
+    float _DenseSkin, _First;
     float _Part;     // skin, wax, steel
     float4 _Tissue;  // head-local centre and soft occlusion on the display skin
     float4 _Feet[3], _Caps[3];
 CBUFFER_END
+
+TEXTURE2D(_Dense);
+float4 Row(int column, int slot) { return LOAD_TEXTURE2D(_Dense,int2(column,slot)); }
 
 float Bell(float x) { return exp(-x * x); }
 
@@ -56,6 +60,39 @@ float PressureAt(float3 p, float3 n, out float3 tilt, out float shade)
     return depression;
 }
 
+float3 Turn(float4 q, float3 p)
+{
+    return p + 2*cross(q.xyz,cross(q.xyz,p)+q.w*p);
+}
+
+void WaxPose(inout float3 p, inout float3 n, inout half4 pigment, float3 emerge, float3 seat,
+             float3 lifted, int slot, out float4 effect)
+{
+    float4 centre = Row(0,slot), q = Row(1,slot), key = Row(4,slot);
+    p = centre.xyz + Turn(q,(p + emerge*key.x + seat*key.y)*key.z);
+    n = normalize(Turn(q,lerp(n,lifted,key.x)));
+    float3 faceAxis = Row(3,slot).xyz;
+    float3 radial = (p-centre.xyz)*1000;
+    radial -= faceAxis*dot(radial,faceAxis);
+    n = normalize(n+.52*radial*(1-smoothstep(0,.24,key.x))*(1-key.w));
+    pigment.rgb *= centre.w;
+    // Signed resting height for the soft transition into the lip. Fade
+    // this contact term out once the shape key exposes the shaft.
+    pigment.a = saturate(.5+dot(p-centre.xyz,Row(3,slot).xyz)*5300+key.x*3+key.w);
+    effect = 0;
+    if (key.w == 0 && _Axis.w + _Contact.w > 0)
+    {
+        float3 axis = Row(3,slot).xyz;
+        // Project to the receiving plane, never press along the wax normal.
+        float3 tilt;
+        float shade;
+        float3 at = p - axis*dot(p-centre.xyz,axis);
+        p -= axis*(.001*PressureAt(at,axis,tilt,shade));
+        n = normalize(n + tilt*dot(n,axis));
+        pigment.rgb *= 1-.52*shade;
+    }
+}
+
 // profile.xy = d(normalized elliptical radius)/d(local mm), z = radius, w = ID.
 // For the wire, profile.xyz holds the contact sample under the cross section.
 void Deform(inout float3 p, inout float3 n, float4 tangent, float4 profile, out float4 effect)
@@ -77,19 +114,38 @@ void Deform(inout float3 p, inout float3 n, float4 tangent, float4 profile, out 
     effect.w += _Tissue.w * (.35 * (1-smoothstep(4,16,length(offset)))
                             + .22 * (1-smoothstep(2,7,length(offset))));
     float occlusion = 0;
-    [unroll] for (int j=0; j<3; ++j)
-        occlusion = max(occlusion,PlugShadow(p,_Feet[j],_Caps[j]));
+    if (_DenseSkin > .5)
+    {
+        if (profile.w > .5)
+        {
+            int slot = (int)profile.w-1;
+            occlusion = PlugShadow(p,Row(5,slot),Row(6,slot));
+        }
+    }
+    else
+    {
+        [unroll] for (int j=0; j<3; ++j)
+            occlusion = max(occlusion,PlugShadow(p,_Feet[j],_Caps[j]));
+    }
     effect.w += (1-effect.w)*occlusion;
     if (profile.w > .5)
     {
         int i = clamp((int)profile.w - 1, 0, 2);
         float4 shape = _Shapes[i];
         float3 z = _PoreNormals[i].xyz;
+        float phase = _PoreNormals[i].w;
+        if (_DenseSkin > .5)
+        {
+            int slot = (int)profile.w-1;
+            shape = Row(2,slot);
+            float4 axisPhase = Row(3,slot);
+            z = axisPhase.xyz;
+            phase = axisPhase.w;
+        }
         float3 x = normalize(cross(z,float3(0,1,0)));
         float3 y = cross(x,z);
         float3 gradient = x * profile.x + y * profile.y;
         // Soft contact shadow opposite the key. It recedes as the root lifts.
-        float phase = _PoreNormals[i].w;
         float exposed = smoothstep(.15,.64,phase) * (1-smoothstep(.74,.79,phase));
         float occluded = saturate(dot(gradient,float3(.65,-.76,0)) * shape.w);
         effect.w += exposed * (.08 + .32 * occluded) * Bell((profile.z-1.05)/.93);
@@ -100,12 +156,27 @@ void Deform(inout float3 p, inout float3 n, float4 tangent, float4 profile, out 
         float dist = profile.z * .965 * shape.w;
         float hollow = .33*shape.w*Bell(dist/width)*shape.x*(1-.76*shape.y);
         float lip = (.018 + .022 * shape.x) * (1 - .82 * shape.y) * Bell((r-1.11)/.24);
+        if (_DenseSkin > .5)
+        {
+            lip *= .64;
+            // Keep the entire shoulder inside its own local opening.
+            hollow *= 1-smoothstep(.97,1.42,r);
+        }
         float relax = 1-smoothstep(.765,.831667,phase);
         hollow *= relax;
         lip *= relax;
         p -= z * ((wall.x + hollow - lip) * .001);
         tilt += gradient * ((wall.y + 2*lip*(r-1.11)/(.24*.24)) / scale
             - 2 * hollow * dist * .965 * shape.w / (width * width));
+        if (_DenseSkin > .5)
+        {
+            // A shallow, warm residual pit as the stretched wall contracts.
+            float pit = .045 * shape.y * Bell(r/1.18);
+            p -= z * (.001*pit);
+            tilt -= gradient * (2*pit*r/(1.18*1.18*scale));
+            effect.w += (1-effect.w)*(.28*shape.y*Bell(r/1.07) +
+                .29*(1-shape.x)*Bell((r-.85)/.42));
+        }
         effect.xyz = float3(shape.x * (1-shape.y), wall.x, r);
     }
     n = normalize(n + tilt - dot(n,tilt)*n);

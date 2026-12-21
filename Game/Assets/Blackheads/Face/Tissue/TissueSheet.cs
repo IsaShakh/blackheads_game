@@ -35,7 +35,7 @@ namespace Blackheads.Face
         readonly Surface[] reference;
         internal TissueDrape job;
 
-        public TissueSheet(TextAsset sheet, Mesh collider)
+        public TissueSheet(TextAsset sheet, Mesh collider, int capacity = 3)
         {
             using var file = new BinaryReader(new MemoryStream(sheet.bytes, false));
             if (file.ReadUInt32() != 0x31324842) throw new InvalidDataException("Unknown tissue export");
@@ -49,15 +49,19 @@ namespace Blackheads.Face
             Mesh = new Mesh { name = "Folded tissue" };
             Mesh.MarkDynamic();
             Mesh.SetVertexBufferParams(count, new VertexAttributeDescriptor(Position),
-                new VertexAttributeDescriptor(Normal), new VertexAttributeDescriptor(TexCoord0, dimension:4, stream:1),
+                new VertexAttributeDescriptor(Normal), new VertexAttributeDescriptor(VertexAttribute.Color,dimension:1), new VertexAttributeDescriptor(TexCoord0, dimension:4, stream:1),
                 new VertexAttributeDescriptor(TexCoord1, dimension:4, stream:1));
             try
             {
                 job.samples = Buffer<TissueDrape.Sample>(count);
                 job.output = Buffer<TissueDrape.Vertex>(count);
-                job.plugs = Buffer<TissueDrape.Plug>(3);
-                job.wax = Buffer<float3>(3*TissueDrape.PlugSize);
+                job.plugs = Buffer<TissueDrape.Plug>(capacity);
+                job.wax = Buffer<float3>(capacity*TissueDrape.PlugSize);
                 job.patch = Buffer<TissueDrape.Triangle>(faces);
+                job.cells = Buffer<int2>(TissueDrape.Cells*TissueDrape.Cells);
+                job.vertNext = Buffer<int>(count);
+                job.triNext = Buffer<int>(faces);
+                job.feather = Buffer<float>(count);
                 job.indices = Buffer<int>(faces*3);
                 job.modes = Buffer<short>(modes*count*2);
                 job.weights = Buffer<float>(modes*73);
@@ -146,6 +150,10 @@ namespace Blackheads.Face
             job.patch.Dispose();
             job.output.Dispose();
             job.indices.Dispose();
+            job.cells.Dispose();
+            job.vertNext.Dispose();
+            job.triNext.Dispose();
+            job.feather.Dispose();
             job.modes.Dispose();
             job.weights.Dispose();
             job.skin.Dispose();

@@ -9,7 +9,7 @@ namespace Blackheads.Face
     // One projection of the imported collider per change of contact frame, shared
     // by all four plies. Coordinates in the working plane and heights are in mm.
     [BurstCompile(CompileSynchronously = true)]
-    internal struct TissueDrape : IJob
+    internal partial struct TissueDrape : IJob
     {
         internal const int Side = 129;
         const float Step = .3125f;
@@ -19,7 +19,7 @@ namespace Blackheads.Face
         {
             public float3 rest, press;
             public float2 drag;
-            public float peel;
+            public float peel, working;
         }
 
         internal struct Vertex
@@ -50,6 +50,8 @@ namespace Blackheads.Face
                 float3 p = free ? Airborne(i) : Contact(samples[i]);
                 output[i] = new Vertex { position = p };
             }
+
+            FitPlugs();
 
             // Weight by face direction so a 0.11 mm cut rim stays rounded
             // beside a much larger panel. Normalize before converting to metres.
@@ -111,35 +113,41 @@ namespace Blackheads.Face
             float drag = lerp(s.drag.y, smoothstep(5,11,r)*(.2f+1.35f*leading),
                 1-saturate(direction.x));
             p.xz -= s.drag.x*velocity;
-            p.y += drag * speed + peel*s.peel;
+            // Press the air out of the folds away from the contact centre.
+            // A narrow free hem can still curl and lead the stroke. When the
+            // pressure falls, restore the original curl before peeling away.
+            float wrap = pressure*smoothstep(3.5f,8.5f,r);
+            float hem = smoothstep(11,17,r);
+            p.y *= 1-wrap*(.48f-.13f*hem);
+            p.y += drag*speed*(1-.76f*wrap) + peel*s.peel;
 
-            // Keep the accepted arc at the free edges. Only the pad follows
-            // concavities. A sloping envelope bridges creases too narrow for
-            // folded cloth and pushes the *entire* stack out at a high ridge.
-            // Spend some of the projected span on bending up the side of the
-            // nose. Integrate along a spoke instead of stretching the fibres
-            // vertically to cover a ridge. Identical warp for overlapping plies.
+            // Spend the projected span on *both* slopes of the ridge. All
+            // four plies share this map, including the downhill side where
+            // the undeformed sheet used to bridge over the tip and ala.
             if (r > .25f)
             {
                 float last = max(0,Height(0)-lift);
                 float excess = 0;
                 for (int j = 1; j <= 4; ++j)
                 {
-                    float h0 = max(0,Height(p.xz*(j*.25f))-lift);
+                    float h = Height(p.xz*(j*.25f))-lift;
+                    float h0 = max(0,h) + wrap*min(0,h);
                     float slope = clamp(4*(h0-last)/r,-1.2f,1.2f);
                     excess += 1-rsqrt(1+slope*slope);
                     last = h0;
                 }
                 p.xz *= 1-.17f*excess*smoothstep(.25f,1.5f,r)*(1-smoothstep(0,4.5f,lift));
             }
-            float h = Height(p.xz);
-            float sag = -min(3.6f, r*r/54);
-            float pad = lerp(max(-2.2f,h), sag, smoothstep(2.8f,7.8f,r));
+            float surface = Height(p.xz);
+            // Do not pull the hem into the steep drop at a silhouette.
+            // The projection already spans narrow creases between ridges.
+            float drop = max(0,-surface-.64f*r);
+            float pad = surface + drop*drop/(drop+1.6f) + hem*.42f;
             float clearance = .036f + .15f*smoothstep(3,8,r);
             float rest = lift + pressure*pad;
             float width = .04f + .5f*smoothstep(3,8,r);
-            float d = max(0,width-abs(rest-h));
-            p.y += max(rest,h) + d*d/(4*width) + clearance;
+            float d = max(0,width-abs(rest-surface));
+            p.y += max(rest,surface) + d*d/(4*width) + clearance;
             return centre + right*p.x + up*p.z + axis*p.y;
         }
 
@@ -149,8 +157,8 @@ namespace Blackheads.Face
             int2 ij = (int2)cell;
             int a = ij.y*Side+ij.x;
             float2 t = frac(cell);
-            return lerp(lerp(smooth[a],smooth[a+1],t.x),
-                        lerp(smooth[a+Side],smooth[a+Side+1],t.x),t.y);
+            return lerp(lerp(heights[a],heights[a+1],t.x),
+                        lerp(heights[a+Side],heights[a+Side+1],t.x),t.y);
         }
 
         void Project()
@@ -194,6 +202,23 @@ namespace Blackheads.Face
                     float average = .25f*(heights[i-1]+heights[i+1]+heights[i-Side]+heights[i+Side]);
                     smooth[i] = max(heights[i], average);
                 }
+            }
+            // A folded sheet bends across several fibres. Soften the sharp
+            // angle of the chamfer above a crease before all plies sample it.
+            // Keep the original inner pad and the collision envelope intact.
+            for (int i = 0; i < heights.Length; i++)
+            {
+                int x = i%Side, y = i/Side;
+                float radius2 = lengthsq(float2(x-Origin,y-Origin)*Step);
+                if (radius2 < 16 || min(min(x,y),Side-1-max(x,y)) < 4)
+                {
+                    heights[i] = smooth[i];
+                    continue;
+                }
+                float mean = .25f*smooth[i]
+                    + .125f*(smooth[i-4]+smooth[i+4]+smooth[i-4*Side]+smooth[i+4*Side])
+                    + .0625f*(smooth[i-3*Side-3]+smooth[i-3*Side+3]+smooth[i+3*Side-3]+smooth[i+3*Side+3]);
+                heights[i] = lerp(smooth[i],max(mean,smooth[i]-.10f),smoothstep(16,49,radius2));
             }
         }
 

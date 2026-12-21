@@ -1,0 +1,112 @@
+contour-edit {'id': '2', 'testcasecount': '101', 'result': 'Passed', 'total': '101', 'passed': '101', 'failed': '0', 'inconclusive': '0', 'skipped': '0', 'asserts': '0', 'engine-version': '3.5.0.0', 'clr-version': '4.0.30319.42000', 'start-time': '2026-12-21 13:25:25Z', 'end-time': '2026-12-21 13:25:29Z', 'duration': '4,0903547'}
+contour-play {'id': '2', 'testcasecount': '156', 'result': 'Passed', 'total': '156', 'passed': '156', 'failed': '0', 'inconclusive': '0', 'skipped': '0', 'asserts': '0', 'engine-version': '3.5.0.0', 'clr-version': '4.0.30319.42000', 'start-time': '2026-12-21 13:25:50Z', 'end-time': '2026-12-21 13:26:43Z', 'duration': '52,1976985'}
+A2.1 CPU ms median 2,5594 p95 2,9801 max 3,8989, allocated 0 B / 240 ticks, draws 0 -> 0,00, GPU ns 0
+A22 carried CPU ms median 2,9550 p95 3,9333 worst 4,5730, allocated 0 B / 240
+contour-cost {'id': '2', 'testcasecount': '2', 'result': 'Passed', 'total': '2', 'passed': '2', 'failed': '0', 'inconclusive': '0', 'skipped': '0', 'asserts': '0', 'engine-version': '3.5.0.0', 'clr-version': '4.0.30319.42000', 'start-time': '2026-12-21 13:28:38Z', 'end-time': '2026-12-21 13:28:41Z', 'duration': '3,6566026'}
+A2.1 CPU ms median 2,5561 p95 7,2314 max 24,5074, allocated 0 B / 240 ticks, draws 0 -> 0,00, GPU ns 0
+A22 carried CPU ms median 2,9354 p95 3,1852 worst 4,1661, allocated 0 B / 240
+contour-alone {'id': '2', 'testcasecount': '2', 'result': 'Passed', 'total': '2', 'passed': '2', 'failed': '0', 'inconclusive': '0', 'skipped': '0', 'asserts': '0', 'engine-version': '3.5.0.0', 'clr-version': '4.0.30319.42000', 'start-time': '2026-12-21 13:29:07Z', 'end-time': '2026-12-21 13:29:10Z', 'duration': '3,1374578'}
+A2.1 CPU ms median 2,5754 p95 3,6287 max 5,1154, allocated 0 B / 240 ticks, draws 0 -> 0,00, GPU ns 0
+A22 carried CPU ms median 2,9536 p95 3,3296 worst 3,8179, allocated 0 B / 240
+player-0
+A2.1 device NVIDIA GeForce RTX 4060 Ti, RT 720x1280, frame timing True
+A2.1 pass 0 draws 4,00 tris 133100 CPU 0,4378 GPU 0,0000 ms, frame median 0,361 p95 0,877 worst 1,438
+A2.1 pass 1 draws 5,00 tris 163884 CPU 2,8231 GPU 0,0000 ms, frame median 2,821 p95 3,165 worst 3,394
+A22 carried score 1, pickups 1
+A2.1 pass 2 draws 5,00 tris 163884 CPU 3,0748 GPU 0,0000 ms, frame median 3,082 p95 3,523 worst 3,863
+player-60
+A2.1 device NVIDIA GeForce RTX 4060 Ti, RT 720x1280, frame timing True
+A2.1 pass 0 draws 4,00 tris 133100 CPU 16,6601 GPU 0,0000 ms, frame median 16,563 p95 17,670 worst 19,042
+A2.1 pass 1 draws 5,00 tris 163884 CPU 16,6539 GPU 0,0000 ms, frame median 16,575 p95 18,199 worst 45,142
+A22 carried score 1, pickups 1
+A2.1 pass 2 draws 5,00 tris 163884 CPU 16,6566 GPU 0,0000 ms, frame median 16,605 p95 18,009 worst 18,757
+player-30
+A2.1 device NVIDIA GeForce RTX 4060 Ti, RT 720x1280, frame timing True
+A2.1 pass 0 draws 4,00 tris 133100 CPU 33,3284 GPU 0,0000 ms, frame median 33,320 p95 34,599 worst 35,411
+A2.1 pass 1 draws 5,00 tris 163884 CPU 33,3239 GPU 0,0000 ms, frame median 33,390 p95 34,587 worst 35,358
+A22 carried score 1, pickups 1
+A2.1 pass 2 draws 5,00 tris 163884 CPU 33,3281 GPU 0,0000 ms, frame median 33,272 p95 34,577 worst 35,871
+GPU engine 3D, rate 60
+"pass","seconds","percent"
+"0","5,42","5"
+"0","6,71","6"
+"0","7,99","7"
+"1","9,28","10"
+"1","10,56","10"
+"1","11,84","8"
+"1","13,12","1"
+"1","14,39","2"
+"1","15,7","3"
+"2","17","1"
+"2","18,28","1"
+"2","19,56","5"
+"2","20,84","8"
+GPU engine 3D, rate 30
+"pass","seconds","percent"
+"0","4,33","1"
+"0","5,61","2"
+"0","6,89","3"
+"0","8,17","2"
+"0","9,45","3"
+"0","10,74","2"
+"0","12,02","2"
+"0","13,3","2"
+"1","15,87","4"
+"1","17,15","5"
+"1","18,43","4"
+"1","19,72","5"
+"1","21","5"
+"1","22,27","4"
+"1","23,55","3"
+"1","24,83","5"
+"1","26,13","7"
+"2","27,41","10"
+"2","28,69","5"
+"2","29,97","4"
+"2","31,25","4"
+"2","32,52","5"
+"2","33,81","4"
+"2","35,09","5"
+"2","36,37","6"
+"2","37,65","4"
+Blender BVH distances in mm
+1-00-30 296 skin, cloth, pairs 0.00053 0.02271 0 toe/head [0.11751 0.02368] rest [0.00055 0.00053] reference, size, drift, anchor, uv [4.7e-06 2.1e-06 0.0e+00 6.5e-06 0.0e+00 0.0e+00] motion [ 1.443 23.047] near 0.0
+1-00-60 589 skin, cloth, pairs 0.00053 0.02273 0 toe/head [0.11788 0.02366] rest [0.00055 0.00053] reference, size, drift, anchor, uv [5.8e-06 2.2e-06 0.0e+00 5.3e-06 0.0e+00 0.0e+00] motion [ 0.974 12.309] near 0.0
+1-45-30 296 skin, cloth, pairs 0.00053 0.02306 0 toe/head [0.11179 0.02385] rest [0.00055 0.00053] reference, size, drift, anchor, uv [4.7e-06 2.2e-06 0.0e+00 4.3e-06 0.0e+00 0.0e+00] motion [ 1.475 23.047] near 0.0
+1-45-60 589 skin, cloth, pairs 0.00053 0.02306 0 toe/head [0.11163 0.02385] rest [0.00055 0.00053] reference, size, drift, anchor, uv [5.8e-06 2.2e-06 0.0e+00 6.3e-06 0.0e+00 0.0e+00] motion [ 0.975 12.309] near 0.0
+1-60-30 296 skin, cloth, pairs 0.00053 0.02317 0 toe/head [0.11432 0.02393] rest [0.00055 0.00053] reference, size, drift, anchor, uv [4.7e-06 2.2e-06 0.0e+00 5.9e-06 0.0e+00 0.0e+00] motion [ 1.513 23.047] near 0.0
+1-60-60 589 skin, cloth, pairs 0.00053 0.02316 0 toe/head [0.11405 0.02393] rest [0.00055 0.00053] reference, size, drift, anchor, uv [5.8e-06 2.2e-06 0.0e+00 5.7e-06 0.0e+00 0.0e+00] motion [ 0.973 12.309] near 0.0
+2-00-30 296 skin, cloth, pairs 0.00053 0.0223 0 toe/head [0.0948  0.02347] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 1.9e-06 0.0e+00 5.2e-06 0.0e+00 0.0e+00] motion [ 1.334 24.37 ] near 0.0
+2-00-60 589 skin, cloth, pairs 0.00053 0.02228 0 toe/head [0.0948  0.02348] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 1.9e-06 0.0e+00 5.5e-06 0.0e+00 0.0e+00] motion [ 0.9   13.016] near 0.0
+2-45-30 296 skin, cloth, pairs 0.00053 0.02221 0 toe/head [0.10386 0.0239 ] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.0e-06 0.0e+00 7.1e-06 0.0e+00 0.0e+00] motion [ 1.464 24.37 ] near 0.0
+2-45-60 589 skin, cloth, pairs 0.00053 0.02221 0 toe/head [0.10387 0.0239 ] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.0e-06 0.0e+00 7.6e-06 0.0e+00 0.0e+00] motion [ 0.9   13.016] near 0.0
+2-60-30 296 skin, cloth, pairs 0.00053 0.02206 0 toe/head [0.10256 0.02395] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.1e-06 0.0e+00 5.6e-06 0.0e+00 0.0e+00] motion [ 1.507 24.37 ] near 0.0
+2-60-60 589 skin, cloth, pairs 0.00053 0.02193 0 toe/head [0.10269 0.02395] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.1e-06 0.0e+00 6.6e-06 0.0e+00 0.0e+00] motion [ 0.9   13.016] near 0.0
+3-00-30 296 skin, cloth, pairs 0.0005 0.02186 0 toe/head [0.18519 0.02395] rest [0.00055 0.0005 ] reference, size, drift, anchor, uv [5.0e-06 2.1e-06 0.0e+00 5.3e-06 0.0e+00 0.0e+00] motion [ 1.637 21.282] near 0.0
+3-00-60 589 skin, cloth, pairs 0.0005 0.02186 0 toe/head [0.20326 0.02383] rest [0.00055 0.0005 ] reference, size, drift, anchor, uv [5.1e-06 2.0e-06 0.0e+00 6.1e-06 0.0e+00 0.0e+00] motion [ 1.064 11.366] near 0.0
+3-45-30 296 skin, cloth, pairs 0.0005 0.022 0 toe/head [0.16846 0.02396] rest [0.00055 0.0005 ] reference, size, drift, anchor, uv [5.0e-06 2.3e-06 0.0e+00 5.5e-06 0.0e+00 0.0e+00] motion [ 1.629 21.282] near 0.0
+3-45-60 589 skin, cloth, pairs 0.0005 0.022 0 toe/head [0.19996 0.02399] rest [0.00055 0.0005 ] reference, size, drift, anchor, uv [5.1e-06 2.3e-06 0.0e+00 5.2e-06 0.0e+00 0.0e+00] motion [ 1.069 11.366] near 0.0
+3-60-30 296 skin, cloth, pairs 0.0005 0.02195 0 toe/head [0.15884 0.02391] rest [0.00055 0.0005 ] reference, size, drift, anchor, uv [5.0e-06 2.1e-06 0.0e+00 6.1e-06 0.0e+00 0.0e+00] motion [ 1.616 21.282] near 0.0
+3-60-60 589 skin, cloth, pairs 0.0005 0.02194 0 toe/head [0.18705 0.02394] rest [0.00055 0.0005 ] reference, size, drift, anchor, uv [5.1e-06 2.2e-06 0.0e+00 5.5e-06 0.0e+00 0.0e+00] motion [ 1.067 11.366] near 0.0
+both-30 692 skin, cloth, pairs 0.0005 0.02124 0 toe/head [0.172  0.0238] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.0e-06 0.0e+00 5.4e-06 0.0e+00 0.0e+00] motion [ 1.833 24.37 ] near 0.0
+both-60 1379 skin, cloth, pairs 0.0005 0.02123 0 toe/head [0.1714  0.02379] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.1e-06 0.0e+00 6.0e-06 0.0e+00 0.0e+00] motion [ 0.958 13.016] near 0.0
+pair-30 676 skin, cloth, pairs 0.0005 0.02145 0 toe/head [0.17182 0.02378] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.0e-06 0.0e+00 5.8e-06 0.0e+00 0.0e+00] motion [ 1.82 24.37] near 0.0
+pair-60 1347 skin, cloth, pairs 0.0005 0.02135 0 toe/head [0.1715 0.0238] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.0e-06 0.0e+00 6.0e-06 0.0e+00 0.0e+00] motion [ 0.952 13.016] near 0.0
+rapid-30 472 skin, cloth, pairs 0.0005 0.02238 0 toe/head [0.10853 0.02373] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.2e-06 0.0e+00 6.2e-06 0.0e+00 0.0e+00] motion [ 2.046 24.37 ] near 0.0
+rapid-60 933 skin, cloth, pairs 0.0005 0.02222 0 toe/head [0.10852 0.02374] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.2e-06 0.0e+00 6.1e-06 0.0e+00 0.0e+00] motion [ 1.025 13.016] near 0.0
+fold-30 miss 262 0.0 0.0
+fold-60 miss 521 0.0 0.0
+release-30 198 skin, cloth, pairs 0.00053 0.02297 0 toe/head [0.0852  0.02364] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.1e-06 0.0e+00 6.3e-06 0.0e+00 0.0e+00] motion [ 1.434 24.37 ] near 0.0
+release-60 392 skin, cloth, pairs 0.00053 0.02295 0 toe/head [0.0852  0.02364] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.1e-06 0.0e+00 6.3e-06 0.0e+00 0.0e+00] motion [ 0.718 13.016] near 0.0
+cancel-30 239 skin, cloth, pairs 0.00053 0.02306 0 toe/head [0.08393 0.02359] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 1.9e-06 0.0e+00 4.6e-06 0.0e+00 0.0e+00] motion [ 2.108 24.37 ] near 0.0
+cancel-60 474 skin, cloth, pairs 0.00053 0.02304 0 toe/head [0.08393 0.02359] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 1.9e-06 0.0e+00 5.7e-06 0.0e+00 0.0e+00] motion [ 1.155 13.016] near 0.0
+switch-30 213 skin, cloth, pairs 0.00053 0.02306 0 toe/head [0.08393 0.02359] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 1.9e-06 0.0e+00 4.6e-06 0.0e+00 0.0e+00] motion [ 2.108 24.37 ] near 0.0
+switch-60 421 skin, cloth, pairs 0.00053 0.02304 0 toe/head [0.08393 0.02359] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 1.9e-06 0.0e+00 5.7e-06 0.0e+00 0.0e+00] motion [ 1.155 13.016] near 0.0
+miss-30 miss 262 0.0 0.0
+miss-60 miss 521 0.0 0.0
+stack-30 535 skin, cloth, pairs 0.0005 0.02055 0 toe/head [1.1016  0.96179] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.3e-06 0.0e+00 5.4e-06 0.0e+00 0.0e+00] motion [ 1.982 24.37 ] near 0.0
+stack-60 1061 skin, cloth, pairs 0.0005 0.02054 0 toe/head [1.10233 0.96225] rest [0.00055 0.00054] reference, size, drift, anchor, uv [7.3e-06 2.2e-06 0.0e+00 6.0e-06 0.0e+00 0.0e+00] motion [ 1.03  13.016] near 0.0
+RESULT 36
+Blender 5.2.6 LTS (hash 7ff2de0bb2c1 built 2026-12-15 01:37:47)
+
+Blender quit

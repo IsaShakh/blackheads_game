@@ -261,6 +261,48 @@ namespace Blackheads.Face.Editor
                 throw new InvalidDataException($"Bad cycle {key}");
         }
 
+        // Same stroke for before/after comparison. Profile lines are measured
+        // from the recorded mesh and skin, independently of camera lighting.
+        public static void Contour()
+        {
+            if (!Application.isBatchMode) throw new InvalidOperationException();
+            CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+            var args = Environment.GetCommandLineArgs();
+            bool Has(string s) => Array.IndexOf(args,"-"+s) >= 0;
+            string path = Has("baseline") ? "contour/before-" : "contour/after-";
+            Directory.CreateDirectory(Dir+"contour");
+            foreach (int rate in new[] {60,30})
+            foreach (int yaw in new[] {0,45,60})
+            {
+                if (!Has("all") && (rate != 60 || yaw != 0)) continue;
+                bool movie = Has("movie") && rate == 60 && yaw == 0;
+                using var take = new TransferReview($"{path}{yaw}-{rate}",rate,TissueView.Radius,movie,false,true);
+                take.Wipe(yaw);
+            }
+        }
+
+        void Wipe(int yaw)
+        {
+            loop.Frame(new Vector3(.003f,.006f,-.015f),yaw,.050f);
+            var bridge = Screen(loop.Pore(1).Target.Position);
+            var tip = Screen(loop.Pore(2).Target.Position);
+            var wing = Screen(loop.Pore(3).Target.Position);
+            var fold = Screen(loop.Pore(3).Target.Position+new Vector3(.004f,.002f,.003f));
+            router.SelectTool(ToolKind.Tissue);
+            for (int k = 0; k < fps*6; k++)
+            {
+                float t = (float)k/fps;
+                float Ramp(float a, float b) => Mathf.SmoothStep(0,1,(t-a)/(b-a));
+                var location = bridge + (tip-bridge)*Ramp(.55f,1.6f)
+                    + (wing-tip)*(Ramp(1.6f,2.7f)-Ramp(3.9f,4.85f))
+                    + (fold-wing)*(Ramp(2.7f,3.2f)-Ramp(3.35f,3.8f));
+                if (k <= 5*fps)
+                    Send(k == 0 ? Phase.Began : k == 5*fps ? Phase.Ended : Phase.Moved,location);
+                Tick();
+                if (!cloth.Visible) throw new InvalidDataException($"Lost contact at {frame}");
+            }
+        }
+
         public static void Calibrate()
         {
             if (!Application.isBatchMode) throw new InvalidOperationException();

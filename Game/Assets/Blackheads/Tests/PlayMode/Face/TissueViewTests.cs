@@ -57,6 +57,49 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void PressedSheetFollowsTheSlopesOutsideThePickupRadius()
+        {
+            var skin = loop.GetComponentInChildren<MeshCollider>();
+            // Same fibres at every pose, 7–9 mm from the centre. This is
+            // outside the pickup pad, where a flat flap used to hide the nose.
+            var anchors = new TissueAnchor[24];
+            for (int i = 0; i < anchors.Length; i++)
+            {
+                float a = i*Mathf.PI/6;
+                var uv = new Vector2(Mathf.Cos(a),Mathf.Sin(a))*(i < 12 ? .007f : .009f);
+                Assert.IsTrue(view.TryBind(uv,out anchors[i]));
+            }
+            foreach (int id in new[]{1,2,3})
+            {
+                var pore = loop.Pore(id);
+                loop.Frame(pore.Target.Position,0,.05f);
+                var start = Screen(pore.Target.Position);
+                router.Handle(-1,Phase.Began,start,0);
+                for (int k = 1; k <= 60; k++)
+                {
+                    if (k > 30)
+                        router.Handle(-1,Phase.Moved,Screen(pore.Target.Position+
+                            pore.Right*((k-30)*.00007f)),k/60d);
+                    view.Tick(1/60f);
+                    if (k < 30 || k%10 != 0) continue;
+                    int close = 0;
+                    foreach (var anchor in anchors)
+                    {
+                        var p = view.Resolve(anchor,out _);
+                        var ray = new Ray(loop.transform.TransformPoint(p),
+                            loop.transform.TransformDirection(-view.Axis));
+                        if (skin.Raycast(ray,out _,.0015f)) close++;
+                    }
+                    Assert.That(close,Is.GreaterThanOrEqualTo(12),$"Slope {id}, step {k}");
+                }
+                router.Handle(-1,Phase.Ended,start,1);
+                router.SelectTool(ToolKind.Loop);
+                view.Tick(1/60f);
+                router.SelectTool(ToolKind.Tissue);
+            }
+        }
+
+        [Test]
         public void PadMeetsColliderAtAllNineViewsAndSwitchCancelsIt()
         {
             var skin = loop.GetComponentInChildren<MeshCollider>();

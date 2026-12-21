@@ -167,6 +167,25 @@ namespace Blackheads.Face
             UpdateCamera();
         }
 
+        // A temporary inspection shot. The player's focus, pitch, yaw and zoom
+        // remain authoritative and are restored even on an interrupted turn.
+        internal void InspectTissue(Vector3 centre, float blend)
+        {
+            UpdateCamera();
+            if (blend <= 0) return;
+            float span = Mathf.Lerp(width, .043f, blend);
+            float distance = Mathf.Min(.146f, span / .4f);
+            view.transform.position = transform.TransformPoint(Vector3.Lerp(pivot, centre, blend))
+                - view.transform.forward * distance;
+            view.fieldOfView = Camera.FocalLengthToFieldOfView(distance, span / view.aspect);
+        }
+
+        internal void TissueShadow(Vector3 centre, float weight)
+        {
+            if (skin && rim != null)
+                skin.SetVector("_Tissue", new Vector4(centre.x, centre.y, centre.z, weight));
+        }
+
         void UpdateCamera()
         {
             lastAspect = view.aspect;

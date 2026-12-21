@@ -1,0 +1,32 @@
+A23 combined load 1202.696 ms Direct3D11 NVIDIA GeForce RTX 4060 Ti
+A23 combined rest 430 remaining 0 cloth 15 nodes 9 renderers 82990 vertices 151360 faces
+A23 combined orbit 430 remaining 0 cloth 15 nodes 9 renderers 82990 vertices 151360 faces
+A23 combined macro 430 remaining 0 cloth 15 nodes 9 renderers 82990 vertices 151360 faces
+A23 combined press 430 remaining 0 cloth 15 nodes 9 renderers 83279 vertices 151968 faces
+A23 combined partial10 430 remaining 0 cloth 15 nodes 9 renderers 86169 vertices 158048 faces
+A23 combined loose1 429 remaining 0 cloth 15 nodes 9 renderers 86169 vertices 158048 faces
+A23 combined wipe1 429 remaining 1 cloth 15 nodes 9 renderers 86169 vertices 158048 faces
+A23 combined loose25 404 remaining 1 cloth 15 nodes 9 renderers 90022 vertices 166208 faces
+A23 combined wipeMany 404 remaining 26 cloth 15 nodes 9 renderers 90504 vertices 167168 faces
+A23 combined last10 10 remaining 26 cloth 15 nodes 9 renderers 191838 vertices 381760 faces
+A23 combined restart 16.322 ms incl two frames
+A23 controls load 779.349 ms Direct3D11 NVIDIA GeForce RTX 4060 Ti
+A23 controls rest 3 remaining 0 cloth 13 nodes 7 renderers  vertices  faces
+A23 controls orbit 3 remaining 0 cloth 13 nodes 7 renderers  vertices  faces
+A23 controls macro 3 remaining 0 cloth 13 nodes 7 renderers  vertices  faces
+A23 controls press 3 remaining 0 cloth 13 nodes 7 renderers  vertices  faces
+A23 controls loose1 2 remaining 0 cloth 13 nodes 7 renderers  vertices  faces
+A23 controls wipe1 2 remaining 1 cloth 13 nodes 7 renderers  vertices  faces
+A23 instances load 1186.050 ms Direct3D11 NVIDIA GeForce RTX 4060 Ti
+A23 instances rest 430 remaining 0 cloth 13 nodes 7 renderers 82990 vertices 151360 faces
+A23 instances orbit 430 remaining 0 cloth 13 nodes 7 renderers 82990 vertices 151360 faces
+A23 instances macro 430 remaining 0 cloth 13 nodes 7 renderers 82990 vertices 151360 faces
+A23 instances press 430 remaining 0 cloth 13 nodes 7 renderers 83279 vertices 151968 faces
+A23 instances partial10 430 remaining 0 cloth 13 nodes 7 renderers 86169 vertices 158048 faces
+A23 instances loose1 429 remaining 0 cloth 13 nodes 7 renderers 86169 vertices 158048 faces
+A23 instances wipe1 429 remaining 1 cloth 13 nodes 7 renderers 86169 vertices 158048 faces
+A23 instances loose25 404 remaining 1 cloth 13 nodes 7 renderers 90022 vertices 166208 faces
+A23 instances wipeMany 404 remaining 26 cloth 13 nodes 7 renderers 90504 vertices 167168 faces
+A23 instances last10 10 remaining 26 cloth 13 nodes 7 renderers 191838 vertices 381760 faces
+A23 instances restart 17.970 ms incl two frames
+A23 instances long 430 remaining 0 cloth 13 nodes 7 renderers 82990 vertices 151360 faces

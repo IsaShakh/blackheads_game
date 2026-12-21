@@ -28,6 +28,52 @@ namespace Blackheads.Face
         [ReadOnly] public NativeArray<float3> wax;
         public NativeArray<Triangle> patch;
 
+        // Project the working triangles and all four plies into the current
+        // cloth frame once. Bucket links are reused between jobs.
+        internal const int Cells = 24;
+        internal NativeArray<int2> cells;
+        internal NativeArray<int> vertNext, triNext;
+        internal NativeArray<float> feather;
+        bool indexed;
+
+        int2 Cell(float3 p)
+        {
+            float3 d = p-origin;
+            float2 xy = free ? float2(dot(d,rotation.c0),dot(d,rotation.c2)) :
+                float2(dot(d,right),dot(d,up));
+            return clamp((int2)floor(xy*.5f)+Cells/2,0,Cells-1);
+        }
+
+        int Bucket(float3 p)
+        {
+            int2 cell = Cell(p);
+            return cell.x+cell.y*Cells;
+        }
+
+        void Index()
+        {
+            for (int i = 0; i < cells.Length; ++i) cells[i] = -1;
+            for (int i = output.Length-1; i >= 0; --i)
+            {
+                int k = Bucket(output[i].position);
+                int2 head = cells[k];
+                vertNext[i] = head.x;
+                head.x = i;
+                cells[k] = head;
+                feather[i] = 1000;
+            }
+            for (int i = indices.Length-3; i >= 0; i -= 3)
+            {
+                int a = indices[i];
+                if (samples[a].working == 0) continue;
+                int k = Bucket(output[a].position);
+                int2 head = cells[k];
+                triNext[i/3] = head.y;
+                head.y = i;
+                cells[k] = head;
+            }
+        }
+
         float3 Point(TissueAnchor a)
         {
             int k = a.Triangle*3;
@@ -41,7 +87,13 @@ namespace Blackheads.Face
         {
             int count = 0;
             quaternion inv = inverse(frame);
-            for (int i = 0; i < indices.Length; i += 3)
+            int2 cell = Cell(origin);
+            int2 lo = indexed ? max(0,cell-3) : int2(0);
+            int2 hi = indexed ? min(Cells-1,cell+3) : int2(0);
+            for (int y = lo.y; y <= hi.y; ++y)
+            for (int x = lo.x; x <= hi.x; ++x)
+            for (int i = indexed ? cells[x+y*Cells].y : 0; i >= 0 && i < indices.Length;
+                i = indexed ? triNext[i/3] : i+3)
             {
                 int ia = indices[i];
                 float3 d = output[ia].position-origin;
@@ -86,11 +138,14 @@ namespace Blackheads.Face
             float3 x = normalizesafe(Point(plug.toe)-a);
             float3 z = normalizesafe(cross(x,Point(plug.side)-a));
             quaternion basis = new quaternion(new float3x3(x,cross(z,x),z));
-            int count = Patch(a,basis);
+            // A stacked body rests on wax. Its pitch follows the same three
+            // barycentric anchors, with no possible fibre contact at depth.
+            bool stacked = indexed && plug.depth > 0;
+            int count = stacked ? 0 : Patch(a,basis);
             float slope = 0, gap = 0;
             var grip = float3(0,0,plug.thickness);
             quaternion pitch = Unity.Mathematics.quaternion.identity;
-            for (int step = 0; step < 4; step++)
+            for (int step = 0; !stacked && step < 4; step++)
             {
                 pitch = Unity.Mathematics.quaternion.RotateY(-slope);
                 float2 low = 100, at = 0;
@@ -140,7 +195,13 @@ namespace Blackheads.Face
             float3 axisY = cross(axisZ,axisX);
             float3 mid = a+axisX*(.48f*plug.span);
             float height = plug.thickness*.24f*plug.blend;
-            for (int i = 0; i < output.Length; i++)
+            int2 cell = Cell(mid);
+            int2 lo = indexed ? max(0,cell-3) : int2(0);
+            int2 hi = indexed ? min(Cells-1,cell+3) : int2(0);
+            for (int y = lo.y; y <= hi.y; ++y)
+            for (int x = lo.x; x <= hi.x; ++x)
+            for (int i = indexed ? cells[x+y*Cells].x : 0; i >= 0 && i < output.Length;
+                i = indexed ? vertNext[i] : i+1)
             {
                 var v = output[i];
                 var d = v.position-mid;
@@ -153,9 +214,14 @@ namespace Blackheads.Face
 
         void FitPlugs()
         {
+            bool occupied = false;
+            for (int i = 0; i < plugs.Length; i++) occupied |= plugs[i].active != 0;
+            if (!occupied) return;
+            indexed = plugs.Length > 3;
+            if (indexed) Index();
             float pad = 0;
             for (int i = 0; i < plugs.Length; i++)
-                if (plugs[i].blend > 0) Cup(plugs[i]);
+                if (plugs[i].blend > 0 && (!indexed || plugs[i].depth == 0)) Cup(plugs[i]);
             for (int j = 0; j < plugs.Length; j++)
             {
                 var plug = plugs[j];
@@ -194,6 +260,11 @@ namespace Blackheads.Face
                 p.rotation = slerp(p.basis,p.rotation,p.blend);
                 plugs[j] = p;
             }
+            if (indexed)
+            {
+                Stamp(pad);
+                return;
+            }
             if (pad <= 0) return;
             for (int i = 0; i < output.Length; i++)
             {
@@ -207,6 +278,45 @@ namespace Blackheads.Face
                     r2 = min(r2,lengthsq(float2(dot(d,right),dot(d,up))));
                 }
                 v.position += axis*(pad*(1-smoothstep(3.6f,6.8f,sqrt(r2))));
+                output[i] = v;
+            }
+        }
+
+        // Minimum distance and projected contact shadow only within the
+        // footprint. No loop over all IDs at each fabric vertex or pixel.
+        void Stamp(float pad)
+        {
+            for (int j = 0; j < plugs.Length; j++)
+            {
+                var p = plugs[j];
+                if (p.active == 0 || (p.gap > Clearance && p.blend == 0)) continue;
+                bool shadow = p.blend > 0 && p.depth == 0;
+                if (!shadow && (pad <= 0 || p.depth > 0)) continue;
+                var a = p.blend > 0 ? Point(p.anchor) : p.support;
+                var segment = shadow ? Point(p.toe)-a : float3(0);
+                float inv = 1/max(.001f,lengthsq(segment));
+                int2 cell = Cell(a);
+                int2 lo = max(0,cell-4), hi = min(Cells-1,cell+4);
+                for (int y = lo.y; y <= hi.y; ++y)
+                for (int x = lo.x; x <= hi.x; ++x)
+                for (int i = cells[x+y*Cells].x; i >= 0; i = vertNext[i])
+                {
+                    var v = output[i];
+                    float3 d = v.position-a;
+                    if (pad > 0)
+                        feather[i] = min(feather[i],lengthsq(float2(dot(d,right),dot(d,up))));
+                    if (!shadow || samples[i].working == 0 || lengthsq(d) > 16) continue;
+                    float t = saturate(dot(segment,d)*inv);
+                    float u = lengthsq(d-t*segment)/max(.01f,p.thickness*p.thickness*.38f);
+                    v.shadow = max(v.shadow,p.blend*(.56f*exp(-1.2f*u)+.25f*exp(-.32f*u)));
+                    output[i] = v;
+                }
+            }
+            if (pad <= 0) return;
+            for (int i = 0; i < output.Length; i++)
+            {
+                var v = output[i];
+                v.position += axis*(pad*(1-smoothstep(3.6f,6.8f,sqrt(feather[i]))));
                 output[i] = v;
             }
         }

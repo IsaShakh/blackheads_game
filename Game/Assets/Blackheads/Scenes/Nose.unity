@@ -233,6 +233,10 @@ MonoBehaviour:
   skin: {fileID: 2100000, guid: 10eee240f790cf14a9e4c0032b90de12, type: 2}
   wax: {fileID: 2100000, guid: fcf84d0316e8cbd47b47fa01b901b47a, type: 2}
   metal: {fileID: 2100000, guid: f0c27dadeab34984ab3c22df983f9998, type: 2}
+  mode: 0
+  denseBindings: {fileID: 4900000, guid: 9ca9a550fcbde468c87f26ff3a420427, type: 3}
+  denseMaterial: {fileID: 2100000, guid: 501ebe36f9d720b4d919cdc1752bfd84, type: 2}
+  combined: 0
 --- !u!64 &76883004
 MeshCollider:
   m_ObjectHideFlags: 0

@@ -33,6 +33,7 @@ namespace Blackheads.Face
         public TissueAnchor Registration => Sheet.Ink;
         internal Vector3 Axis => Sheet.job.axis;
         internal Vector3 Centre => centre;
+        internal Vector3 SheetOrigin => (Vector3)Sheet.job.origin*.001f;
         internal Vector3 Right => Sheet.job.right;
         internal Vector3 Up => Sheet.job.up;
         public bool TryBind(Vector2 tissueMeters, out TissueAnchor anchor) => Sheet.TryBind(tissueMeters, out anchor);
@@ -42,10 +43,10 @@ namespace Blackheads.Face
 
         internal void Initialize(float radiusMeters = Radius)
         {
-            if (Sheet != null) return;
+            if (Sheet != null || loop.Session == null) return;
             tissue = input.GetComponentInChildren<TissueInput>(true);
             if (!tissue) tissue = TissueInput.Attach(input,loop.Session,loop.transform,surface,loop.Camera,radiusMeters);
-            Sheet = new TissueSheet(sheet,surface.sharedMesh);
+            Sheet = new TissueSheet(sheet,surface.sharedMesh,loop.Count);
             Transfer = new TissueTransfer(loop,Sheet,surface,tissue);
             var obj = new GameObject(Sheet.Mesh.name);
             obj.transform.SetParent(transform,false);
@@ -64,10 +65,15 @@ namespace Blackheads.Face
             material.SetVector("_Ink",new Vector4(point.x,point.y,marker ? 1 : 0,0));
         }
 
-        void LateUpdate() => Tick(Time.deltaTime);
+        void LateUpdate()
+        {
+            Tick(Time.deltaTime);
+            loop.Submit();
+        }
 
         internal void Tick(float dt)
         {
+            if (Sheet == null) return;
             if (marker != showRegistration) SetMarker();
             bool landed = tissue && Transfer.Register();
             if (!tissue || !tissue.isActiveAndEnabled || !input.isActiveAndEnabled ||
@@ -183,9 +189,11 @@ namespace Blackheads.Face
             inspecting = true;
             float blend = Ease(70,105,f)*(1-Ease(172,184,f));
             float detail = Transfer.Count == 0 ? 0 : Ease(108,142,f)*(1-Ease(169,182,f));
-            var focus = (Vector3)Sheet.job.origin*.001f;
+            var focus = SheetOrigin;
             if (detail > 0) focus = Vector3.Lerp(focus,Transfer.Focus(),detail);
-            loop.InspectTissue(focus,blend,Mathf.Lerp(.043f,Transfer.Count == 1 ? .009f : .017f,detail));
+            bool fit = loop.Layout != null;
+            float wide = fit ? Mathf.Clamp(.075f*loop.Camera.aspect,.034f,.038f) : .043f;
+            loop.InspectTissue(focus,blend,Mathf.Lerp(wide,Transfer.Count == 1 ? .009f : .017f,detail),fit);
         }
 
         void Draw(bool refresh, float peel, float f)
@@ -256,6 +264,10 @@ namespace Blackheads.Face
             Transfer.Disconnect();
             Sheet.Dispose();
             Sheet = null;
+            Transfer = null;
+            centre = default;
+            orientation = Quaternion.identity;
+            contactTime = releaseTime = pressure = lift = interruption = 0;
             if (Application.isPlaying)
             {
                 Destroy(material);

@@ -1,4 +1,5 @@
 {
     "name": "Blackheads.Face",
-    "references": ["Blackheads.Input", "Blackheads.Session", "Unity.InputSystem"]
+    "references": ["Blackheads.Input", "Blackheads.Session", "Unity.InputSystem",
+                   "Unity.Burst", "Unity.Mathematics", "Unity.Collections"]
 }

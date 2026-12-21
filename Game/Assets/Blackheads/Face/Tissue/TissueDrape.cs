@@ -1,0 +1,215 @@
+using Unity.Burst;
+using Unity.Collections;
+using Unity.Jobs;
+using Unity.Mathematics;
+using static Unity.Mathematics.math;
+
+namespace Blackheads.Face
+{
+    // One projection of the imported collider per change of contact frame, shared
+    // by all four plies. Coordinates in the working plane and heights are in mm.
+    [BurstCompile(CompileSynchronously = true)]
+    internal struct TissueDrape : IJob
+    {
+        internal const int Side = 129;
+        const float Step = .3125f;
+        const int Origin = Side / 2;
+
+        internal struct Sample
+        {
+            public float3 rest, press;
+            public float2 drag;
+            public float peel;
+        }
+
+        internal struct Vertex
+        {
+            public float3 position, normal;
+        }
+
+        [ReadOnly] public NativeArray<float3> skin;
+        [ReadOnly] public NativeArray<int> faces, indices;
+        [ReadOnly] public NativeArray<Sample> samples;
+        [ReadOnly] public NativeArray<short> modes;
+        [ReadOnly] public NativeArray<float> weights;
+        public NativeArray<Vertex> output;
+        public NativeArray<float3> projected;
+        public NativeArray<float> heights, smooth;
+        public float3 right, up, axis, centre;
+        public float pressure, lift, peel, frame;
+        public float2 velocity;
+        public float3x3 rotation;
+        public float3 origin;
+        public bool refresh, free;
+
+        public void Execute()
+        {
+            if (refresh) Project();
+            for (int i = 0; i < samples.Length; i++)
+            {
+                float3 p = free ? Airborne(i) : Contact(samples[i]);
+                output[i] = new Vertex { position = p };
+            }
+
+            // Weight by face direction so a 0.11 mm cut rim stays rounded
+            // beside a much larger panel. Normalize before converting to metres.
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                int a = indices[i], b = indices[i+1], c = indices[i+2];
+                Vertex x = output[a], y = output[b], z = output[c];
+                float3 n = normalizesafe(cross(y.position-x.position, z.position-x.position));
+                x.normal += n;
+                y.normal += n;
+                z.normal += n;
+                output[a] = x;
+                output[b] = y;
+                output[c] = z;
+            }
+            for (int i = 0; i < output.Length; i++)
+            {
+                Vertex v = output[i];
+                v.position *= .001f;
+                v.normal = normalizesafe(v.normal);
+                output[i] = v;
+            }
+        }
+
+        float3 Airborne(int i)
+        {
+            float3 p = samples[i].rest;
+            float2 bend = 0;
+            int k = (int)frame;
+            for (int j = 0; j < modes.Length / (2*samples.Length); j++)
+            {
+                int offset = 2*(j*samples.Length+i);
+                float w = lerp(weights[j*73+k], weights[j*73+min(72,k+1)], frame-k);
+                bend += w * new float2(modes[offset], modes[offset+1]);
+            }
+            p.xy += bend;
+            float3 point = origin + mul(rotation,p);
+            if (frame < 22)
+            {
+                float3 d = point-centre;
+                float2 xy = float2(dot(d,right),dot(d,up));
+                float h = Height(xy);
+                float rise = dot(d,axis)-p.y;
+                float width = .04f+.5f*smoothstep(3,8,length(xy));
+                float extra = max(0,width-abs(rise-h));
+                float margin = .036f+.15f*smoothstep(3,8,length(xy));
+                point += axis*(max(0,h-rise)+extra*extra/(4*width)+margin)*(1-smoothstep(0,22,frame));
+            }
+            return point;
+        }
+
+        float3 Contact(Sample s)
+        {
+            float3 p = s.rest + pressure*s.press;
+            float speed = length(velocity);
+            float2 direction = velocity / max(speed, .0001f);
+            float r = length(s.rest.xz);
+            float leading = smoothstep(2, 13, dot(s.rest.xz,direction));
+            float drag = lerp(s.drag.y, smoothstep(5,11,r)*(.2f+1.35f*leading),
+                1-saturate(direction.x));
+            p.xz -= s.drag.x*velocity;
+            p.y += drag * speed + peel*s.peel;
+
+            // Keep the accepted arc at the free edges. Only the pad follows
+            // concavities. A sloping envelope bridges creases too narrow for
+            // folded cloth and pushes the *entire* stack out at a high ridge.
+            // Spend some of the projected span on bending up the side of the
+            // nose. Integrate along a spoke instead of stretching the fibres
+            // vertically to cover a ridge. Identical warp for overlapping plies.
+            if (r > .25f)
+            {
+                float last = max(0,Height(0)-lift);
+                float excess = 0;
+                for (int j = 1; j <= 4; ++j)
+                {
+                    float h0 = max(0,Height(p.xz*(j*.25f))-lift);
+                    float slope = clamp(4*(h0-last)/r,-1.2f,1.2f);
+                    excess += 1-rsqrt(1+slope*slope);
+                    last = h0;
+                }
+                p.xz *= 1-.17f*excess*smoothstep(.25f,1.5f,r)*(1-smoothstep(0,4.5f,lift));
+            }
+            float h = Height(p.xz);
+            float sag = -min(3.6f, r*r/54);
+            float pad = lerp(max(-2.2f,h), sag, smoothstep(2.8f,7.8f,r));
+            float clearance = .036f + .15f*smoothstep(3,8,r);
+            float rest = lift + pressure*pad;
+            float width = .04f + .5f*smoothstep(3,8,r);
+            float d = max(0,width-abs(rest-h));
+            p.y += max(rest,h) + d*d/(4*width) + clearance;
+            return centre + right*p.x + up*p.z + axis*p.y;
+        }
+
+        float Height(float2 xy)
+        {
+            float2 cell = clamp(xy/Step + Origin, 0, Side-1.001f);
+            int2 ij = (int2)cell;
+            int a = ij.y*Side+ij.x;
+            float2 t = frac(cell);
+            return lerp(lerp(smooth[a],smooth[a+1],t.x),
+                        lerp(smooth[a+Side],smooth[a+Side+1],t.x),t.y);
+        }
+
+        void Project()
+        {
+            for (int i = 0; i < heights.Length; ++i) heights[i] = -30;
+            for (int i = 0; i < skin.Length; ++i)
+            {
+                float3 d = skin[i]*1000 - centre;
+                projected[i] = new float3(dot(d,right)/Step+Origin, dot(d,up)/Step+Origin, dot(d,axis));
+            }
+            for (int i = 0; i < faces.Length; i += 3)
+            {
+                float3 a = projected[faces[i]], b = projected[faces[i+1]], c = projected[faces[i+2]];
+                float3 u = b-a, v = c-a;
+                float det = u.x*v.y-u.y*v.x;
+                if (det >= -1e-7f) continue;
+                int2 lo = (int2)max(0,ceil(min(a.xy,min(b.xy,c.xy))));
+                int2 hi = (int2)min(Side-1,floor(max(a.xy,max(b.xy,c.xy))));
+                if (any(lo > hi)) continue;
+                float2 dx = new float2(v.y,-u.y)/det;
+                float2 dy = new float2(-v.x,u.x)/det;
+                for (int y = lo.y; y <= hi.y; y++)
+                for (int x = lo.x; x <= hi.x; x++)
+                {
+                    float2 w = (x-a.x)*dx + (y-a.y)*dy;
+                    if (any(w < -.00001f) || w.x+w.y > 1.00001f) continue;
+                    int at = y*Side+x;
+                    heights[at] = max(heights[at], a.z + w.x*u.z + w.y*v.z);
+                }
+            }
+
+            // Two chamfer sweeps bound the slope, including at the silhouette.
+            for (int i = 0; i < heights.Length; ++i) Propagate(i,1);
+            for (int i = heights.Length-1; i >= 0; --i) Propagate(i,-1);
+            for (int i = 0; i < heights.Length; ++i)
+            {
+                if (i < Side || i >= heights.Length-Side || i%Side == 0 || i%Side == Side-1)
+                    smooth[i] = heights[i];
+                else
+                {
+                    float average = .25f*(heights[i-1]+heights[i+1]+heights[i-Side]+heights[i+Side]);
+                    smooth[i] = max(heights[i], average);
+                }
+            }
+        }
+
+        void Propagate(int i, int dir)
+        {
+            const float fall = Step*1.08f;
+            int x = i%Side, row = i-Side*dir;
+            float h = heights[i];
+            if (x-dir >= 0 && x-dir < Side) h = max(h,heights[i-dir]-fall);
+            if (row >= 0 && row < heights.Length)
+            {
+                h = max(h,heights[row]-fall);
+                if (x > 0) h = max(h,heights[row-1]-1.4142f*fall);
+                if (x < Side-1) h = max(h,heights[row+1]-1.4142f*fall);
+            }
+            heights[i] = h;
+        }
+    }
+}

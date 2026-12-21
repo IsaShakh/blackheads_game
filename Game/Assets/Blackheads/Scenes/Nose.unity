@@ -194,6 +194,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: -927199367670048503, guid: ffbdfbf5176b43989d64a750d07c166a, type: 3}
       insertIndex: -1
       addedObject: {fileID: 76883003}
+    - targetCorrespondingSourceObject: {fileID: -927199367670048503, guid: ffbdfbf5176b43989d64a750d07c166a, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 76883005}
     - targetCorrespondingSourceObject: {fileID: 4251078734107553668, guid: ffbdfbf5176b43989d64a750d07c166a, type: 3}
       insertIndex: -1
       addedObject: {fileID: 76883004}
@@ -252,6 +255,24 @@ MeshCollider:
   m_Convex: 0
   m_CookingOptions: 30
   m_Mesh: {fileID: -312911464704855908, guid: ffbdfbf5176b43989d64a750d07c166a, type: 3}
+--- !u!114 &76883005
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 76883001}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6f5284758e65b364cb06be5a1321a547, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Blackheads.Face::Blackheads.Face.TissueView
+  loop: {fileID: 76883003}
+  input: {fileID: 662906643}
+  surface: {fileID: 76883004}
+  cotton: {fileID: 2100000, guid: 596c7987f1ea73445b5e7d4510e50d59, type: 2}
+  sheet: {fileID: 4900000, guid: f8f605a3db618bc4b96dd89210b68503, type: 3}
+  showRegistration: 0
 --- !u!1001 &662906642
 PrefabInstance:
   m_ObjectHideFlags: 0

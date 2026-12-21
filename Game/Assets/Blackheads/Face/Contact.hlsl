@@ -9,6 +9,7 @@ CBUFFER_START(UnityPerMaterial)
     float4 _Shapes[3]; // opening, recovery, depth (mm), radius (mm)
     float4 _PoreNormals[3]; // normal, Blender phase
     float _Part;     // skin, wax, steel
+    float4 _Tissue;  // head-local centre and soft occlusion on the display skin
 CBUFFER_END
 
 float Bell(float x) { return exp(-x * x); }
@@ -65,6 +66,9 @@ void Deform(inout float3 p, inout float3 n, float4 tangent, float4 profile, out 
     p -= axis * (press * .001);
     effect = float4(0,0,4,shade);
     if (_Part > .5) return;
+    float3 offset = (p - _Tissue.xyz)*1000 + float3(-1,1,0);
+    effect.w += _Tissue.w * (.35 * (1-smoothstep(4,16,length(offset)))
+                            + .22 * (1-smoothstep(2,7,length(offset))));
     if (profile.w > .5)
     {
         int i = clamp((int)profile.w - 1, 0, 2);

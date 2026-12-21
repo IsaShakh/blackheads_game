@@ -12,7 +12,8 @@ NOSE = HERE.parents[1]
 GAME = NOSE.parents[1] / "Game" / "Assets" / "Blackheads"
 NAMES = ("Bridge", "Tip", "Wing")
 FPS, TAKE = 60, 204
-DETACH, JOIN, TOUCH, REST = 56, 59, 67, 71
+DETACH, JOIN, TOUCH, REST = 56, 58, 66, 70
+LIFT = DETACH+1
 WIDTH, HEIGHT = 620, 720
 Z = Vector((0, 0, 1))
 
@@ -34,7 +35,9 @@ def hold(cancel=None, fps=FPS):
     for frame in range(1, TAKE*fps//FPS):
         row = rows[frame-1] if frame <= len(rows) else None
         cancelled = cancel and frame*FPS >= cancel*fps
-        if row and row["released"] == "0" and not cancelled:
+        # Lift the tool on the first step AFTER the one-shot detach event.
+        # Let the skin rebound with LoopView's normal 0.16 s release.
+        if row and row["released"] == "0" and not cancelled and event is None:
             align, force = float(row["alignment"]), float(row["pressure"])
             effort += align*force*dt
             pressure = min(force, pressure+dt/.43)
@@ -128,57 +131,50 @@ def bpy_normal(point, vertices):
                                  *(v.normal for v in vertices)).normalized()
 
 
-# In the pore tangent plane, choose a visible patch beyond the annulus and
-# the direction in which the dark cap tips. Height and pitch come from the mesh.
-PATCH = {"Bridge": (-2.68, 3.87, 130), "Tip": (-3.09, 3.86, 110),
-         "Wing": (-3.24, 3.9, 70)}
+# Tangent heading, roll (degrees) and offset of the narrow pole (mm).
+# The pole covers part of the opening. The next rings bear on the lip.
+LIP = {"Bridge": (150, 0, .150), "Tip": (120, 0, .193), "Wing": (132, 25, .230)}
 
 
-def landing(anchor, surface, points, centre):
-    x, y, heading = PATCH[anchor.name]
+def landing(anchor, surface, points):
+    heading, roll, distance = LIP[anchor.name]
     m = anchor.matrix_world
     axis = m.to_3x3() @ Z
     sweep = Vector((cos(radians(heading)), sin(radians(heading)), 0))
-    # Make the long axis nearly tangential, then rock about a transverse axis
-    # until both the taper and the body are supported by the actual triangles.
-    flat = (points[-1]-points[0]).rotation_difference(sweep)
-    roll = Z.cross(sweep)
+    tilt = Z.cross(sweep)
+    flat = Quaternion(sweep, radians(roll)) @ (points[-1]-points[0]).rotation_difference(sweep)
+    root = distance*sweep
 
     def pose(pitch):
-        q = Quaternion(roll, pitch) @ flat
-        offsets = [q @ (p-centre) for p in points]
+        q = Quaternion(tilt, pitch) @ flat
         heights = []
-        for off in offsets:
-            p = m @ (Vector((x, y, 0))+off)
-            _, _, _, distance = surface.ray_cast(p+8*axis, -axis, 16)
-            heights.append(8-distance)
+        for v in points:
+            pos = m @ (root+q @ (v-points[0]))
+            _, _, _, depth = surface.ray_cast(pos+6*axis, -axis, 12)
+            heights.append(6-depth)
         # Mesh order from pores.plug_mesh: root, 15 rings of 32, tip.
-        first = max(heights[:129])
-        second = max(heights[193:])
-        return q, max(heights), first-second
+        return q, max(heights), max(heights[:129])-max(heights[193:])
 
-    lo, hi = -1.05, 1.05
+    low, high = -.95, .95
     for _ in range(22):
-        mid = (lo+hi)/2
-        if pose(mid)[2] > 0:
-            lo = mid
+        pitch = (low+high)*.5
+        final, height, balance = pose(pitch)
+        if balance > 0:
+            low = pitch
         else:
-            hi = mid
-    rotation, height, balance = pose(mid)
+            high = pitch
     assert abs(balance) < 1e-5
-    # Reserve 0.15 micrometres for rounding of keys and mesh coordinates.
-    center = Vector((x, y, height+.00015))
-    # A small tilt brings the heavy end down first. The last few degrees
-    # turn about the contact, so there is no horizontal settling slide.
-    initial = Quaternion(roll, mid+radians(6)) @ flat
-    # Pick the bearing vertex on the thick end, including triangle slope.
+    root.z = height+.00055
+
     def gap(i):
-        p = m @ (center+rotation @ (points[i]-centre))
+        p = m @ (root+final @ (points[i]-points[0]))
         return surface.find_nearest(p)[3]
-    pivot = min(range(193, len(points)), key=gap)
-    touch = center+rotation @ (points[pivot]-centre)
-    assert gap(pivot) < .0002 and min(map(gap, range(129))) < .0002
-    return rotation, center, initial, pivot, touch
+
+    # Keep the heavy end planted through the last few degrees of settling.
+    pivot = min(range(289, len(points)), key=gap)
+    assert gap(pivot) < .0006 and min(map(gap, range(129))) < .0006
+    impact = Quaternion(tilt, pitch+radians(4)) @ flat
+    return final, root, impact, points[pivot]-points[0]
 
 
 def animate(obj, surface, offset, phases):
@@ -187,7 +183,6 @@ def animate(obj, surface, offset, phases):
         obj.driver_remove(field)
         setattr(obj, field, False)
     keys = obj.data.shape_keys
-    phase = phases[JOIN][0]
     for name in ("Release", "ClearLip"):
         data = keys.key_blocks[name]
         data.driver_remove("value")
@@ -198,37 +193,27 @@ def animate(obj, surface, offset, phases):
     bpy.context.scene.frame_set(offset+JOIN)
     dg = bpy.context.evaluated_depsgraph_get()
     points = [v.co.copy() for v in obj.evaluated_get(dg).data.vertices]
-    centre = sum(points, Vector())/len(points)
-    final, target, impact, pivot, contact = landing(anchor, surface, points, centre)
+    final, root, impact, arm = landing(anchor, surface, points)
     obj.rotation_mode = "QUATERNION"
-    # Derivative in mm/frame of the two translations still active at the splice.
-    def speed(name, a, b):
-        u = (phase-a)/(b-a)
-        delta = keys.key_blocks[name].data[0].co-keys.key_blocks["Basis"].data[0].co
-        return delta*(6*u*(1-u)*.5/(FPS*(b-a)))
-    velocity = speed("Release", .76, .82)+speed("ClearLip", .735, .785)
-    arm = points[pivot]-centre
+    # Stop the previous lateral ejection. The tip pivots close to the pore,
+    # retaining just the residual lift of the root as it clears the rim.
+    contact = root+final @ arm
+    start = points[0]
     end = contact-impact @ arm
-    print(anchor.name, "join", centre, velocity, "touch", end, "rest", target, "pivot", pivot)
+    print(anchor.name, "start", start, "contact", contact, "root", root)
     for step in range(4*(REST-JOIN)+1):
         f = JOIN+step/4
         if f < TOUCH:
             u = (f-JOIN)/(TOUCH-JOIN)
-            # Quadratic arc with the original velocity at lift-off. Slow the
-            # tangential component at impact as the plug rolls onto its side.
-            tangent = velocity*(TOUCH-JOIN)
-            c = centre+tangent*u+(end-centre-tangent)*u*u
-            # The first contact absorbs the remaining normal impulse.
-            c.z -= (tangent.z-2*(end.z-centre.z))*.70*u**12*(1-u)
-            for i in (0, 1):
-                c[i] += (2*(end[i]-centre[i])-tangent[i]) * u*u*(1-u)
-            q = Quaternion().slerp(impact, u*u*(2-u))
+            q = Quaternion().slerp(impact, ease(0, 1, u))
+            p = start.lerp(end, 1-(1-u)**3)
+            p.z = start.z+(end.z-start.z)*ease(0, 1, u)+.70*u*(1-u)**5
         else:
             u = (f-TOUCH)/(REST-TOUCH)
             q = impact.slerp(final, 1-(1-u)**3)
-            c = contact-q @ arm
+            p = contact-q @ arm
         obj.rotation_quaternion = q
-        obj.location = c-q @ centre
+        obj.location = p-q @ start
         for field in ("location", "rotation_quaternion"):
             obj.keyframe_insert(field, frame=offset+f)
-    return anchor.matrix_world @ target
+    return anchor.matrix_world @ ((root+contact)*.5)

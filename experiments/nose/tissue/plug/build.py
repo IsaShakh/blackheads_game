@@ -10,7 +10,7 @@ from mathutils import Vector
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from flight import (NOSE, NAMES, FPS, TAKE, DETACH, JOIN, TOUCH, REST, WIDTH, HEIGHT,
+from flight import (NOSE, NAMES, FPS, TAKE, DETACH, JOIN, TOUCH, REST, LIFT, WIDTH, HEIGHT,
                     hold, ease, rim, animate, base_surface, action_curves)
 
 
@@ -23,17 +23,15 @@ def camera(scene, anchor, offset, target):
     data.display_size = 1
     scene.timeline_markers.new(anchor.name, frame=offset).camera = cam
     for f in range(TAKE):
-        pan = ease(41, 81, f)
+        pan = ease(69, 108, f)
         turn = ease(84, 127, f)
         end = ease(132, 193, f)
         angle = radians(45*(1-turn)+60*end)
         eye = Vector((sin(angle), -cos(angle), 0))
-        centre = anchor.location.lerp(target, .13+.37*pan)
-        follow = {"Bridge": .28, "Tip": .95, "Wing": .13}[anchor.name]
-        shift = follow*ease(44, 61, f)*(1-ease(63, 80, f))
-        cam.location = centre+eye*65 - shift*Vector((cos(angle), sin(angle), 0))
+        centre = anchor.location.lerp(target, .25+.75*pan)
+        cam.location = centre+eye*65
         cam.rotation_euler = (-eye).to_track_quat("-Z", "Y").to_euler()
-        data.ortho_scale = 8.6+1.6*ease(46, 62, f)-1.4*ease(76, 120, f)
+        data.ortho_scale = 7.6-3.3*pan
         for field in ("location", "rotation_euler"):
             cam.keyframe_insert(field, frame=offset+f)
         data.keyframe_insert("ortho_scale", frame=offset+f)
@@ -74,7 +72,13 @@ def build(folder, cancel):
         wire, press = rim(scene, anchor, surface, steel)
         indent = skin.data.shape_keys.key_blocks[name]
         indent.driver_remove("value")
-        end = cancel or 73
+        if not cancel:
+            # Release the shallow depression under the root along with the
+            # pressure. Preserve the actual cavity and its slow closure.
+            hollow = skin.data.shape_keys.key_blocks["Hollow."+name]
+            curve = hollow.id_data.animation_data.drivers.find(hollow.path_from_id("value"))
+            curve.driver.expression += f"*(1-smoothstep({phases[JOIN][0]},{phases[TOUCH][0]},p))"
+        end = cancel or LIFT
         for f, (phase, depth, _) in enumerate(phases):
             controls[name] = phase
             controls.keyframe_insert(f'["{name}"]', frame=offset+f)
@@ -82,7 +86,9 @@ def build(folder, cancel):
                 for key in (indent, press):
                     key.value = depth
                     key.keyframe_insert("value", frame=offset+f)
-                wire.location = (anchor.matrix_world.to_3x3() @ Vector((6, -13, 6))) * ease(end, end+12, f)
+                lift = 4*ease(end-1, end+6, f)
+                side = ease(end+3, end+12, f)
+                wire.location = anchor.matrix_world.to_3x3() @ Vector((8*side, -13*side, lift+2*side))
                 wire.keyframe_insert("location", frame=offset+f)
         for f, hidden in [(-1, True), (0, False), (end+12, True)]:
             for field in ("hide_viewport", "hide_render"):
@@ -93,7 +99,7 @@ def build(folder, cancel):
         if i == 0:
             scene.camera = cam
         marks = [(cancel, "Отмена")] if cancel else [
-            (DETACH, "Отрыв"), (JOIN, "Полёт"), (TOUCH, "Касание"), (REST, "Покой")]
+            (DETACH, "Отрыв"), (JOIN, "Наклон"), (TOUCH, "Касание"), (REST, "Покой")]
         for f, title in marks+[(127, "0°"), (193, "60°")]:
             scene.timeline_markers.new(name+" · "+title, frame=offset+f)
     for curve in action_curves():

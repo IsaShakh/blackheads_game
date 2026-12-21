@@ -21,6 +21,7 @@ from build import build
 sys.path.append(str(NOSE))
 from check_export import compare, FACE
 from check_scene import coordinates
+from pores import PORES
 
 
 def read(path):
@@ -125,7 +126,9 @@ def inspect(path, ref, write):
         assert plug.parent == anchor and len(plug.data.vertices) == 482
         triangles = [t.vertices[:] for t in plug.data.loop_triangles]
         rendered = []
-        gaps = []
+        gaps, tip_gaps, offsets = [], [], []
+        local = anchor.matrix_world.inverted()
+        radius = PORES[name][3]
         margin = 1e6
         ray_error = source_error = shape_error = drift = 0.
         for f in samples():
@@ -181,6 +184,9 @@ def inspect(path, ref, write):
                 rim = wire.evaluated_get(graph)
                 metal = BVHTree.FromPolygons(world(rim), [p.vertices[:] for p in rim.data.polygons])
                 assert not tree.overlap(metal), (name, f, "wire crossing")
+            # The narrow pole stays over the opening throughout the fall.
+            offsets.append((local @ Vector(xyz[0])).xy.length)
+            assert offsets[-1] < radius, (name, f, offsets[-1])
             gap = min(visible_skin.find_nearest(v)[3] for v in xyz)
             if f < TOUCH:
                 assert gap > .001, (name, f, "premature contact", gap)
@@ -189,15 +195,15 @@ def inspect(path, ref, write):
                 assert gap < .001, (name, f, "floating", gap)
                 if f == TOUCH:
                     assert min(visible_skin.find_nearest(v)[3] for v in xyz[:129]) > .05
-            # The bearing is outside the indentation. The tapered end can
-            # span its edge until the skin rebounds (Bridge, steps 71..81).
             if f >= REST:
+                assert offsets[-1] < .48*radius
                 assert min(collider.find_nearest(v)[3] for v in xyz[:129]) < .001
-                taper = min(visible_skin.find_nearest(v)[3] for v in xyz[:129])
-                if f == REST:
-                    taper_at_rest = taper
-                assert taper < .001 or (phases[int(f)][1] > 0 and taper < .005)
+                taper, v = min((visible_skin.find_nearest(v)[3], j) for j, v in enumerate(xyz[:129]))
+                tip_gaps.append(taper)
+                assert taper < .001, (name, f, "taper gap", taper)
             if f == REST:
+                bearing = (local @ Vector(xyz[v])).xy.length
+                assert .85*radius < bearing < 1.10*radius, (name, f, "lip", bearing)
                 point, support = contact(collider, xyz)
                 frozen[i] = xyz
                 rows.append([i+1, name, *point])
@@ -212,12 +218,13 @@ def inspect(path, ref, write):
         steps = np.diff(np.array(rendered), axis=0)
         step = np.linalg.norm(steps, axis=2).max()
         accel = np.linalg.norm(np.diff(steps, axis=0), axis=2).max()
-        assert step < 1.5 and accel < 1.5, (name, step, accel)
+        assert step < .6 and accel < .35, (name, step, accel)
         assert np.all(np.diff(np.linalg.norm(steps[TOUCH:REST], axis=2).max(axis=1)) <= 0)
         assert np.allclose(rendered[REST:], rendered[REST], atol=1e-6, rtol=0)
         results[name] = {k: round(float(v), 9) for k, v in dict(
             source=source_error, shape=shape_error, drift=drift, step=step, accel=accel,
-            min_gap=min(gaps), max_gap=max(gaps), taper=taper_at_rest,
+            min_gap=min(gaps), max_gap=max(gaps), taper=max(tip_gaps),
+            pole=offsets[-1], farthest=max(offsets), bearing=bearing,
             ray=ray_error, margin_px=margin).items()}
         print(name, results[name], rows[-1], flush=True)
     stream = io.StringIO()

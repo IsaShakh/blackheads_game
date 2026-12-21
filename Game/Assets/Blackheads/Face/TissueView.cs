@@ -4,7 +4,7 @@ using Unity.Mathematics;
 
 namespace Blackheads.Face
 {
-    // One observer of the pose owned by Tools. No ray routing or pickup state.
+    // One observer of the pose and pickup events owned by Tools.
     [DefaultExecutionOrder(100)]
     [DisallowMultipleComponent]
     public sealed class TissueView : MonoBehaviour
@@ -20,6 +20,8 @@ namespace Blackheads.Face
         MeshRenderer cloth;
         Material material;
         internal TissueSheet Sheet { get; private set; }
+        internal TissueTransfer Transfer { get; private set; }
+        internal const float Radius = .0035f;
         Vector3 centre;
         Quaternion orientation;
         Vector2 drift;
@@ -30,18 +32,21 @@ namespace Blackheads.Face
         public bool ShowRegistration { get => showRegistration; set => showRegistration = value; }
         public TissueAnchor Registration => Sheet.Ink;
         internal Vector3 Axis => Sheet.job.axis;
+        internal Vector3 Centre => centre;
+        internal Vector3 Right => Sheet.job.right;
         internal Vector3 Up => Sheet.job.up;
         public bool TryBind(Vector2 tissueMeters, out TissueAnchor anchor) => Sheet.TryBind(tissueMeters, out anchor);
         public Vector3 Resolve(TissueAnchor anchor, out Vector3 normal) => Sheet.Resolve(anchor, out normal);
 
         void Start() => Initialize();
 
-        internal void Initialize()
+        internal void Initialize(float radiusMeters = Radius)
         {
             if (Sheet != null) return;
             tissue = input.GetComponentInChildren<TissueInput>(true);
-            if (!tissue) tissue = TissueInput.Attach(input,loop.Session,loop.transform,surface,loop.Camera);
+            if (!tissue) tissue = TissueInput.Attach(input,loop.Session,loop.transform,surface,loop.Camera,radiusMeters);
             Sheet = new TissueSheet(sheet,surface.sharedMesh);
+            Transfer = new TissueTransfer(loop,Sheet,surface,tissue);
             var obj = new GameObject(Sheet.Mesh.name);
             obj.transform.SetParent(transform,false);
             obj.AddComponent<MeshFilter>().sharedMesh = Sheet.Mesh;
@@ -64,26 +69,54 @@ namespace Blackheads.Face
         internal void Tick(float dt)
         {
             if (marker != showRegistration) SetMarker();
+            bool landed = tissue && Transfer.Register();
             if (!tissue || !tissue.isActiveAndEnabled || !input.isActiveAndEnabled ||
                 input.Router.Mode != GestureMode.Tool || input.Router.SelectedTool != ToolKind.Tissue)
             {
                 Hide();
                 return;
             }
-            if (tissue.Pose is TissuePose pose) Touch(pose,dt);
+            if (Transfer.Pending) Touch(Transfer.Centre,Transfer.Normal,dt,true);
+            else if (tissue.Pose is TissuePose pose) Touch(pose.Center,pose.Normal,dt,landed);
             else if (Visible) Release(dt);
         }
 
-        void Touch(TissuePose pose, float dt)
+        void Touch(Vector3 next, Vector3 normal, float dt, bool refresh)
         {
-            var next = pose.Center;
+            // A second pass can start while the pad is still pressed down.
+            // Resume the same compression instead of replaying the 4.5 mm drop.
+            if (!touching && Visible && !inspecting && lift < .05f &&
+                (next-centre).sqrMagnitude < .008f*.008f)
+            {
+                touching = true;
+                float lo = .12f, hi = .38f;
+                for (int i = 0; i < 10; i++)
+                {
+                    float t = (lo+hi)*.5f;
+                    if (Ease(.12f,.38f,t) < pressure) lo = t;
+                    else hi = t;
+                }
+                contactTime = lo;
+                refresh = true;
+            }
             // A silhouette can put the next ray on the far cheek for a few
             // frames. Never carry the pad through the head on such a jump.
             if (touching && (next-centre).sqrMagnitude > .008f*.008f)
             {
-                interruption += dt;
-                if (interruption < .10f) return;
-                Hide();
+                var through = Vector3.MoveTowards(centre,next,.052f*dt);
+                if ((Transfer.Pending || Transfer.Count > 0) && (next-centre).sqrMagnitude < .023f*.023f &&
+                    Transfer.Project(through,Axis,out var step,out var local) &&
+                    (next-step).sqrMagnitude < (next-centre).sqrMagnitude)
+                {
+                    next = step;
+                    normal = local;
+                }
+                else
+                {
+                    interruption += dt;
+                    if (interruption < .10f) return;
+                    Hide(false);
+                }
             }
             interruption = 0;
             // Tilt the stack by less than the local triangle: at the alar
@@ -94,12 +127,12 @@ namespace Blackheads.Face
             // The broad normal at the transition into the cheek is tilted
             // upwards. This keeps both lips of the fold below the free edges.
             var outward = new Vector3(Mathf.Clamp(next.x*48,-.72f,.72f),.37f*side,-1).normalized;
-            Vector3 axis = Vector3.Slerp(outward,pose.Normal,.46f*(1-side));
+            Vector3 axis = Vector3.Slerp(outward,normal,.46f*(1-side));
             var target = Quaternion.LookRotation(-axis,transform.InverseTransformDirection(loop.Camera.transform.up));
             bool first = !touching;
             if (first)
             {
-                Hide();
+                if (Visible) Hide(false);
                 nearClip = loop.Camera.nearClipPlane;
                 loop.Camera.nearClipPlane = Mathf.Min(.001f,nearClip);
                 cloth.enabled = touching = true;
@@ -114,14 +147,18 @@ namespace Blackheads.Face
             if (drift.sqrMagnitude < 1e-6f) drift = default;
             bool rotate = Quaternion.Angle(orientation,target) > .05f;
             bool moved = !next.Equals(centre);
-            if (!first && !rotate && !moved && drift == Vector2.zero && contactTime >= .38f) return;
+            if (!refresh && !first && !rotate && !moved && drift == Vector2.zero && contactTime >= .38f) return;
             if (rotate) orientation = Quaternion.Slerp(orientation,target,blend);
             centre = Vector3.MoveTowards(centre,next,.052f*dt);
             contactTime += dt;
             // A fast swipe needs the pad down sooner than a stationary press.
             if (moved) contactTime += dt*drift.magnitude*2;
+            // Switching tools during flight is legal. The pad can approach,
+            // but must leave room for the plug until it settles.
+            if (Transfer.InFlightNear(centre)) contactTime = Mathf.Min(contactTime,.029f);
             lift = 4.5f*(1-Ease(0,.12f,contactTime));
             pressure = Ease(.12f,.38f,contactTime);
+            if (!first) Transfer.Approach(dt,centre,pressure);
             Draw(first || moved || rotate,0,0);
         }
 
@@ -136,7 +173,7 @@ namespace Blackheads.Face
             }
             // Source timeline, 24 fps. Release begins at frame 48.
             float f = 48 + (releaseTime += dt)*24;
-            if (f >= 184 || (releasePressure == 0 && f >= 73)) { Hide(); return; }
+            if (f >= 184 || (releasePressure == 0 && Transfer.Count == 0 && f >= 73)) { Hide(); return; }
             drift *= Mathf.Exp(-dt/.065f);
             pressure = releasePressure*(1-Ease(48,64,f));
             lift = Mathf.Lerp(releaseHeight,4.5f,Ease(55,73,f));
@@ -145,7 +182,10 @@ namespace Blackheads.Face
             if (f < 70) return;
             inspecting = true;
             float blend = Ease(70,105,f)*(1-Ease(172,184,f));
-            loop.InspectTissue((Vector3)Sheet.job.origin*.001f,blend);
+            float detail = Transfer.Count == 0 ? 0 : Ease(108,142,f)*(1-Ease(169,182,f));
+            var focus = (Vector3)Sheet.job.origin*.001f;
+            if (detail > 0) focus = Vector3.Lerp(focus,Transfer.Focus(),detail);
+            loop.InspectTissue(focus,blend,Mathf.Lerp(.043f,Transfer.Count == 1 ? .009f : .017f,detail));
         }
 
         void Draw(bool refresh, float peel, float f)
@@ -178,6 +218,7 @@ namespace Blackheads.Face
                 job.frame = Mathf.Clamp(f-73,0,72);
             }
             Sheet.Upload();
+            if (Transfer.Count > 0) Transfer.Show(material);
             loop.TissueShadow(centre,(1-Ease(0,7,lift))*(1-Ease(73,92,f)));
         }
 
@@ -187,9 +228,10 @@ namespace Blackheads.Face
             return x*x*x*(10+x*(6*x-15));
         }
 
-        void Hide()
+        void Hide(bool interrupt = true)
         {
             interruption = 0;
+            if (interrupt && Transfer != null && (Visible || Transfer.Pending)) Transfer.Hide();
             if (!Visible) return;
             cloth.enabled = touching = false;
             drift = default;
@@ -211,6 +253,7 @@ namespace Blackheads.Face
         {
             Hide();
             if (Sheet == null) return;
+            Transfer.Disconnect();
             Sheet.Dispose();
             Sheet = null;
             if (Application.isPlaying)

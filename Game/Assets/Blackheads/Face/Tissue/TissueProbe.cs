@@ -45,14 +45,32 @@ namespace Blackheads.Face
                 Array.IndexOf(Environment.GetCommandLineArgs(),"-tissue30") >= 0 ? 30 : 0;
             const int count = 240;
             var frames = new double[count];
-            for (int pass = 0; pass <= 1; pass++)
+            bool transfer = Array.IndexOf(Environment.GetCommandLineArgs(),"-transferBench") >= 0;
+            for (int pass = 0; pass <= (transfer ? 2 : 1); pass++)
             {
+                if (pass == 2)
+                {
+                    Vector2 tip = loop.Camera.WorldToScreenPoint(centre);
+                    void Touch(Phase phase) => router.Handle(-1,phase,tip,Time.realtimeSinceStartupAsDouble);
+                    Touch(Phase.Ended);
+                    router.SelectTool(ToolKind.Loop);
+                    yield return null;
+                    Touch(Phase.Began);
+                    while (!loop.Pore(2).Detached) yield return null;
+                    Touch(Phase.Ended);
+                    while (!loop.Session.TryGetLoosePosition(2,out _)) yield return null;
+                    router.SelectTool(ToolKind.Tissue);
+                    tip = loop.Camera.WorldToScreenPoint(loop.Pore(2).Flight.Support);
+                    Touch(Phase.Began);
+                    while (!loop.Pore(2).Carried) yield return null;
+                    Debug.Log($"A22 carried score {loop.Session.Score}, pickups {loop.Session.CollectedCount}");
+                }
                 double draws = 0, tris = 0, gpuNs = 0, cpuNs = 0;
                 var clock = System.Diagnostics.Stopwatch.StartNew();
                 Debug.Log($"A2.1 start pass {pass}");
                 for (int i = -90; i < count; ++i)
                 {
-                    if (pass == 1)
+                    if (pass > 0)
                     {
                         var point = centre + Vector3.right*(.006f*Mathf.Sin(.06f*i));
                         router.Handle(-1,i == -90 ? Phase.Began : Phase.Moved,

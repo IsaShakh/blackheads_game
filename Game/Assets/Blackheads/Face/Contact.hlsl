@@ -1,5 +1,6 @@
 #ifndef BLACKHEADS_CONTACT_INCLUDED
 #define BLACKHEADS_CONTACT_INCLUDED
+#include "PlugShadow.hlsl"
 
 // All three parts are in the same head-local space. Geometry uses metres,
 // while the curve parameters below are in the artist's millimetres.
@@ -10,6 +11,7 @@ CBUFFER_START(UnityPerMaterial)
     float4 _PoreNormals[3]; // normal, Blender phase
     float _Part;     // skin, wax, steel
     float4 _Tissue;  // head-local centre and soft occlusion on the display skin
+    float4 _Feet[3], _Caps[3];
 CBUFFER_END
 
 float Bell(float x) { return exp(-x * x); }
@@ -59,6 +61,11 @@ float PressureAt(float3 p, float3 n, out float3 tilt, out float shade)
 void Deform(inout float3 p, inout float3 n, float4 tangent, float4 profile, out float4 effect)
 {
     bool wire = _Part > 1.5;
+    if (_Part > .5 && !wire && _PoreNormals[clamp((int)profile.w-1,0,2)].w > .74)
+    {
+        effect = 0;
+        return;
+    }
     float3 axis = wire ? tangent.xyz : n;
     float3 tilt;
     float shade;
@@ -69,6 +76,10 @@ void Deform(inout float3 p, inout float3 n, float4 tangent, float4 profile, out 
     float3 offset = (p - _Tissue.xyz)*1000 + float3(-1,1,0);
     effect.w += _Tissue.w * (.35 * (1-smoothstep(4,16,length(offset)))
                             + .22 * (1-smoothstep(2,7,length(offset))));
+    float occlusion = 0;
+    [unroll] for (int j=0; j<3; ++j)
+        occlusion = max(occlusion,PlugShadow(p,_Feet[j],_Caps[j]));
+    effect.w += (1-effect.w)*occlusion;
     if (profile.w > .5)
     {
         int i = clamp((int)profile.w - 1, 0, 2);
@@ -89,6 +100,9 @@ void Deform(inout float3 p, inout float3 n, float4 tangent, float4 profile, out 
         float dist = profile.z * .965 * shape.w;
         float hollow = .33*shape.w*Bell(dist/width)*shape.x*(1-.76*shape.y);
         float lip = (.018 + .022 * shape.x) * (1 - .82 * shape.y) * Bell((r-1.11)/.24);
+        float relax = 1-smoothstep(.765,.831667,phase);
+        hollow *= relax;
+        lip *= relax;
         p -= z * ((wall.x + hollow - lip) * .001);
         tilt += gradient * ((wall.y + 2*lip*(r-1.11)/(.24*.24)) / scale
             - 2 * hollow * dist * .965 * shape.w / (width * width));

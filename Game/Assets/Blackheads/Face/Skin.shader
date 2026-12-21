@@ -89,9 +89,11 @@ Shader "Blackheads/Skin"
             {
                 float light = .46 + .74*saturate(dot(n,key)) + .29*saturate(dot(n,fill))
                     + .33*saturate(dot(n,rim));
-                float spec = .086*Spec(n,view,key,21) + .032*Spec(n,view,fill,35);
+                float spec = .086*Spec(n,view,key,21) + .032*Spec(n,view,fill,35)
+                    + .09*Spec(n,view,key,76) + .053*Spec(n,view,rim,34);
                 float3 wax = i.pigment.rgb * float3(.97,1.04,1.36);
-                return half4(wax * light + spec + .014, 1);
+                float edge = saturate(dot(n,view));
+                return half4((wax * light + .014)*(.76+.24*edge) + spec, 1);
             }
 
             float3 albedo = SAMPLE_TEXTURE2D(_Albedo,sampler_Albedo,i.uv).rgb;

@@ -55,6 +55,9 @@ namespace Blackheads.Face
             {
                 job.samples = Buffer<TissueDrape.Sample>(count);
                 job.output = Buffer<TissueDrape.Vertex>(count);
+                job.plugs = Buffer<TissueDrape.Plug>(3);
+                job.wax = Buffer<float3>(3*TissueDrape.PlugSize);
+                job.patch = Buffer<TissueDrape.Triangle>(faces);
                 job.indices = Buffer<int>(faces*3);
                 job.modes = Buffer<short>(modes*count*2);
                 job.weights = Buffer<float>(modes*73);
@@ -68,10 +71,11 @@ namespace Blackheads.Face
                 {
                     var p = new TissueDrape.Sample { rest = Read(), press = Read(),
                         drag = new float2(file.ReadSingle(),file.ReadSingle()), peel = file.ReadSingle() };
-                    job.samples[i] = p;
                     var n = Read();
                     reference[i].rest = new Vector4(p.rest.x,p.rest.y,p.rest.z,file.ReadSingle());
                     reference[i].normal = new Vector4(n.x,n.y,n.z,file.ReadSingle());
+                    p.working = reference[i].normal.w;
+                    job.samples[i] = p;
                 }
                 var triangles = new int[faces*3];
                 for (int i = 0; i < triangles.Length; i++) triangles[i] = file.ReadUInt16();
@@ -137,6 +141,9 @@ namespace Blackheads.Face
         public void Dispose()
         {
             job.samples.Dispose();
+            job.plugs.Dispose();
+            job.wax.Dispose();
+            job.patch.Dispose();
             job.output.Dispose();
             job.indices.Dispose();
             job.modes.Dispose();

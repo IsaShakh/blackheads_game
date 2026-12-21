@@ -9,7 +9,7 @@ namespace Blackheads.Face
     // One projection of the imported collider per change of contact frame, shared
     // by all four plies. Coordinates in the working plane and heights are in mm.
     [BurstCompile(CompileSynchronously = true)]
-    internal struct TissueDrape : IJob
+    internal partial struct TissueDrape : IJob
     {
         internal const int Side = 129;
         const float Step = .3125f;
@@ -19,7 +19,7 @@ namespace Blackheads.Face
         {
             public float3 rest, press;
             public float2 drag;
-            public float peel;
+            public float peel, working;
         }
 
         internal struct Vertex
@@ -50,6 +50,8 @@ namespace Blackheads.Face
                 float3 p = free ? Airborne(i) : Contact(samples[i]);
                 output[i] = new Vertex { position = p };
             }
+
+            FitPlugs();
 
             // Weight by face direction so a 0.11 mm cut rim stays rounded
             // beside a much larger panel. Normalize before converting to metres.

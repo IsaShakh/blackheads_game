@@ -98,7 +98,10 @@ namespace Blackheads.Tests
             Assert.AreEqual(56, frame);
             Assert.IsTrue(renderer.enabled);
             for (int i = 0; i < 16; ++i) loop.Tick(Dt);
-            Assert.IsFalse(renderer.enabled);
+            Assert.IsTrue(renderer.enabled, "The original plug must survive the old hide phase");
+            var landing = t.Plug.localToWorldMatrix;
+            Assert.That(Vector3.Distance(landing.MultiplyPoint3x4(mesh.bounds.center),t.Position),
+                Is.InRange(.0005f,.002f));
             Assert.That(active.Recovery, Is.Zero);
             Assert.That(loop.Pressure, Is.EqualTo(1));
             router.Handle(-1, Phase.Ended, Vector2.zero, 1.2);
@@ -116,7 +119,9 @@ namespace Blackheads.Tests
             Aim(id, angle);
             for (int i = 0; i < 80; ++i) loop.Tick(Dt);
             Assert.That(loop.Session.Score, Is.EqualTo(1));
-            Assert.IsFalse(renderer.enabled);
+            Assert.IsTrue(renderer.enabled);
+            Assert.AreEqual(landing,t.Plug.localToWorldMatrix);
+            Assert.AreSame(mesh,t.Plug.GetComponent<MeshFilter>().sharedMesh);
             for (int other = 1; other <= 3; ++other)
                 if (other != id) Assert.That(loop.Pore(other).Phase, Is.Zero);
         }

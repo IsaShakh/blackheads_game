@@ -10,10 +10,12 @@ Shader "Blackheads/Cotton"
         HLSLINCLUDE
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
         #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+        #include "../PlugShadow.hlsl"
         TEXTURE2D(_Nonwoven); SAMPLER(sampler_Nonwoven);
         CBUFFER_START(UnityPerMaterial)
             float4 _Ink;
             float _Studio;
+            float4 _Feet[3], _Caps[3];
         CBUFFER_END
 
         struct Input
@@ -39,6 +41,13 @@ Shader "Blackheads/Cotton"
             o.clipPos = TransformWorldToHClip(o.world);
             o.normal = TransformObjectToWorldNormal(v.normal);
             o.rest = v.rest;
+            if (v.axis.w > .99)
+            {
+                float shadow = 0;
+                [unroll] for (int j=0; j<3; ++j)
+                    shadow = max(shadow,PlugShadow(v.position.xyz,_Feet[j],_Caps[j]));
+                o.rest.w *= 1-.64*shadow;
+            }
             // Bind box projection and blend to the unloaded sheet, even at a cut.
             half3 b = v.axis.xyz*v.axis.xyz;
             o.blend = half4(b*b,v.axis.w);

@@ -23,6 +23,9 @@ namespace Blackheads.Face
         readonly PoreMotion[] pores = new PoreMotion[3];
         readonly Vector4[] shapes = new Vector4[3], normals = new Vector4[3];
         readonly Mesh[] plugs = new Mesh[3];
+        readonly Vector4[] feet = new Vector4[3], caps = new Vector4[3];
+        float retreat;
+        Vector3 exitAxis, exitSide;
         FaceBinding face;
         LoopRim rim;
         Mesh display;
@@ -40,7 +43,7 @@ namespace Blackheads.Face
         public float Pressure { get; private set; }
         internal float Indentation => Pressure * strokeScale;
         public PoreMotion Pore(int id) => pores[id - 1];
-        public bool LoopVisible => wire && wire.enabled;
+        public bool LoopVisible => touching && wire && wire.enabled;
         internal int SelectedId => selected;
         internal LoopRim Rim => rim;
         public float Width => width;
@@ -58,6 +61,8 @@ namespace Blackheads.Face
         {
             if (Session != null) return;
             face = FaceBinding.Load(transform, anchors.text, bindings.text);
+            if (face.MeshHash != PlugFlight.MeshHash)
+                throw new System.IO.InvalidDataException("Recalculate plug landings for this surface.");
             rim = new LoopRim(surface);
             skin = new Material(skin);
             wax = new Material(wax);
@@ -108,6 +113,8 @@ namespace Blackheads.Face
         {
             if (Session == null) return;
             Release();
+            retreat = 0;
+            wire.enabled = false;
             Pressure = 0;
             zoom = 1;
             Draw();
@@ -169,11 +176,11 @@ namespace Blackheads.Face
 
         // A temporary inspection shot. The player's focus, pitch, yaw and zoom
         // remain authoritative and are restored even on an interrupted turn.
-        internal void InspectTissue(Vector3 centre, float blend)
+        internal void InspectTissue(Vector3 centre, float blend, float inspectionWidth = .043f)
         {
             UpdateCamera();
             if (blend <= 0) return;
-            float span = Mathf.Lerp(width, .043f, blend);
+            float span = Mathf.Lerp(width, inspectionWidth, blend);
             float distance = Mathf.Min(.146f, span / .4f);
             view.transform.position = transform.TransformPoint(Vector3.Lerp(pivot, centre, blend))
                 - view.transform.forward * distance;
@@ -199,7 +206,15 @@ namespace Blackheads.Face
         {
             if (phase == Phase.Canceled || phase == Phase.Ended)
             {
+                var pore = selected > 0 ? Pore(selected) : null;
+                bool lift = phase == Phase.Ended && touching && pore != null && pore.Detached && !pore.Landed;
                 Release();
+                if (lift)
+                {
+                    retreat = pore.SinceDetach + .000001f;
+                    exitAxis = axis;
+                    exitSide = .008f*pore.Right-.013f*pore.Up;
+                }
                 if (phase == Phase.Canceled) Pressure = 0;
                 return;
             }
@@ -228,6 +243,7 @@ namespace Blackheads.Face
                 if (selected != id) Session.Step(id, Session.LastStep.Pressure, 0, false);
             }
             selected = id;
+            retreat = 0;
             touching = wire.enabled = true;
             point = next;
             axis = normal;
@@ -286,6 +302,7 @@ namespace Blackheads.Face
 
         internal void Advance(float seconds)
         {
+            if (retreat > 0) retreat += seconds;
             // The skin takes a little longer to compress than the input force
             // takes to ramp up. Keep moving through the end of initial resistance.
             if (touching) Pressure = Mathf.Min(Session.LastStep.Pressure, Pressure + seconds / CompressionSeconds);
@@ -297,16 +314,43 @@ namespace Blackheads.Face
 
         void Draw()
         {
+            float clearance = 0;
             for (int i = 0; i < pores.Length; i++)
             {
                 var p = pores[i];
                 shapes[i] = new Vector4(p.Opening, p.Recovery, p.WallDepthMm, p.RadiusMm);
                 normals[i].w = p.Phase;
+                if (!p.Detached) continue;
+                // A held loop is unweighted near a released plug. Keep routing
+                // the gesture, including a slide to the next control pore.
+                float d = Vector3.Distance(point,p.Target.Position);
+                float unload = Mathf.SmoothStep(0,1,p.SinceDetach/.135f);
+                clearance = Mathf.Max(clearance,unload*(1-Mathf.SmoothStep(0,1,(d-.003f)/.002f)));
+                if (p.Carried) { feet[i] = caps[i] = default; continue; }
+                float weight = Mathf.SmoothStep(0,1,(p.SinceDetach-.065f)/.11f);
+                var drop = Vector3.ProjectOnPlane(new Vector3(.00016f,-.00019f,0),p.Target.Normal);
+                var support = p.Flight.Support+drop;
+                var toe = Vector3.Lerp(p.Flight.Root,p.Flight.Support,.16f)+drop;
+                feet[i] = new Vector4(toe.x,toe.y,toe.z,weight);
+                caps[i] = new Vector4(support.x,support.y,support.z,p.RadiusMm);
             }
+            skin.SetVectorArray("_Feet",feet);
+            skin.SetVectorArray("_Caps",caps);
             skin.SetVectorArray("_Shapes", shapes);
             skin.SetVectorArray("_PoreNormals", normals);
-            var contact = new Vector4(point.x, point.y, point.z, Indentation);
-            var direction = new Vector4(axis.x, axis.y, axis.z, LoopVisible ? 1 : 0);
+            wax.SetVectorArray("_PoreNormals", normals);
+            var contact = new Vector4(point.x, point.y, point.z, Indentation*(1-clearance));
+            var direction = new Vector4(axis.x, axis.y, axis.z, LoopVisible ? 1-clearance : 0);
+            if (retreat > 0)
+            {
+                float rise = Mathf.SmoothStep(0,1,retreat*60/7);
+                float slide = Mathf.SmoothStep(0,1,(retreat*60-4)/9);
+                wire.transform.localPosition = exitAxis*(.004f*rise+.002f*slide)+exitSide*slide;
+                wire.enabled = retreat < 13f/60 && input.Router.Mode == GestureMode.Tool &&
+                    input.Router.SelectedTool == ToolKind.Loop;
+                if (!wire.enabled) retreat = 0;
+            }
+            else wire.transform.localPosition = touching ? axis*(.00165f*clearance) : default;
             SetContact(skin);
             SetContact(wax);
             SetContact(metal);

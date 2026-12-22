@@ -37,6 +37,10 @@ if stage == "projects":
         sys.exit("META_MISSING")
 elif stage in ("EditMode", "PlayMode"):
     assert Path("experiments/nose/Maps/Albedo.png").read_bytes() == b"source"
+    if os.environ.get("CHECK_SUPPORTS"):
+        supports = Path("experiments/nose/tissue/plug/supports.csv")
+        assert supports.is_file(), "Reference flight supports absent from archive"
+        assert supports.read_text() == "accepted support"
     if failure == stage:
         xml = '<test-run result="Failed" total="1" passed="0"><test-case result="Failed" name="BadTest"/></test-run>'
     elif failure == "empty":
@@ -85,6 +89,9 @@ class MobileBuildTests(unittest.TestCase):
         maps = self.root / "experiments/nose/Maps"
         maps.mkdir(parents=True)
         (maps / "Albedo.png").write_bytes(b"source")
+        self.supports = self.root / "experiments/nose/tissue/plug/supports.csv"
+        self.supports.parent.mkdir(parents=True)
+        self.supports.write_text("accepted support")
         (self.root / ".gitignore").write_text("/Game/Builds/\n")
         unity = self.root / "unity"
         unity.write_text(UNITY)
@@ -98,9 +105,11 @@ class MobileBuildTests(unittest.TestCase):
     def git(self, *args):
         return subprocess.check_output(["git", *args], cwd=self.root, text=True).strip()
 
-    def invoke(self, failure="", scene=None, fps=None):
+    def invoke(self, failure="", scene=None, fps=None, check_supports=False):
         env = dict(os.environ, PATH=str(self.root) + os.pathsep + os.environ["PATH"],
                    CALLS=str(self.calls), FAIL=failure)
+        if check_supports:
+            env["CHECK_SUPPORTS"] = "1"
         extra = []
         if fps is not None:
             extra = ["--performance-fps", str(fps)]
@@ -158,6 +167,15 @@ class MobileBuildTests(unittest.TestCase):
         before_build = self.calls.read_text().split("build")[0]
         self.assertIn("EditMode", before_build)
         self.assertIn("PlayMode", before_build)
+
+    def test_clean_checkout_contains_reference_flight_supports(self):
+        result = self.invoke(check_supports=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_dirty_reference_flight_supports_are_not_attributed_to_head(self):
+        self.supports.write_text("uncommitted support")
+        self.assertNotEqual(self.invoke().returncode, 0)
+        self.assertFalse(self.calls.exists())
 
     def test_dirty_game_is_not_attributed_to_head(self):
         (self.game / self.scene).write_text("local change")

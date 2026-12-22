@@ -12,6 +12,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 METHOD = "Blackheads.Builds.MobileBuild.BuildSelectedScene"
+SOURCE_PATHS = ("Game", "experiments/nose/Maps", "experiments/nose/tissue/plug/supports.csv")
 
 
 def git(*args):
@@ -77,9 +78,9 @@ def pipeline(work, run, sha, scene, targets, performance_fps=None):
         raise ValueError(f"Нужен путь Assets/…/*.unity, получено {scene!r}")
 
     # Use tracked files only. Platform importers rewrite project settings even on success.
-    # FaceScaleTests compare imported textures against the originals outside Game.
+    # FaceScaleTests and PlugFlightTests read committed reference data outside Game.
     archive = work / "source.tar"
-    git("archive", "--output", archive, sha, "Game", "experiments/nose/Maps")
+    git("archive", "--output", archive, sha, *SOURCE_PATHS)
     logs = run / "logs"
     for target in targets:
         checkout = work / target
@@ -115,8 +116,8 @@ def main():
     parser.add_argument("--performance-fps", type=int, choices=[30, 60],
                         help="Записать десятиминутный отчёт в сборке с заданной целью кадров/с")
     args = parser.parse_args()
-    if git("status", "--porcelain", "--untracked-files=all", "--", "Game", "experiments/nose/Maps"):
-        raise RuntimeError("Есть незакоммиченные изменения. Проверьте git status -- Game experiments/nose/Maps.")
+    if git("status", "--porcelain", "--untracked-files=all", "--", *SOURCE_PATHS):
+        raise RuntimeError(f"Есть незакоммиченные изменения. Проверьте git status -- {' '.join(SOURCE_PATHS)}.")
     sha = git("rev-parse", "HEAD")
     targets = ["Android", "iOS"] if args.target == "both" else [args.target]
     parent = ROOT / "Game/Builds/Mobile"

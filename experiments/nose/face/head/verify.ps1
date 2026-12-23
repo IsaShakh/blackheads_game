@@ -8,7 +8,7 @@ $views = Join-Path $PSScriptRoot 'views'
 $gray = @(Get-ChildItem -LiteralPath $views -File -Filter '*.png')
 $color = @(Get-ChildItem -LiteralPath (Join-Path $views 'portrait') -File -Filter '*.png')
 $plates = @(Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.png')
-if ($gray.Count -ne 27 -or $color.Count -ne 20 -or $plates.Count -ne 20) {
+if ($gray.Count -ne 27 -or $color.Count -ne 20 -or $plates.Count -ne 22) {
     throw "Неполный набор. Скульптура $($gray.Count), портрет $($color.Count), листы $($plates.Count)"
 }
 

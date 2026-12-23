@@ -53,18 +53,52 @@ MALAR = np.array([
 ROOT = np.array([
     # X    0     4     8    12    16    20    24    28    32
     [   11.6, 10.1,  4.1,   .9, -1.9, -3.5, -4.7, -5.4, -6.3],  # 24
-    [    9.5,  8.8,  5.4,  1.1, -2.1, -4.1, -4.1, -4.2, -5.0],
-    [    7.6,  6.6,  4.3,  1.2, -2.7, -4.1, -3.0, -3.3, -4.0],
-    [    5.3,  4.4,  2.2,   .1, -1.8, -2.5, -2.1, -2.3, -3.2],
-    [    3.8,  3.3,  1.6,   .0, -1.5, -3.2, -2.1, -2.0, -2.4],
-    [    3.7,  3.1,  2.0,   .8,  -.5, -2.5, -3.5, -3.6, -4.9],
-    [    4.5,  4.1,  3.5,  3.1,  2.26,   .3, -1.7, -3.2, -4.2],
-    [    4.6,  4.7,  4.7,  4.4,  4.0,  3.0,  2.0,   .5, -1.1],
+    [    9.39, 8.22, 4.18,   .63, -2.6, -3.8, -4.1, -4.2, -5.0],
+    [    7.33, 5.75, 2.94,   .64, -2.2, -4.1, -3.0, -3.3, -4.0],
+    [    5.24, 3.7,  1.7 ,  -.14, -1.6, -2.5, -2.1, -2.3, -3.2],
+    [    3.55, 2.31,  .91,  -.55, -1.4, -3.2, -2.1, -2.0, -2.4],
+    [    3.18, 2.57,  1.55,   .5,  -.7, -2.5, -3.5, -3.6, -4.9],
+    [    4.2,  3.8,  3.52,  3.2,  2.3,   .4, -1.7, -3.2, -4.2],
+    [    4.5,  4.6,  4.8,  4.8,  4.4,  3.4,  2.4,   .6, -1.1],
     [    4.6,  4.7,  4.8,  4.7,  4.4,  3.9,  3.0,  1.7,  -.2],
     [    4.5,  4.6,  4.7,  4.5,  4.0,  3.6,  2.9,  1.5,  -.8],
     [    4.3,  4.4,  4.4,  4.2,  3.8,  3.2,  2.4,   .9, -1.0],
     [    3.9,  3.9,  3.9,  3.6,  3.1,  2.4,  1.3,  -.1, -2.3]   # 68
 ])
+
+
+def fair_radix(x, y, z):
+    """Fair the transition over the top of A0.2 in physical coordinates.
+
+    Estimate the anterior surface on a uniform grid. A second, broader
+    Gaussian compensates for the shrinkage of a curved surface under
+    averaging. Avoid vertex-index filtering across the variable grid.
+    """
+    t = np.arange(-22., 22.01, .25)
+    u, v = x, z-33
+    support = (abs(u) < 18) & (abs(v) < 21) & (y < 3.6)
+    i = np.rint((u[support]-t[0])*4).astype(int)
+    j = np.rint((v[support]-t[0])*4).astype(int)
+    idx = i*len(t)+j
+    n = np.bincount(idx, minlength=t.size**2).reshape(t.size, -1)
+    w = np.bincount(idx, y[support], minlength=t.size**2).reshape(n.shape)
+    # Use one vote per occupied cell, independent of vertex density.
+    values = w/np.maximum(n, 1)
+    def mean(sigma):
+        k = g((t[:, None]-t)/(sigma*np.sqrt(2)))
+        return (k @ values @ k)/np.maximum(k @ (n > 0) @ k, 1e-10)
+    fitted = 1.77*mean(2.4)-.77*mean(3.54)
+
+    a = abs(u)
+    free = fade(z, 28.32, 32.12)
+    edge = fade(a, 8.44+4*fade(z, 23, 18), 11.6+4*fade(z, 23, 18))
+    weight = (free+(1-free)*edge)*fade(z, 21, 26)*fade(z, 46, 39)
+    # Let the upper end fall off across the orbital rim. Reduce the
+    # displacement at the rim to avoid a vertical crease near the lid.
+    weight *= fade(a, 16.7, 9.18)*fade(y, 3.4, 1.6)
+    ids = weight > 0
+    d = patch((u[ids]-t[0])*4, (v[ids]-t[0])*4, fitted.T)-y[ids]
+    y[ids] += weight[ids]*.47*np.tanh(d/.47)
 
 
 def sculpt(vertices):
@@ -73,21 +107,30 @@ def sculpt(vertices):
     mask = (u < 31) & (z > 17.4) & (z < 67) & (y < 12)
     a, b = u[mask], z[mask]
     arch = fade(b, 40, 54)
-    release = fade(a, 8.99+5*fade(b, 23, 16), 13.6+5*fade(b, 23, 16))
-    release *= .08*fade(b, 17.5, 24.7)
-    weight = (release+(1-release)*fade(b, 28.3, 34.1))*fade(b, 67, 55)
+    # Let the sidewalls settle before the centre. Preserve the A0.2
+    # cut at Z=28 and the neighbouring faces of the nasal strip.
+    release = fade(a, 8.38+4*fade(b, 23, 18), 12.62+4*fade(b, 23, 18))
+    release *= .64*fade(b, 22.8, 30.2)
+    weight = (release+(1-release)*fade(b, 28.27, 33.65))*fade(b, 67, 55)
     edge = 3.45*fade(b, 30, 25.5)
     weight *= fade(a, 16.8+13*arch+edge, 11.4+5*arch+edge)*fade(y[mask], 9.6, 4)
     depth = patch(a/4, (b-24)/4, ROOT)
+    depth += .09*g(a/3.1)*g((b-34)/6.7)
     depth += .12*np.tanh(x[mask]/9)*g((b-47)/10)
     weight *= fade(abs(y[mask]+depth), 4.8, 2.2)
     y[mask] -= weight*(y[mask]+depth)
+    y[mask] += .31*g((a-8.91)/3.75)*g((b-30.88)/2.55)*fade(b, 28.28, 32.1)*fade(y[mask], 6, 3)
 
     # Turn away from the medial canthus gradually below the lid.
     # This cushion starts beyond the variable-width A0.2 border.
     border = 18.8-10*np.clip((b-6)/17, 0, 1)
+    # Reduce the overhang outside the last protected ring below each canthus.
+    slope = fade(a, border-.4, border+2.2)*g((a-10.15)/3.51)*g((b-29.5)/2.91)
+    y[mask] += .27*slope*fade(y[mask], 6, 3)
     lift = .38*fade(a, border, border+9.1)*g((a-16.5)/7.6)*g((b-23)/6.9)
     y[mask] -= lift*fade(b, 17.5, 22)*fade(b, 30, 26)*fade(y[mask], 8, 4)
+
+    fair_radix(x, y, z)
 
     mask = (u > 13) & (u < 62) & (z > -34) & (z < 30) & (y < 55)
     a, b = u[mask], z[mask]

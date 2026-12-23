@@ -195,6 +195,10 @@ def margins(x, bridge=False):
         low += .56*g((t-.22)/.126) + .28*g((t-.62)/.161) - .16*g((t-.802)/.142)
     else:
         low += .17*g((t-.22)/.146) - .69*g((t-.54)/.259) + .13*g((t-.812)/.125)
+        # The upper fold sweeps down over the medial end of the wet
+        # line. Keep the outer canthus and the globe centres fixed.
+        top += .93*g((t-.375)/.24) - .38*g((t-.43)/.211)*ramp(t, .14, .3) - 1.16*g((t-.014)/.128)
+        low += .88*g((t-.338)/.268) + .43*g((t-.54)/.222)*ramp(t, .14, .3) - 1.03*g((t-.007)/.124)
     low += .13*np.sign(x)*g((t-.27)/.125)
     return t, top, low
 
@@ -221,8 +225,9 @@ def lids(f, x, d, z, bridge=False):
         thickness += 1.36*g(roll/2.67)*g((a+1.67)/10.8)
         thickness += .42*g((upper-.95)/1.2)*gate
     else:
-        roll = lower-3.42-.14*np.sign(x)+.074*a+.0033*a*a
-        thickness += 2.42*g(roll/4.15)*g((a-.34)/12.31)
+        roll = lower-3.90-.23*np.sign(x)+.044*a+.0052*a*a
+        thickness += 3.03*g(roll/4.15)*g((a+.58)/12.6)
+        thickness += .44*g((lower-1.83)/1.74)*g((a+3.1)/9.6)
         thickness += .46*g((upper-.92)/1.71)*gate
     thickness += .88*g((upper-2.67)/2.65)*g((a-6)/6.57)
     pad = orbit-thickness+cornea(a, b)*ramp(orbit, .12, 1.35)
@@ -236,16 +241,20 @@ def lids(f, x, d, z, bridge=False):
     else:
         f += .44*g(crease/.89)*front*g((a-3)/9.1)
         f -= 2.16*g((crease-1.68)/4.21)*front*g((a-1.65)/11)
-    f -= .68*g((a+9+.43*b)/2.47)*g((b-.83)/5.62)*front
-    f -= .6*g((a+11.5+.32*b)/2.2)*g((b-.6)/5.5)*front
     if bridge:
+        f -= .68*g((a+9+.43*b)/2.47)*g((b-.83)/5.62)*front
+        f -= .6*g((a+11.5+.32*b)/2.2)*g((b-.6)/5.5)*front
         f += .42*g((roll-2.41-.19*a)/1.76)*g((a+2)/10.2)*front
         f += .29*g((lower-1.12+.05*a)/.57)*front*g((a+1)/9.8)
     else:
-        f += .21*g((roll-3.28-.121*a)/2.59)*g((a+2)/10.2)*front
+        f += .24*g((roll-3.48-.089*a)/2.56)*g((a+2)/10.74)*front
         f += .113*g((lower-1.18+.075*a)/.69)*front*g((a+1)/9.8)
-    f += .19*g((roll+.1-.20*a)/.54)*front*g((a-5)/6.45)
-    f += .174*g((roll-1.83-.10*a+.007*a*a)/.74)*front*g((a+.5)/8.45)
+    if bridge:
+        f += .19*g((roll+.1-.20*a)/.54)*front*g((a-5)/6.45)
+        f += .174*g((roll-1.83-.10*a+.007*a*a)/.74)*front*g((a+.5)/8.45)
+    else:
+        f -= .65*g((a+10.14+.42*b)/4.79)*g((b-.79)/6.67)*front
+        f += .097*g((roll-2.03-.10*a+.007*a*a)/1.13)*front*g((a+.5)/7.6)
     f -= .52*g((lower-6.82-.24*a)/3.2)*front*g((a-6.2)/8.67)
     f -= 1.25*g((a-12)/6.7)*g((b-3.8)/3.75)*ramp(y, 1, 6)
     f += 1.15*g((a-14.4)/6.2)*g((b+.29)/1.6)*ramp(y, 1, 6)
@@ -254,11 +263,16 @@ def lids(f, x, d, z, bridge=False):
     opening = cut(gap+.12*(orbit-.4)*ramp(b, -2, 1), -y, 1)
     void = join(orbit-.19, opening, .62)
     # The lacrimal lake is partially covered by a small medial cushion.
-    cushion = (np.sqrt(((a+11.86)/2.09)**2+((b+4.19)/1.17)**2+
-                       ((orbit-.59)/.91)**2)-1)*1.3
+    if bridge:
+        cushion = (np.sqrt(((a+11.86)/2.09)**2+((b+4.19)/1.17)**2+
+                           ((orbit-.59)/.91)**2)-1)*1.3
+    else:
+        cushion = (np.sqrt(((a+10.94)/1.96)**2+((b+4.52)/.96)**2+
+                           ((orbit-.61)/.82)**2)-1)*1.16
     void = cut(void, -cushion, .92)
     void = join(void, orbit-.185, .36)
-    return cut(f, -void, .79)
+    rounding = .79 if bridge else .79+.43*g((a+11.6)/3.45)*g((b+5.23)/2.85)
+    return cut(f, -void, rounding)
 
 
 def pinna(f, u, d, z):

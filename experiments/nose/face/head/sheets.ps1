@@ -144,6 +144,96 @@ if ((Test-Path -LiteralPath (Join-Path $views 'portrait/front.png')) -and
 }
 
 # Pupil height and distance to the chin set one common scale in both axes.
+# One uniform magnification per frame, matching the frontal pupil separation.
+# Retain foreshortening in the oblique view. Use the same window for both renders.
+function Add-RootView($name,$x,$y,$anchors,$width=672,$displaySpan=518) {
+    $cx,$eye,$span,$height = $anchors
+    $im = [Image]::FromFile((Join-Path $views "$name.png"))
+    try {
+        $factor = $im.Height/$height
+        $step = $span*$factor/$displaySpan
+        $left = $cx*$factor - .5*$width*$step
+        $top = $eye*$factor - 261*$step
+        $canvas.DrawImage($im,[Rectangle]::new($x,$y,$width,438),
+            [single]$left,[single]$top,[single]($width*$step),[single](438*$step),[GraphicsUnit]::Pixel)
+    } finally { $im.Dispose() }
+}
+
+# Measure left and right patches on the original files, before drawing the sheet.
+# This is a tonal comparison of encoded PNG samples, not incident light intensity.
+function Measure-RootTone($name,$cx,$eye,$span,$height) {
+    $im = [Image]::FromFile((Join-Path $views "$name.png"))
+    try {
+        $factor = $im.Height/$height
+        $step = $span*$factor/322
+        foreach ($offset in 0,40) {
+            $levels = foreach ($dx in 0,30,50,60,70) {
+                $sum = 0
+                foreach ($side in -1,1) {
+                    foreach ($dy in -4..4) {
+                        foreach ($i in -4..4) {
+                            $p = $im.GetPixel([int]($cx*$factor+$step*($dx*$side+$i)),
+                                              [int]($eye*$factor+$step*($offset+$dy)))
+                            $sum += .2126*$p.R+.7152*$p.G+.0722*$p.B
+                        }
+                    }
+                }
+                [int]($sum/162)
+            }
+            Write-Output "$name  y+$offset  Y' at |x| 0 30 50 60 70 px = $($levels -join ' ')"
+        }
+    } finally { $im.Dispose() }
+}
+
+$priorRoot = '../preview/998aef6/views/portrait'
+if ((Test-Path -LiteralPath (Join-Path $views "$priorRoot/front.png")) -and
+    (Test-Path -LiteralPath (Join-Path $views "$priorRoot/aligned.png"))) {
+    New-ReviewPage 'Переносица и внутренние уголки глаз' 1630
+    $canvas.DrawString('А4.1.1    /    Анфас',$label,$ink,36,117)
+    $canvas.DrawString('А4.1.1    /    Три четверти',$label,$ink,734,117)
+    Add-RootView '../../concept/front' 40 158 @(561,590,322,1448)
+    Add-RootView '../../concept/three-quarter' 738 158 @(397,590,322,1448)
+    $row = 0
+    foreach ($base in $priorRoot,'portrait') {
+        $y = 646 + 488*$row
+        $title = @('До    /    998aef6','После')[$row]
+        $canvas.DrawString("$title    /    0°",$label,$ink,36,($y-36))
+        $canvas.DrawString("$title    /    28,7°",$label,$ink,734,($y-36))
+        Add-RootView "$base/front" 40 $y @(376,409.9,227.77,940)
+        Add-RootView "$base/aligned" 738 $y @(244.9,410.8,227.3,940)
+        $row++
+    }
+    $canvas.DrawString('В двух сериях Cycles совпадают камеры, свет и границы фрагмента. Оптика оригинала известна приближённо.',$caption,$ink,36,1583)
+    Write-ReviewPage 'root'
+    Measure-RootTone '../../concept/front' 561 590 322 1448
+    Measure-RootTone "$priorRoot/front" 376 409.9 227.77 940
+    Measure-RootTone 'portrait/front' 376 409.9 227.77 940
+}
+
+$priorMesh = '../preview/998aef6/views'
+if ((Test-Path -LiteralPath (Join-Path $views "$priorMesh/portrait/left90.png")) -and
+    (Test-Path -LiteralPath (Join-Path $views "$priorMesh/front.png")) -and
+    (Test-Path -LiteralPath (Join-Path $views "$priorMesh/eyes.png"))) {
+    New-ReviewPage 'Корень носа в профиль и на серой скульптуре' 1630
+    Add-RowLabels 117 @('А4.1.1    /    Профиль','До    /    998aef6','После    /    90°')
+    # The scale of the profile follows the distances from cornea to chin.
+    Add-RootView '../../concept/profile' 40 158 @(206,567,554,1448) 450 711
+    Add-RootView "$priorMesh/portrait/left90" 500 158 @(156.86,413.91,384.41,940) 450 711
+    Add-RootView 'portrait/left90' 960 158 @(156.86,413.91,384.41,940) 450 711
+    $col = 0
+    foreach ($base in $priorMesh,'.') {
+        $x = 40 + 698*$col
+        $labelText = @('До    /    998aef6','После')[$col]
+        $canvas.DrawString("$labelText    /    Анфас",$label,$ink,($x-4),610)
+        Add-RootView "$base/front" $x 646 @(376,383.8,201.1,940)
+        $canvas.DrawString("$labelText    /    Поворот 9°",$label,$ink,($x-4),1098)
+        Add-RootView "$base/eyes" $x 1134 @(746,370,766,750) 672 560
+        $col++
+    }
+    $canvas.DrawString('Вверху совмещение по роговице и подбородку. Ниже две пары кадров при одинаковом свете без волос и текстур.',$caption,$ink,36,1583)
+    Write-ReviewPage 'root-profile'
+}
+
 # The same crop is used on the two generations of Cycles frames.
 function Add-CheekView($name,$x,$y,$landmarks) {
     $cx,$eye,$chin,$height = $landmarks

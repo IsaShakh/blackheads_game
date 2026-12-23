@@ -108,6 +108,11 @@ def skin():
     for _ in range(6):
         for v in verts.T:
             v += (np.bincount(ids, v[nei])/count-v)*.6
+    # Round the small return where the upper and lower margins meet.
+    # Limit the support in depth to the anterior wall of the tear lake.
+    x, d, z = verts.T
+    corner = ramp(abs(abs(x)-17.7), 3.4, 1.23)*ramp(abs(z-29.1), 3.55, 1.33)*ramp(abs(d+5), 3.2, 1.51)
+    relax_patch(verts, ids, nei, count, corner, 6)
     relax_ears(verts, faces, ids, nei, count)
     verts[:, 1] *= -1
     fit_bridge(verts)
@@ -128,19 +133,24 @@ def skin():
     return verts, faces
 
 
+def relax_patch(verts, ids, nei, count, w, iterations):
+    subset = w > 0
+    local = subset[ids]
+    own, adjacent = ids[local], nei[local]
+    group = np.cumsum(subset)[own]-1
+    for _ in range(iterations):
+        mean = np.stack([np.bincount(group, v[adjacent])/count[subset]
+                         for v in verts.T], axis=1)
+        verts[subset] += (mean-verts[subset])*(.55*w[subset, None])
+
+
 def relax_ears(verts, faces, ids, nei, count):
     # Blend away the stair pattern where the oblique auricular rim crosses
     # the coarser rear grid. Restrict additional relaxation to the ears.
     x, d, z = verts.T
     w = ramp(abs(x), 51, 61)*ramp(abs(d+92), 38, 24)*ramp(abs(z-16), 39, 28)
+    relax_patch(verts, ids, nei, count, w, 3)
     subset = w > 0
-    local = subset[ids]
-    own, adjacent = ids[local], nei[local]
-    group = np.cumsum(subset)[own]-1
-    for _ in range(3):
-        mean = np.stack([np.bincount(group, v[adjacent])/count[subset]
-                         for v in verts.T], axis=1)
-        verts[subset] += (mean-verts[subset])*(.55*w[subset, None])
     # Diffuse residual curvature with a geometric Laplacian. Pure
     # neighbour averaging can bunch vertices where the cell size changes.
     ring = faces[subset[faces].any(axis=1)]

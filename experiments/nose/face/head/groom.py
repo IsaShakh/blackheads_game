@@ -148,7 +148,10 @@ def crown(face, rng):
         return result + v*((1-u)*factors[a, b+1]+u*factors[a+1, b+1])
 
     # Keep fibres on the scalp rather than projecting them to the pinna.
-    factors = np.minimum(factors, 1.019 + .07*ramp(ff, 2.03, 2.55))
+    # Restrict the cap to rays that can actually hit an ear. Elsewhere
+    # follow the measured forehead, crown and occipital radius directly.
+    over_ear = ramp(ff, 1.23, 1.58)*ramp(ff, 2.24, 1.96)*ramp(tt, 1.4, 1.64)
+    factors = np.minimum(factors, 1.32-.288*over_ear)
     dark = fibre('Espresso', (.0048, .0036, .0034), .357)
     for side in (-1, 1):
         count = 14400
@@ -157,7 +160,7 @@ def crown(face, rng):
         u = np.linspace(0, 1, 56)[None, :]
         from_part = np.maximum(0, (.4-v)/.4)
         t0 = np.maximum(0, (v-.4)/.6)*1.963 + jitter(.038)
-        f0 = (.549+1.62*from_part+.81*(np.abs(t0)/1.94)**1.86
+        f0 = (.643+1.57*from_part+.735*(np.abs(t0)/1.94)**1.86
               +.041*g((t0-1.42)/.23)-.043*g((t0-.58)/.25)+jitter(.057))
         # A few escaped hairs on each side break the precise hairline.
         fly = (rng.random((count, 1)) < .031)
@@ -182,12 +185,12 @@ def crown(face, rng):
         lift += .82*np.sin(94*v+5*u)+.67*np.sin(14*u+phase)
         lift += fly*(4.7+3.18*np.sin(8*u+phase))
         lift -= 3.85*ramp(t, 1.46, 1.9)*ramp(f, 1.37, 1.68)*ramp(f, 2.25, 2.07)
-        lift += 3.28*g((v-.68)/.17)*g((u-.22)/.23)
+        lift += 4.1*g((v-.68)/.17)*g((u-.22)/.23)
         lift *= 1-.64*ramp(u, .125, 0.)*ramp(v, .53, .24)
         radius = surface(f, t) + (lift*expansion-.46)/77.
         points = origin + ray(f, side*t)*radius[:, :, None]
         tail = ramp(f, 2.21, 2.98)[:, :, None]
-        anchor = np.hstack((jitter(6.7), 158+jitter(5.1), -22+jitter(7.5)))
+        anchor = np.hstack((jitter(6.7), 169+jitter(5.1), -22+jitter(7.5)))
         points = (1-tail)*points + tail*anchor[:, None, :]
         # Relax the tangent changes at the part and over the helix.
         blend = (.021+.203*np.maximum(ramp(v, .34, .695), fly))[:, :, None]
@@ -228,7 +231,7 @@ def crown(face, rng):
         count = 1900
         u = np.linspace(0, 1, 15)[None, :]
         t0 = rng.uniform(.019, 1.64, (count, 1))
-        f0 = (.535+.81*(np.abs(t0)/1.94)**1.86+.053*g((t0-1.42)/.23)
+        f0 = (.627+.735*(np.abs(t0)/1.94)**1.86+.053*g((t0-1.42)/.23)
               -.047*g((t0-.58)/.25)+jitter(.054))
         phase = rng.uniform(0, 2*pi, (count, 1))
         f = f0+u*(.068+jitter(.097))+.034*np.sin(phase+u*3)
@@ -244,6 +247,6 @@ def crown(face, rng):
     spread = 17 + 13*np.sin(pi*u)**.7 + 4*np.sin(2*pi*u)
     r = spread*w + 1.36*np.sin(10*u+phase*6) + jitter(1.15)
     x = r*np.sin(phase+.3*np.sin(4*u)) - 37*ramp(u, .02, .76)
-    y = 148+28*np.sin(pi*u*.89)+r*np.cos(phase)
+    y = 159+28*np.sin(pi*u*.89)+r*np.cos(phase)
     z = 2+jitter(7)-u*(144+jitter(5))
     strands('Ponytail', np.stack((x, y, z), axis=2), .069*(1-.68*u**3), dark)

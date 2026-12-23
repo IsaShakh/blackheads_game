@@ -33,11 +33,13 @@ def main():
             if distance > 600:
                 camera = bpy.data.objects[label].data
                 camera.lens, camera.shift_y = 102, .04
+                # Allow space for the ears while retaining the same optics.
+                camera.shift_x = {'match': .026, 'aligned': .026, 'right45': -.035}.get(label, 0.)
         if args.save_portrait:
             save_portrait(scene, HERE/'portrait.blend')
         dest = dest/'portrait'
         if not args.views:
-            args.views = ['front', 'match', 'left90', 'near_profile', 'right45', 'eyes', 'lips']
+            args.views = ['front', 'match', 'left90', 'near_profile', 'aligned', 'right45', 'eyes', 'lips']
     dest.mkdir(exist_ok=True, parents=True)
     if args.optix:
         prefs = bpy.context.preferences.addons['cycles'].preferences

@@ -37,11 +37,11 @@ function Add-ReviewImage($name,$x,$y,$w,$h,$alignment=$null) {
         # Apply translation and ONE uniform scale using pupil line and menton.
         $cx,$eye,$chin,$height = $alignment
         $scale = $img.Height/$height
-        $step = ($chin-$eye)*$scale/248
+        $step = ($chin-$eye)*$scale/259
         $sx = $cx*$scale - .5*$w*$step
-        $sy = $eye*$scale - 245*$step
+        $sy = $eye*$scale - 255*$step
         $canvas.DrawImage($img,$dest,[single]$sx,[single]$sy,[single]($w*$step),[single]($h*$step),[GraphicsUnit]::Pixel)
-        foreach ($level in 245,493) {
+        foreach ($level in 255,514) {
             $canvas.DrawLine($line,$x-6,$y+$level,$x+8,$y+$level)
             $canvas.DrawLine($line,$x+$w-8,$y+$level,$x+$w+6,$y+$level)
         }
@@ -60,27 +60,27 @@ function Add-RowLabels($y,$titles) {
 New-ReviewPage 'Портрет и скульптура' 1390
 Add-RowLabels 121 @('Анфас','Три четверти','Профиль')
 Add-ReviewImage '../../concept/front' 40 158 450 556 @(558,590,1168,1448)
-Add-ReviewImage '../../concept/three-quarter' 500 158 450 556 @(558,590,1165,1448)
+Add-ReviewImage '../../concept/three-quarter' 500 158 450 556 @(585,590,1165,1448)
 Add-ReviewImage '../../concept/profile' 960 158 450 556 @(526,567,1121,1448)
-Add-ReviewImage 'front' 40 730 450 556 @(374,385,746,940)
-Add-ReviewImage 'match' 500 730 450 556 @(383,385,744,940)
-Add-ReviewImage 'left90' 960 730 450 556 @(371,385,726,940)
-$canvas.DrawString('Сверху — утверждённые виды. Снизу — камеры Blender 0°, 32° и 90°. Углы портретов приблизительные.',$caption,$ink,36,1306)
+Add-ReviewImage 'front' 40 730 450 556 @(374,383.3,747.1,940)
+Add-ReviewImage 'aligned' 500 730 450 556 @(393,384.2,744.5,940)
+Add-ReviewImage 'left90' 960 730 450 556 @(378.7,387.3,726.6,940)
+$canvas.DrawString('Сверху — утверждённые виды. Снизу — камеры Blender 0°, 28,7° и 90°. Углы портретов приблизительные.',$caption,$ink,36,1306)
 $canvas.DrawString('Риски отмечают уровень зрачков и низ подбородка. Масштаб по ширине и высоте одинаковый.',$caption,$ink,36,1342)
 Write-ReviewPage 'portrait'
 
 if ((Test-Path -LiteralPath (Join-Path $views 'portrait/front.png')) -and
-    (Test-Path -LiteralPath (Join-Path $views 'portrait/match.png')) -and
+    (Test-Path -LiteralPath (Join-Path $views 'portrait/aligned.png')) -and
     (Test-Path -LiteralPath (Join-Path $views 'portrait/left90.png'))) {
     New-ReviewPage 'Утверждённый образ и рендер в Cycles' 1390
     Add-RowLabels 121 @('Анфас','Три четверти','Профиль')
     Add-ReviewImage '../../concept/front' 40 158 450 556 @(558,590,1168,1448)
-    Add-ReviewImage '../../concept/three-quarter' 500 158 450 556 @(558,590,1165,1448)
+    Add-ReviewImage '../../concept/three-quarter' 500 158 450 556 @(585,590,1165,1448)
     Add-ReviewImage '../../concept/profile' 960 158 450 556 @(526,567,1121,1448)
     # Same viewpoint as the clay, with a tighter crop and a vertical lens shift.
-    Add-ReviewImage 'portrait/front' 40 730 450 556 @(374,411,820,940)
-    Add-ReviewImage 'portrait/match' 500 730 450 556 @(382,411,818,940)
-    Add-ReviewImage 'portrait/left90' 960 730 450 556 @(370,411,798,940)
+    Add-ReviewImage 'portrait/front' 40 730 450 556 @(374,409.4,821.6,940)
+    Add-ReviewImage 'portrait/aligned' 500 730 450 556 @(371.1,410.4,818.7,940)
+    Add-ReviewImage 'portrait/left90' 960 730 450 556 @(379,413.9,798.4,940)
     $canvas.DrawString('Верхний ряд — портреты из А4.1.1. Нижний — та же сетка, что в head.blend, с пробным освещением, кожей и волосами.',$caption,$ink,36,1306)
     $canvas.DrawString('Риски отмечают уровень зрачков и низ подбородка. Нос сохранён по модели А0.2.',$caption,$ink,36,1342)
     Write-ReviewPage 'likeness'
@@ -90,7 +90,7 @@ if ((Test-Path -LiteralPath (Join-Path $views 'portrait/front.png')) -and
         Add-RowLabels 121 @('Утверждённый профиль','Поворот 81°','Строгий профиль 90°')
         Add-ReviewImage '../../concept/profile' 40 158 450 556 @(526,567,1121,1448)
         Add-ReviewImage 'portrait/near_profile' 500 158 450 556 @(370,411,802,940)
-        Add-ReviewImage 'portrait/left90' 960 158 450 556 @(370,411,798,940)
+        Add-ReviewImage 'portrait/left90' 960 158 450 556 @(379,413.9,798.4,940)
         $canvas.DrawString('В центре и справа одна модель. Сравните ноздрю и край крыла. Точный угол исходного портрета неизвестен.',$caption,$ink,36,744)
         Write-ReviewPage 'profile'
     }
@@ -107,7 +107,7 @@ if ((Test-Path -LiteralPath (Join-Path $views 'portrait/front.png')) -and
         Add-ReviewImage 'portrait/match' 738 158 672 840
         Add-ReviewImage '../preview/previous/eyes' 40 1016 672 336
         Add-ReviewImage 'portrait/eyes' 738 1016 672 336
-        $canvas.DrawString('Камеры и масштаб в каждой паре совпадают. Сравните нижние веки, блики в глазах и переход от виска к волосам.',$caption,$ink,36,1385)
+        $canvas.DrawString('Верхняя пара снята с 32° при одинаковом масштабе. Во втором кадре оставлено больше места со стороны уха.',$caption,$ink,36,1385)
         Write-ReviewPage 'progress'
     }
 }
@@ -147,4 +147,102 @@ for ($i=0; $i -lt 3; $i++) {
     Add-ReviewImage @('below','cheeks','lips')[$i] (40+460*$i) 870 450 450
 }
 Write-ReviewPage 'details'
+
+$earlier = Join-Path $PSScriptRoot 'preview/before-skull'
+if ((Test-Path -LiteralPath (Join-Path $earlier 'clay-front.png')) -and
+    (Test-Path -LiteralPath (Join-Path $earlier 'clay-match.png')) -and
+    (Test-Path -LiteralPath (Join-Path $earlier 'clay-left90.png'))) {
+    New-ReviewPage 'Как изменилась форма головы' 1394
+    Add-RowLabels 121 @('Анфас','Три четверти   ·   32°','Профиль   ·   90°')
+    for ($i=0; $i -lt 3; $i++) {
+        $view = @('front','match','left90')[$i]
+        Add-ReviewImage "../preview/before-skull/clay-$view" (40+460*$i) 159 450 562
+        Add-ReviewImage $view (40+460*$i) 733 450 562
+    }
+    $canvas.DrawString('Сверху — скульптура 74355dc. Снизу — новая форма. Одинаковые камеры, свет и масштаб без подгонки изображений.',$caption,$ink,36,1323)
+    Write-ReviewPage 'skull'
+}
+
+# Geometric comparison on the original concept views. Reuses sheet
+# typography and canvas. Projected mesh coordinates come from fit.py.
+$fitFile = Join-Path $PSScriptRoot 'preview/contours.json'
+if (Test-Path -LiteralPath $fitFile) {
+    $fit = Get-Content -LiteralPath $fitFile -Raw | ConvertFrom-Json
+    if ($fit.before) {
+        $oldPen = [Pen]::new([ColorTranslator]::FromHtml('#FFAD44'), 2.4)
+        $oldPen.DashPattern = [single[]]@(3,2)
+        $newPen = [Pen]::new([ColorTranslator]::FromHtml('#00E1D2'), 2.4)
+        $rimPen = [Pen]::new([Color]::FromArgb(172,15,28,37), 4.4)
+        function Add-ProjectedOutline($frame,$pen,$left,$top,$scale) {
+            # Skip discontinuities where an ear ends or the neck appears.
+            $paths = [Collections.Generic.List[Drawing2D.GraphicsPath]]::new()
+            foreach ($edge in 1,2,3) {
+                $points = if ($edge -eq 3) { $frame.under } else { $frame.full }
+                $path = [Drawing2D.GraphicsPath]::new()
+                $prev = $null
+                foreach ($row in $points) {
+                    if ($edge -eq 3) { $x,$y = $row[0],$row[2] }
+                    else { $x,$y = $row[$edge],$row[0] }
+                    $pt = [PointF]::new(($left+$x*$scale),($top+$y*$scale))
+                    if ($null -ne $prev) {
+                        $dist = [math]::Abs($pt.X-$prev.X) + [math]::Abs($pt.Y-$prev.Y)
+                        if ($dist -lt 68*$scale) { $path.AddLine($prev,$pt) }
+                        else { $path.StartFigure() }
+                    }
+                    $prev = $pt
+                }
+                $paths.Add($path)
+            }
+            # Join the two sides at the topmost occupied five-pixel band.
+            $first = $frame.full[0]
+            if ($first[0] -gt 0) {
+                $cap = [Drawing2D.GraphicsPath]::new()
+                $cap.AddLine([single]($left+$first[1]*$scale),[single]($top+$first[0]*$scale),
+                             [single]($left+$first[2]*$scale),[single]($top+$first[0]*$scale))
+                $paths.Add($cap)
+            }
+            foreach ($path in $paths) {
+                $canvas.DrawPath($rimPen,$path)
+                $canvas.DrawPath($pen,$path)
+                $path.Dispose()
+            }
+        }
+
+        New-ReviewPage 'Контуры скульптуры на утверждённых портретах' 1374
+        $canvas.SmoothingMode = [Drawing2D.SmoothingMode]::AntiAlias
+        Add-RowLabels 117 @('Анфас','Три четверти   ·   28,7°','Профиль   ·   90°')
+        for ($i=0; $i -lt 3; $i++) {
+            $name = @('front','aligned','left90')[$i]
+            $ref = @('front','three-quarter','profile')[$i]
+            $x0 = 40+460*$i
+            Add-ReviewImage "../../concept/$ref" $x0 153 450 600
+            $canvas.SetClip([Rectangle]::new($x0,153,450,600))
+            Add-ProjectedOutline $fit.before.$name $oldPen $x0 153 (450/1086)
+            Add-ProjectedOutline $fit.current.$name $newPen $x0 153 (450/1086)
+            $canvas.ResetClip()
+        }
+        $front = [Image]::FromFile((Join-Path $PSScriptRoot '../concept/front.png'))
+        $i = 0
+        foreach ($version in 'before','current') {
+            $left = 40+698*$i
+            $pen = @($oldPen,$newPen)[$i]
+            $text = @('До правки    /    74355dc','После правки')[$i]
+            $canvas.DrawLine($rimPen,$left,790,$left+48,790)
+            $canvas.DrawLine($pen,$left,790,$left+48,790)
+            $canvas.DrawString($text,$label,$ink,($left+60),775)
+            $dest = [Rectangle]::new($left,819,672,413)
+            $canvas.DrawImage($front,$dest,130,741,864,531,[GraphicsUnit]::Pixel)
+            $canvas.SetClip($dest)
+            $scale = 672/864
+            Add-ProjectedOutline $fit.$version.front $pen ($left-130*$scale) (819-741*$scale) $scale
+            $canvas.ResetClip()
+            $i++
+        }
+        $front.Dispose()
+        $canvas.DrawString('Линии показывают проекцию сетки без волос. Масштаб задан расстоянием от уровня глаз до нижней точки подбородка.',$caption,$ink,36,1257)
+        $canvas.DrawString('Под волосами контур свода оценочный. На обоих увеличенных фрагментах один исходный портрет.',$caption,$ink,36,1297)
+        Write-ReviewPage 'contours'
+        foreach ($pen in $oldPen,$newPen,$rimPen) { $pen.Dispose() }
+    }
+}
 foreach ($resource in $ink,$rust,$line,$caption,$label,$heading) { $resource.Dispose() }

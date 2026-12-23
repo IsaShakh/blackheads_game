@@ -121,6 +121,8 @@ def skin():
     # A subtle difference in height between the two ears. The displacement
     # falls to zero before it reaches the orbital or nasal region.
     z += .63*np.sign(x)*ramp(abs(x), 55, 71)*ramp(abs(y-94), 39, 19)*ramp(abs(z-16), 41, 28)
+    from contour import proportions
+    proportions(verts)
     return verts.astype('f'), faces
 
 

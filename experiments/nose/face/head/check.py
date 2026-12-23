@@ -42,6 +42,7 @@ def curvature(mesh, xyz, edge_ids):
         print('Dihedral p99/max (deg)', name, np.percentile(a, 99).round(3),
               round(float(a.max()), 3), 'at', mid[mask][a.argmax()].round(2),
               'over 90', int((a > 90).sum()), flush=True)
+    assert angles.max() < 90., 'Fold in the continuous head surface'
 
 
 def audit(obj):

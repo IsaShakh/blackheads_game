@@ -17,16 +17,16 @@ def orbital_shift(x, y, z):
     # Preserve the shape of the cornea and feather into the orbital rim.
     u = np.abs(x)
     nasal = 18.9-10*ramp(z, 8, 24)
-    medial = ramp(u, nasal, nasal+12.6)
+    medial = ramp(u, nasal, nasal+17.1)
     # The lateral canthus wraps back toward the temple. Keep the optical
     # centre rigid and move the canthus and socket with the sclera.
     recess = 4.45*ramp(u, 32.2, 46.5)
     support = ramp(u, 62, 44)*ramp(abs(z-EYE_Z), 29.6, 8.4)
     # Blend the glabella outside A0.2. The same field is evaluated at
     # every point of the globe so the ocular clearance is preserved.
-    brow = (2.37*g((z-39)/12)+1.2*g((z-51)/11))*ramp(z, 28.5, 37.2)
-    brow = brow*g(u/12.1)+1.21*g((u-17)/10)*g((z-52)/8.1)*ramp(z, 29, 39)
-    brow *= ramp(u, 24, 17)
+    brow = (1.84*g((z-39)/13)+1.2*g((z-51)/11))*ramp(z, 28.5, 42.2)
+    brow = brow*g(u/12.1)+.92*g((u-17)/11)*g((z-52)/10.4)*ramp(z, 29, 39)
+    brow *= ramp(u, 28, 16)
     return ((ORBIT_ADVANCE-recess)*medial*support-brow)*ramp(y, 58, 30)
 
 
@@ -188,13 +188,13 @@ def margins(x, bridge=False):
         top = line + 5.39*bulge*(1.282-.456*t) + .127*np.sign(x)*g(a/9)
         top -= .369*g((t-.788)/.154) + .4*g((t-.123)/.1)
     else:
-        top = line + 5.13*bulge*(1.25-.362*t) + .127*np.sign(x)*g(a/9)
+        top = line + 5.29*bulge*(1.28-.47*t) + .127*np.sign(x)*g(a/9)
         top -= .097*g((t-.788)/.174) + .28*g((t-.123)/.1)
     low = line - 2.61*bulge*(.545+.7*t) - .24*g((t-.12)/.068)
     if bridge:
         low += .56*g((t-.22)/.126) + .28*g((t-.62)/.161) - .16*g((t-.802)/.142)
     else:
-        low += .21*g((t-.22)/.141) - .38*g((t-.68)/.215) + .135*g((t-.819)/.114)
+        low += .17*g((t-.22)/.146) - .69*g((t-.54)/.259) + .13*g((t-.812)/.125)
     low += .13*np.sign(x)*g((t-.27)/.125)
     return t, top, low
 
@@ -221,8 +221,8 @@ def lids(f, x, d, z, bridge=False):
         thickness += 1.36*g(roll/2.67)*g((a+1.67)/10.8)
         thickness += .42*g((upper-.95)/1.2)*gate
     else:
-        roll = lower-3.18-.17*np.sign(x)+.104*a
-        thickness += 2.16*g(roll/3.51)*g((a+.86)/11.73)
+        roll = lower-3.42-.14*np.sign(x)+.074*a+.0033*a*a
+        thickness += 2.42*g(roll/4.15)*g((a-.34)/12.31)
         thickness += .46*g((upper-.92)/1.71)*gate
     thickness += .88*g((upper-2.67)/2.65)*g((a-6)/6.57)
     pad = orbit-thickness+cornea(a, b)*ramp(orbit, .12, 1.35)
@@ -234,7 +234,7 @@ def lids(f, x, d, z, bridge=False):
         f += .58*g(crease/.77)*front*g((a-3)/9.1)
         f -= 1.32*g((crease-2.08)/3.46)*front*g((a-1.65)/11)
     else:
-        f += .51*g(crease/.85)*front*g((a-3)/9.1)
+        f += .44*g(crease/.89)*front*g((a-3)/9.1)
         f -= 2.16*g((crease-1.68)/4.21)*front*g((a-1.65)/11)
     f -= .68*g((a+9+.43*b)/2.47)*g((b-.83)/5.62)*front
     f -= .6*g((a+11.5+.32*b)/2.2)*g((b-.6)/5.5)*front
@@ -242,10 +242,10 @@ def lids(f, x, d, z, bridge=False):
         f += .42*g((roll-2.41-.19*a)/1.76)*g((a+2)/10.2)*front
         f += .29*g((lower-1.12+.05*a)/.57)*front*g((a+1)/9.8)
     else:
-        f += .235*g((roll-3.47-.108*a)/2.45)*g((a+2)/10.2)*front
+        f += .21*g((roll-3.28-.121*a)/2.59)*g((a+2)/10.2)*front
         f += .113*g((lower-1.18+.075*a)/.69)*front*g((a+1)/9.8)
     f += .19*g((roll+.1-.20*a)/.54)*front*g((a-5)/6.45)
-    f += .23*g((roll-1.83-.10*a+.007*a*a)/.68)*front*g((a+.5)/8.45)
+    f += .174*g((roll-1.83-.10*a+.007*a*a)/.74)*front*g((a+.5)/8.45)
     f -= .52*g((lower-6.82-.24*a)/3.2)*front*g((a-6.2)/8.67)
     f -= 1.25*g((a-12)/6.7)*g((b-3.8)/3.75)*ramp(y, 1, 6)
     f += 1.15*g((a-14.4)/6.2)*g((b+.29)/1.6)*ramp(y, 1, 6)

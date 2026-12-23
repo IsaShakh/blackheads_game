@@ -57,13 +57,13 @@ def facial(face, rng):
     for side in (-1, 1):
         for i in range(650):
             t = rng.beta(1.41, 1.37)
-            x = 10.74+40.18*t
+            x = 9.69+41.84*t
             k = rng.uniform(-1, 1)
             def arch(u):
-                return 45.52 + 6.73*g((u-35.8)/16.1) - .16*ramp(u, 44., 53.) + side*.33
-            z = arch(x) + k*(4.12-2.13*t**2)+rng.normal(0, .36)
+                return 45.36 + 5.91*g((u-35.3)/17.7) - .16*ramp(u, 44., 53.) + side*.33
+            z = arch(x) + k*(3.91-2.11*t**2)+rng.normal(0, .36)
             dx = rng.normal(6.57, 1.75)*(.42+.58*ramp(t, 0, .38))
-            dz = 1.89-1.19*k+3.26*g(t/.22)-4.21*t*t + rng.normal(0, .92)
+            dz = 1.74-1.51*k+3.24*g(t/.22)-3.83*t*t + rng.normal(0, .92)
             bend = np.clip(rng.normal(.93, .26), .52, 1.57)
             path = []
             for v in np.linspace(0, 1, 8):
@@ -71,7 +71,7 @@ def facial(face, rng):
                 b = z+v*dz+.73*sin(v*pi)
                 path.append((a, depth(a, b)+.23-bend*sin(v*2.15), b))
             brows.append(path)
-            rb.append(rng.uniform(.023, .054)*(.82-.76*np.linspace(0, 1, 8)**1.72))
+            rb.append(rng.uniform(.026, .059)*(.82-.76*np.linspace(0, 1, 8)**1.72))
         for upper in (True, False):
             for i in range(189 if upper else 64):
                 t = rng.uniform(.116 if upper else .166, .99)
@@ -82,11 +82,16 @@ def facial(face, rng):
                 clump = sin(93*t+2.21*side)+.47*sin(153*t)
                 size = (.17+.83*sin(pi*t*.66)) * max(1.7, rng.normal(7.97 if upper else 3.43, .86))
                 size *= 1+.115*clump
+                # Short lower lashes start just beneath the wet margin.
+                # A deep root here can consume the whole visible shaft.
+                root = .58 if upper else .24
+                if not upper:
+                    size = max(1.38, size)
                 sweep = (t-.29)*.94-.214*clump+rng.normal(0, .118)
                 lift = rng.normal(.492, .11) if upper else rng.normal(-.48, .17)
                 v = np.linspace(0, 1, 8)
                 lashes.append(np.stack((x+side*size*sweep*v,
-                                        y+.58-size*v*(1-.39*v),
+                                        y+root-size*v*(1-.39*v),
                                         z+size*v*(lift*v-.25)), axis=1))
                 rl.append((.049 if upper else .024)*rng.uniform(.78, 1.17)*(1-.96*v**1.4))
     strands('Brows', brows, rb, fibre('Brow', (.0086, .0084, .0093), .38))

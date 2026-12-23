@@ -1,0 +1,118 @@
+"""Paired malar planes and the glabella. Cubic control nets in local mm."""
+import numpy as np
+from forms import g
+
+
+def fade(x, a, b):
+    t = np.clip((x-a)/(b-a), 0, 1)
+    return t**3*(10+t*(6*t-15))
+
+
+def basis(t):
+    i = np.floor(t).astype(int)
+    f = t-i
+    return i, ((1-f)**3/6, (4-6*f*f+3*f**3)/6,
+               (1+3*f+3*f*f-3*f**3)/6, f**3/6)
+
+
+def patch(u, v, net):
+    """Uniform cubic splines. Even extension at the sagittal plane."""
+    i, a = basis(u)
+    j, b = basis(v)
+    out = np.zeros_like(u)
+    for k in range(4):
+        row = np.clip(j+k-1, 0, len(net)-1)
+        for l in range(4):
+            col = np.minimum(abs(i+l-1), net.shape[1]-1)
+            out += a[l]*b[k]*net[row, col]
+    return out
+
+
+# Depth along -Y. The anterior cheek widens under the orbital margin
+# and turns gradually onto the lateral plane over the masseter.
+MALAR = np.array([
+    # |X|    15     20     25     30     35     40     45     50     55     60     65
+    [      4.7,  -1.2,  -4.7,  -7.4, -10.5, -14.5, -19.3, -26.4, -37.5, -53.0, -72.0],  # -35
+    [      4.6,    .1,  -3.8,  -5.6,  -8.3, -11.8, -16.7, -24.0, -35.2, -49.0, -68.0],
+    [      4.0,    .7,  -1.9,  -3.6,  -6.4,  -9.5, -14.2, -21.2, -30.4, -45.0, -60.0],
+    [      4.1,   1.8,   -.1,  -1.7,  -4.1,  -7.4, -12.1, -18.6, -26.9, -38.5, -53.0],
+    [      4.1,   2.8,   1.6,    .1,  -2.4,  -5.7, -10.6, -16.8, -24.1, -34.5, -49.0],
+    [      4.1,   3.8,   2.9,   1.5,  -1.0,  -4.3,  -9.0, -15.0, -22.5, -31.6, -47.0],
+    [      4.6,   4.5,   3.7,   2.3,    .0,  -3.4,  -7.9, -13.9, -21.0, -29.8, -45.0],
+    [      4.8,   4.8,   4.3,   3.0,    .8,  -2.4,  -7.0, -13.0, -20.0, -28.0, -44.0],  # 0
+    [      4.9,   4.9,   4.6,   3.4,   1.4,  -1.8,  -6.3, -12.4, -19.4, -27.1, -42.0],
+    [      4.2,   4.5,   4.2,   3.1,   1.2,  -1.9,  -6.4, -12.3, -19.1, -26.8, -41.0],
+    [      3.0,   2.5,   2.2,   1.3,   -.6,  -3.6,  -8.1, -13.7, -20.2, -28.0, -42.0],
+    [       .0,  -1.9,  -2.0,  -2.5,  -4.1,  -7.3, -12.0, -17.5, -23.2, -29.6, -44.0],
+    [     -3.1,  -4.9,  -5.2,  -5.7,  -7.6, -12.3, -18.9, -23.8, -27.1, -32.5, -45.0],
+    [     -3.5,  -4.8,  -4.3,  -4.7,  -7.7, -12.6, -22.3, -27.6, -30.1, -35.3, -46.0]   # 30
+])
+
+# Paired brow heads separated by a soft glabellar plane. The narrow
+# radix widens superiorly without leaving a vertical ridge at X=0.
+ROOT = np.array([
+    # X    0     4     8    12    16    20    24    28    32
+    [   11.6, 10.1,  4.1,   .9, -1.9, -3.5, -4.7, -5.4, -6.3],  # 24
+    [    9.5,  8.8,  5.4,  1.1, -2.1, -4.1, -4.1, -4.2, -5.0],
+    [    7.6,  6.6,  4.3,  1.2, -2.7, -4.1, -3.0, -3.3, -4.0],
+    [    5.3,  4.4,  2.2,   .1, -1.8, -2.5, -2.1, -2.3, -3.2],
+    [    3.8,  3.3,  1.6,   .0, -1.5, -3.2, -2.1, -2.0, -2.4],
+    [    3.7,  3.1,  2.0,   .8,  -.5, -2.5, -3.5, -3.6, -4.9],
+    [    4.5,  4.1,  3.5,  3.1,  2.26,   .3, -1.7, -3.2, -4.2],
+    [    4.6,  4.7,  4.7,  4.4,  4.0,  3.0,  2.0,   .5, -1.1],
+    [    4.6,  4.7,  4.8,  4.7,  4.4,  3.9,  3.0,  1.7,  -.2],
+    [    4.5,  4.6,  4.7,  4.5,  4.0,  3.6,  2.9,  1.5,  -.8],
+    [    4.3,  4.4,  4.4,  4.2,  3.8,  3.2,  2.4,   .9, -1.0],
+    [    3.9,  3.9,  3.9,  3.6,  3.1,  2.4,  1.3,  -.1, -2.3]   # 68
+])
+
+
+def sculpt(vertices):
+    x, y, z = vertices.T
+    u = np.abs(x)
+    mask = (u < 31) & (z > 17.4) & (z < 67) & (y < 12)
+    a, b = u[mask], z[mask]
+    arch = fade(b, 40, 54)
+    release = fade(a, 8.99+5*fade(b, 23, 16), 13.6+5*fade(b, 23, 16))
+    release *= .08*fade(b, 17.5, 24.7)
+    weight = (release+(1-release)*fade(b, 28.3, 34.1))*fade(b, 67, 55)
+    edge = 3.45*fade(b, 30, 25.5)
+    weight *= fade(a, 16.8+13*arch+edge, 11.4+5*arch+edge)*fade(y[mask], 9.6, 4)
+    depth = patch(a/4, (b-24)/4, ROOT)
+    depth += .12*np.tanh(x[mask]/9)*g((b-47)/10)
+    weight *= fade(abs(y[mask]+depth), 4.8, 2.2)
+    y[mask] -= weight*(y[mask]+depth)
+
+    # Turn away from the medial canthus gradually below the lid.
+    # This cushion starts beyond the variable-width A0.2 border.
+    border = 18.8-10*np.clip((b-6)/17, 0, 1)
+    lift = .38*fade(a, border, border+9.1)*g((a-16.5)/7.6)*g((b-23)/6.9)
+    y[mask] -= lift*fade(b, 17.5, 22)*fade(b, 30, 26)*fade(y[mask], 8, 4)
+
+    mask = (u > 13) & (u < 62) & (z > -34) & (z < 30) & (y < 55)
+    a, b = u[mask], z[mask]
+    start = 18.5-5.3*fade(b, 8, 23)
+    weight = fade(a, start, start+8.5)*fade(a, 61.5, 48)
+    roll = fade(a, 30, 51)
+    weight *= fade(b, -34, -13)*fade(b, 25.5+4*roll, 14.5-2.5*roll)
+    depth = patch((a-15)/5, (b+35)/5, MALAR)
+    # Let the outer apex rise laterally rather than cross the whole
+    # cheek at constant height. Ease into the plane below the zygoma.
+    depth += .38*g((a-34)/12.6)*g((b-8-.31*(a-35))/10.8)
+    depth -= 2.42*g((a-44)/14.4)*g((b+9-.36*(a-43))/14.9)
+    depth -= .64*g((a-45)/12.4)*g((b-16)/8.1)
+    depth -= .61*g((a-26)/12.6)*g((b-2)/12.7)
+    depth += .4*g((a-35)/13.6)*g((b-13-.32*(a-34))/11.5)
+    depth += .38*np.sign(x[mask])*g((a-39)/14)*g((b-3)/17)
+    # The posterior wall of each lid has the same X and Z as anterior
+    # skin. Exclude it using the distance to the sculpting surface.
+    delta = y[mask]+depth
+    lid = fade(b, 15, 22)*fade(a, 50, 41)
+    weight *= 1-lid*(1-fade(abs(delta), 5.6, 2.9))
+    # At the lateral edge the depth difference grows as the skin turns
+    # away from the face. Keep the displacement monotone in that region.
+    # A hard return to the original surface leaves a ridge on the masseter.
+    outer = fade(a, 39, 52)
+    limited = delta/(1+(delta/3.8)**4)**.25
+    weight *= fade(y[mask], 54, 29)
+    y[mask] -= weight*(delta + outer*(limited-delta))

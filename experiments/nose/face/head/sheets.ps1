@@ -143,6 +143,84 @@ if ((Test-Path -LiteralPath (Join-Path $views 'portrait/front.png')) -and
     }
 }
 
+# Pupil height and distance to the chin set one common scale in both axes.
+# The same crop is used on the two generations of Cycles frames.
+function Add-CheekView($name,$x,$y,$landmarks) {
+    $cx,$eye,$chin,$height = $landmarks
+    $im = [Image]::FromFile((Join-Path $views "$name.png"))
+    try {
+        $factor = $im.Height/$height
+        $step = ($chin-$eye)*$factor/466
+        $left = $cx*$factor - 336*$step
+        $top = $eye*$factor - 136*$step
+        $canvas.DrawImage($im,[Rectangle]::new($x,$y,672,460),
+            [single]$left,[single]$top,[single](672*$step),[single](460*$step),[GraphicsUnit]::Pixel)
+        $canvas.DrawLine($line,$x-6,$y+136,$x+8,$y+136)
+        $canvas.DrawLine($line,$x+664,$y+136,$x+678,$y+136)
+    } finally { $im.Dispose() }
+}
+
+$previousPortrait = '../preview/2bde1f0/views/portrait'
+if ((Test-Path -LiteralPath (Join-Path $views "$previousPortrait/front.png")) -and
+    (Test-Path -LiteralPath (Join-Path $views "$previousPortrait/aligned.png"))) {
+    New-ReviewPage 'Средняя часть лица в двух ракурсах' 1712
+    $canvas.DrawString('А4.1.1    /    Анфас',$label,$ink,36,117)
+    $canvas.DrawString('А4.1.1    /    Три четверти',$label,$ink,734,117)
+    Add-CheekView '../../concept/front' 40 158 @(558,590,1168,1448)
+    Add-CheekView '../../concept/three-quarter' 738 158 @(585,590,1165,1448)
+    $row = 0
+    foreach ($base in $previousPortrait,'portrait') {
+        $y = 664 + 506*$row
+        $title = @('До доработки    /    2bde1f0','После доработки')[$row]
+        $canvas.DrawString("$title    /    0°",$label,$ink,36,($y-36))
+        $canvas.DrawString("$title    /    28,7°",$label,$ink,734,($y-36))
+        Add-CheekView "$base/front" 40 $y @(373.9,409.9,821.6,940)
+        Add-CheekView "$base/aligned" 738 $y @(378.3,410.8,818.7,940)
+        $row++
+    }
+    $canvas.DrawString('Масштаб задан по расстоянию от уровня глаз до подбородка. Угол и оптика исходных портретов известны приближённо.',$caption,$ink,36,1650)
+    Write-ReviewPage 'cheek-reference'
+}
+
+# Matched front views of the glabella and the two malar surfaces.
+$midBefore = Join-Path $PSScriptRoot 'preview/2bde1f0/views/portrait/front.png'
+if (Test-Path -LiteralPath $midBefore) {
+    New-ReviewPage 'Переносица, нижние веки и щёки' 1608
+    $canvas.DrawString('До доработки    /    2bde1f0',$label,$ink,36,117)
+    $canvas.DrawString('После доработки',$label,$ink,734,117)
+    $i = 0
+    foreach ($file in $midBefore,(Join-Path $views 'portrait/front.png')) {
+        $im = [Image]::FromFile($file)
+        if ($im.Width -ne 1440 -or $im.Height -ne 1800) { throw "Неверный размер $file" }
+        $left = 40+698*$i
+        $canvas.DrawImage($im,[Rectangle]::new($left,158,672,498),48,361,1344,996,[GraphicsUnit]::Pixel)
+        $canvas.DrawImage($im,[Rectangle]::new($left,670,672,413),384,542,672,413,[GraphicsUnit]::Pixel)
+        $canvas.DrawImage($im,[Rectangle]::new($left,1097,330,423),170,831,330,423,[GraphicsUnit]::Pixel)
+        $canvas.DrawImage($im,[Rectangle]::new(($left+342),1097,330,423),940,831,330,423,[GraphicsUnit]::Pixel)
+        $im.Dispose()
+        $i++
+    }
+    $canvas.DrawString('Одинаковые камеры и свет. Сверху масштаб 1:2. В двух нижних рядах фрагменты рендера в масштабе 1:1.',$caption,$ink,36,1546)
+    Write-ReviewPage 'midface'
+}
+
+$lateralLight = Join-Path $PSScriptRoot 'preview/raking'
+if ((Test-Path (Join-Path $lateralLight 'before/aligned.png')) -and
+    (Test-Path (Join-Path $lateralLight 'after/aligned.png'))) {
+    New-ReviewPage 'Форма скул и переносицы при боковом свете' 1275
+    $canvas.DrawString('До доработки    /    2bde1f0',$label,$ink,36,117)
+    $canvas.DrawString('После доработки',$label,$ink,734,117)
+    $i = 0
+    foreach ($version in 'before','after') {
+        $left = 40+698*$i
+        Add-ReviewImage "../preview/raking/$version/front" $left 158 672 504
+        Add-ReviewImage "../preview/raking/$version/aligned" $left 676 672 504
+        $i++
+    }
+    $canvas.DrawString('Верхний ряд — анфас, нижний — поворот 28,7°. Положение обоих источников и экспозиция совпадают.',$caption,$ink,36,1208)
+    Write-ReviewPage 'raking'
+}
+
 $oldClay = Join-Path $PSScriptRoot 'preview/ec5cd65/views/left90.png'
 if (Test-Path -LiteralPath $oldClay) {
     New-ReviewPage 'Профиль скульптуры при одинаковом свете' 1460

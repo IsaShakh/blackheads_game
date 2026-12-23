@@ -118,6 +118,9 @@ def skin():
     breadth = 4.65 * ramp(z, 122, 57) * (1-.32*ramp(z, -41, -80))
     breadth -= 1.65*np.exp(-((z+49)/13)**2)
     x += np.sign(x)*breadth*ramp(abs(x), 44-18*low, 67-11*low)
+    # A subtle difference in height between the two ears. The displacement
+    # falls to zero before it reaches the orbital or nasal region.
+    z += .63*np.sign(x)*ramp(abs(x), 55, 71)*ramp(abs(y-94), 39, 19)*ramp(abs(z-16), 41, 28)
     return verts.astype('f'), faces
 
 

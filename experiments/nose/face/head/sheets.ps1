@@ -84,6 +84,32 @@ if ((Test-Path -LiteralPath (Join-Path $views 'portrait/front.png')) -and
     $canvas.DrawString('Верхний ряд — портреты из А4.1.1. Нижний — та же сетка, что в head.blend, с пробным освещением, кожей и волосами.',$caption,$ink,36,1306)
     $canvas.DrawString('Риски отмечают уровень зрачков и низ подбородка. Нос сохранён по модели А0.2.',$caption,$ink,36,1342)
     Write-ReviewPage 'likeness'
+
+    if (Test-Path -LiteralPath (Join-Path $views 'portrait/near_profile.png')) {
+        New-ReviewPage 'Как щека перекрывает крыло носа' 802
+        Add-RowLabels 121 @('Утверждённый профиль','Поворот 81°','Строгий профиль 90°')
+        Add-ReviewImage '../../concept/profile' 40 158 450 556 @(526,567,1121,1448)
+        Add-ReviewImage 'portrait/near_profile' 500 158 450 556 @(370,411,802,940)
+        Add-ReviewImage 'portrait/left90' 960 158 450 556 @(370,411,798,940)
+        $canvas.DrawString('В центре и справа одна модель. Сравните ноздрю и край крыла. Точный угол исходного портрета неизвестен.',$caption,$ink,36,744)
+        Write-ReviewPage 'profile'
+    }
+
+    # Keep the optional historical plate independent of a Git checkout.
+    $previous = Join-Path $PSScriptRoot 'preview/previous'
+    if ((Test-Path -LiteralPath (Join-Path $previous 'match.png')) -and
+        (Test-Path -LiteralPath (Join-Path $previous 'eyes.png')) -and
+        (Test-Path -LiteralPath (Join-Path $views 'portrait/eyes.png'))) {
+        New-ReviewPage 'Изменения портрета в Cycles' 1464
+        $canvas.DrawString('Первая цветная версия    /    80d6dca',$label,$ink,36,117)
+        $canvas.DrawString('После доработки',$label,$ink,734,117)
+        Add-ReviewImage '../preview/previous/match' 40 158 672 840
+        Add-ReviewImage 'portrait/match' 738 158 672 840
+        Add-ReviewImage '../preview/previous/eyes' 40 1016 672 336
+        Add-ReviewImage 'portrait/eyes' 738 1016 672 336
+        $canvas.DrawString('Камеры и масштаб в каждой паре совпадают. Сравните нижние веки, блики в глазах и переход от виска к волосам.',$caption,$ink,36,1385)
+        Write-ReviewPage 'progress'
+    }
 }
 
 New-ReviewPage 'Форма носа до и после интеграции' 1160

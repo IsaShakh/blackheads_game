@@ -41,22 +41,22 @@ def facial(face, rng):
     brows, lashes, rb, rl = [], [], [], []
     for side in (-1, 1):
         for i in range(650):
-            t = rng.beta(1.55, 1.41)
-            x = 10.55+39.69*t
+            t = rng.beta(1.41, 1.37)
+            x = 10.74+40.18*t
             k = rng.uniform(-1, 1)
             def arch(u):
-                return 47.96 + 5.05*g((u-35)/16.5) - 1.8*ramp(u, 44., 53.) + side*.33
-            z = arch(x) + k*(3.34-1.98*t**2)+rng.normal(0, .48)
-            dx = rng.normal(7.21, 1.27)*(.36+.64*ramp(t, 0, .38))
-            dz = 1.6-2.67*k+2.44*g(t/.22)-3.47*t*t + rng.normal(0, .96)
-            bend = rng.normal(1.1, .34)
+                return 47.19 + 5.32*g((u-34.6)/16.7) - 1.8*ramp(u, 44., 53.) + side*.33
+            z = arch(x) + k*(3.49-1.92*t**2)+rng.normal(0, .575)
+            dx = rng.normal(7.31, 1.63)*(.42+.58*ramp(t, 0, .38))
+            dz = 1.63-2.31*k+2.17*g(t/.22)-3.76*t*t + rng.normal(0, 1.04)
+            bend = rng.normal(.98, .29)
             path = []
             for v in np.linspace(0, 1, 8):
-                a = side*(x+dx*v*(.59+.41*v))
+                a = side*(x+dx*v*(.47+.53*v))
                 b = z+v*dz+.93*sin(v*pi)
                 path.append((a, depth(a, b)+.23-bend*sin(v*2.15), b))
             brows.append(path)
-            rb.append(rng.uniform(.028, .062)*(.99-.88*np.linspace(0, 1, 8)**1.39))
+            rb.append(rng.uniform(.028, .062)*(.82-.76*np.linspace(0, 1, 8)**1.72))
         for upper in (True, False):
             for i in range(224 if upper else 67):
                 t = rng.uniform(.099 if upper else .17, .995)
@@ -64,15 +64,15 @@ def facial(face, rng):
                 _, top, low = margins(x)
                 z = EYE_Z + (top if upper else low) + (1 if upper else -1)*rng.uniform(.34, .87)
                 y = depth(x, z)
-                size = (.27+.73*sin(pi*t*.71)) * rng.normal(7.9 if upper else 3.64, 1.11)
-                sweep = (t-.34)*.91+rng.normal(0, .1)
-                lift = rng.normal(.401, .096) if upper else rng.normal(-.52, .12)
+                size = (.22+.78*sin(pi*t*.715)) * rng.normal(7.9 if upper else 3.44, 1.11)
+                sweep = (t-.34)*.91-.143*sin(115*t)+rng.normal(0, .117)
+                lift = rng.normal(.363, .121) if upper else rng.normal(-.52, .12)
                 v = np.linspace(0, 1, 8)
                 lashes.append(np.stack((x+side*size*sweep*v,
                                         y+.58-size*v*(1-.39*v),
                                         z+size*v*(lift*v-.25)), axis=1))
-                rl.append((.064 if upper else .035)*rng.uniform(.78, 1.17)*(1-.96*v**1.4))
-    strands('Brows', brows, rb, fibre('Brow', (.0087, .0087, .0096), .347))
+                rl.append((.061 if upper else .033)*rng.uniform(.78, 1.17)*(1-.96*v**1.4))
+    strands('Brows', brows, rb, fibre('Brow', (.0096, .0099, .0128), .362))
     strands('Lashes', lashes, rl, fibre('Lash', (.005, .003, .002), .407))
 
 
@@ -81,6 +81,47 @@ def groom(face):
     rng = np.random.default_rng(4702)
     facial(face, rng)
     crown(face, rng)
+    vellus(face, rng)
+
+
+def vellus(face, rng):
+    # Draw sub-millimetre fibres from small, area-weighted surface patches.
+    # Barycentric roots avoid the lattice of the underlying surface nets.
+    mesh = face.data
+    xyz = np.empty((len(mesh.vertices), 3), 'f')
+    mesh.vertices.foreach_get('co', xyz.ravel())
+    corners = np.empty((len(mesh.polygons), 4), 'i')
+    mesh.loops.foreach_get('vertex_index', corners.ravel())
+    x, y, z = xyz[corners[:, 0]].T
+    region = (y < 61) & (z > -72) & (z < 98) & (abs(x) < 70)
+    corners = corners[region]
+    a, b, c, d = (xyz[i] for i in corners.T)
+    area = np.cross(c-a, d-b)
+    normals = area/np.maximum(np.linalg.norm(area, axis=1, keepdims=True), 1e-8)
+    x, y, z = a.T
+    u = np.abs(x)
+    mask = ramp(u, 11., 39.) + .31*ramp(z, 52., 71.) + .29*ramp(z, -43., -59.)
+    mask *= (1-ramp(u, 27, 21)*ramp(abs(z+30), 17, 12))
+    mask *= (1-ramp(abs(u-30), 24, 16)*ramp(abs(z-37), 19, 13))
+    mask *= ramp(y, 61., 34.)*ramp(z, 98., 88.)
+    weights = mask*np.linalg.norm(area, axis=1)
+    n = 29000
+    idx = rng.choice(len(a), n, p=weights/weights.sum(dtype='d'))
+    u, v = rng.random((2, n, 1))
+    root = (1-v)*((1-u)*a[idx]+u*b[idx])+v*((1-u)*d[idx]+u*c[idx])
+    normal = normals[idx]
+    dry = ramp(abs(root[:, 0]), 30., 62.)
+    way = np.stack((np.sign(root[:, 0])*(.21+dry*.33), .55*dry, -np.ones(n)), axis=1)
+    way += rng.normal(0., .31, (n, 3))
+    way -= normal*np.sum(way*normal, axis=1, keepdims=True)
+    way /= np.maximum(np.linalg.norm(way, axis=1, keepdims=True), .001)
+    length = rng.uniform(.26, .95, n)*(.67+.65*dry)
+    t = np.linspace(0, 1, 5)[None, :, None]
+    rise = (.77-.39*t)*t*length[:, None, None]-.041
+    points = root[:, None, :] + rise*normal[:, None, :] + way[:, None, :]*t*length[:, None, None]
+    widths = rng.uniform(.005, .012, (n, 1))*(1-.96*t[:, :, 0]**1.42)
+    strands('Vellus', points, widths, fibre('Fine facial hair', (.275, .156, .091), .56))
+
 
 def crown(face, rng):
     # Polar chart centred in the vault. Measure the actual inner intersection
@@ -116,31 +157,32 @@ def crown(face, rng):
         u = np.linspace(0, 1, 56)[None, :]
         from_part = np.maximum(0, (.4-v)/.4)
         t0 = np.maximum(0, (v-.4)/.6)*1.963 + jitter(.038)
-        f0 = (.532+1.62*from_part+.81*(np.abs(t0)/1.94)**1.86
-              +.053*g((t0-1.42)/.23)-.047*g((t0-.58)/.25)+jitter(.057))
+        f0 = (.549+1.62*from_part+.81*(np.abs(t0)/1.94)**1.86
+              +.041*g((t0-1.42)/.23)-.043*g((t0-.58)/.25)+jitter(.057))
         # A few escaped hairs on each side break the precise hairline.
-        fly = (rng.random((count, 1)) < .036)
+        fly = (rng.random((count, 1)) < .031)
         f0 -= fly*rng.uniform(.022, .094, (count, 1))
         phase = rng.uniform(0, 2*pi, (count, 1))
         f = f0 + (2.976-f0)*u + .016*np.sin(7*u+phase)*np.sin(pi*u)
-        curve = .77*g((v-.39)/.25) + .28*g((v-.78)/.19)
+        curve = 1.09*g((v-.39)/.25) + .28*g((v-.78)/.19)
         t = t0 + curve*np.sin(pi*u**.881)
         t -= .18*ramp(f, 1.29, 1.68)*ramp(f, 2.31, 1.98)*ramp(t, 1.45, 1.97)
         t *= 1-.085*ramp(f, 1.28, 1.63)*ramp(f, 2.26, 1.96)*ramp(t, 1.33, 2.03)
-        t += .014*np.sin(12*u+phase)+.013*np.sin(46*v+8*u)
+        t += .018*np.sin(12*u+phase)+.018*np.sin(46*v+8*u)
         # Thin the centre part towards the crown and vary it strand by strand.
-        line = (.014+.007*np.sin(21*f)+.003*side)*ramp(f, 1.49, .85)
-        t = np.maximum(line+.012*np.sin(phase*7+u*5)-.019*ramp(f, .88, 1.41), t)
-        t += fly*.025*np.sin(10*u+phase)
+        line = (.006+.009*np.sin(21*f)+.004*side)*ramp(f, 1.49, .85)
+        t = np.maximum(line+.024*np.sin(phase*7+u*5)-.019*ramp(f, .88, 1.41), t)
+        t += fly*.041*np.sin(10*u+phase)
+        t += .014*np.sin(107*v+side*2+10*u)*np.sin(pi*u)**.5
         # Comb towards the nape, staying above the ears.
         t += (1.19+1.32*v-t)*ramp(f, 1.93, 2.96)
         expansion = ramp(u, 0., .034+.054*ramp(v, .34, .58)+jitter(.004))
-        lift = (6.31+5.05*np.sin(2.82*u)+1.36*np.sin(33*v+3*u)+jitter(1.47))
+        lift = (5.21+5.12*np.sin(2.82*u)+1.21*np.sin(33*v+3*u+side*.86)+jitter(1.47))
         lift *= 1-.41*ramp(v, .58, .92)
         lift += .82*np.sin(94*v+5*u)+.67*np.sin(14*u+phase)
-        lift += fly*(4.42+3.1*np.sin(8*u+phase))
+        lift += fly*(4.7+3.18*np.sin(8*u+phase))
         lift -= 3.85*ramp(t, 1.46, 1.9)*ramp(f, 1.37, 1.68)*ramp(f, 2.25, 2.07)
-        lift += 5.2*g((v-.68)/.17)*g((u-.22)/.23)
+        lift += 3.28*g((v-.68)/.17)*g((u-.22)/.23)
         lift *= 1-.64*ramp(u, .125, 0.)*ramp(v, .53, .24)
         radius = surface(f, t) + (lift*expansion-.46)/77.
         points = origin + ray(f, side*t)*radius[:, :, None]
@@ -148,37 +190,50 @@ def crown(face, rng):
         anchor = np.hstack((jitter(6.7), 158+jitter(5.1), -22+jitter(7.5)))
         points = (1-tail)*points + tail*anchor[:, None, :]
         # Relax the tangent changes at the part and over the helix.
-        blend = (.025+.205*np.maximum(ramp(v, .35, .7), fly))[:, :, None]
+        blend = (.021+.203*np.maximum(ramp(v, .34, .695), fly))[:, :, None]
         for _ in range(5):
             points[:, 1:-1] += blend*(points[:, :-2]+points[:, 2:]-2*points[:, 1:-1])
-        width = (.052+jitter(.009))*(1-.46*u**3)*(.29+.71*ramp(u, 0, .068))
+        width = np.clip(.047+jitter(.009), .015, .068)*(1-.46*u**3)*(.29+.71*ramp(u, 0, .068))
         strands('Part '+str(side), points, width, dark)
 
         # Fine flyaways in front of the ear follow gravity rather than the tie.
-        count = 105
+        count = 169
         u = np.linspace(0, 1, 21)[None, :]
-        f = rng.uniform(1.118, 1.379, (count, 1))
-        t = 1.71 + jitter(.076)
+        f = rng.uniform(1.17, 1.387, (count, 1))
+        t = 1.723 + jitter(.106)
         start = origin + ray(f, side*t)*surface(f, t)[:, :, None]
         length = rng.uniform(12., 39., (count, 1))
-        length[:16] += 34.
+        length[:13] += 29.
         phase = rng.uniform(0, 5, (count, 1))
-        x = start[:, :, 0] + side*(3.3 + .2*length*np.sin(u*pi) +
+        x = start[:, :, 0] + side*(3.1 + .26*length*np.sin(u*pi) +
                                     2.3*np.sin(phase+u*5)-u*length*.097)
-        y = start[:, :, 1] + u*(jitter(8.)+8.) + 2.3*np.sin(phase+u*5)
+        y = start[:, :, 1] + u*(jitter(7.)+6.) + 3.2*np.sin(phase+u*5.9) + 1.4*u*np.sin(phase*4+u*11)
         z = start[:, :, 2] - u*length
-        strands('Temple '+str(side), np.stack((x, y, z), axis=2), .039*(1-.92*u**2), dark)
+        # A few long wisps fall loosely past the ears. Bring the roots
+        # through the same scalp patch, then allow small bends on descent.
+        n = 17
+        k = phase[:n]
+        drop = 65 + 16*np.cos(k*11) + 20*np.sin(k*7)
+        drift = 6*np.cos(4*k)+4*side*np.sin(8*k)
+        curl = np.sin(u*6+k) + .36*np.sin(13*u+2*k)
+        long_x = side*(73 + (drift+3.1*curl)*np.sin(pi*u) - 13*u**2)
+        long_y = 68 + 7*np.sin(2*k+u*3) + 5.2*curl - 23*u**1.65
+        follow = ramp(u, 0, .34)
+        x[:n] += (long_x-x[:n])*follow
+        y[:n] += (long_y-y[:n])*follow
+        z[:n] = start[:n, :, 2] - u*drop
+        strands('Temple '+str(side), np.stack((x, y, z), axis=2), .037*(1-.92*u**2), dark)
 
         # Fine fringe lays across the front contour with some shorter strands.
         count = 1900
         u = np.linspace(0, 1, 15)[None, :]
         t0 = rng.uniform(.019, 1.64, (count, 1))
-        f0 = (.547+.81*(np.abs(t0)/1.94)**1.86+.053*g((t0-1.42)/.23)
-              -.047*g((t0-.58)/.25)+jitter(.043))
+        f0 = (.535+.81*(np.abs(t0)/1.94)**1.86+.053*g((t0-1.42)/.23)
+              -.047*g((t0-.58)/.25)+jitter(.054))
         phase = rng.uniform(0, 2*pi, (count, 1))
         f = f0+u*(.068+jitter(.097))+.034*np.sin(phase+u*3)
         t = t0+u*(.21+jitter(.125))+.032*np.sin(phase+u*4.5)
-        height = surface(f, t)+(.029+jitter(.013))*np.sin(u*2.7)
+        height = surface(f, t)+(.036+jitter(.016))*np.sin(u*2.7)
         points = origin + ray(f, side*t)*height[:, :, None]
         strands('Fringe '+str(side), points, .029*(1-.96*u**2), dark)
 

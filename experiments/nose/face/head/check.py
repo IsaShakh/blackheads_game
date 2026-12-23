@@ -112,11 +112,11 @@ def audit_portrait(scene):
         for mat in scene.objects[label].data.materials:
             assert mat.name.startswith('Portrait •')
             assert mat.node_tree.nodes['Principled BSDF'].inputs['Base Color'].is_linked
-    for label in ('Pigment', 'Zones'):
+    for label in ('Pigment', 'Zones', 'Relief'):
         values = scene.objects['Head'].data.color_attributes[label].data
         rgba = array(values, 'color', 4, 'f')
         assert np.isfinite(rgba).all() and np.ptp(rgba[:, 0]) > .1
-    expected = {'Brows', 'Lashes', 'Ponytail'}
+    expected = {'Brows', 'Lashes', 'Ponytail', 'Vellus'}
     expected.update(f'{area} {side}' for area in ('Temple', 'Part', 'Fringe') for side in (-1, 1))
     hair = [o for o in scene.objects if o.type == 'CURVES']
     assert {o.name for o in hair} == expected
@@ -128,7 +128,15 @@ def audit_portrait(scene):
         mat = obj.active_material
         assert mat and mat.node_tree.nodes['Material Output'].inputs['Surface'].is_linked
     assert scene.objects['Softbox'].data.energy > 0 and scene.camera.name == 'match'
-    print('PASS portrait attributes and strands', sum(len(o.data.curves) for o in hair))
+    rig = scene.objects['Portrait lights']
+    for name in ('Softbox', 'Window', 'Fill', 'Bounce', 'Rim', 'Strip'):
+        assert scene.objects[name].parent == rig and scene.objects[name].data.energy > 0
+    start = scene.frame_current
+    angle = rig.rotation_euler.z
+    scene.frame_set(7)
+    assert scene.camera.name == 'left90' and rig.rotation_euler.z > angle + .5
+    scene.frame_set(start)
+    print('PASS portrait attributes, lights and strands', sum(len(o.data.curves) for o in hair))
 
 
 def main():

@@ -20,7 +20,8 @@ VIEWS = {
     'back': (158, .08, PORTRAIT, 728),
     'ear': (108, .08, (65, 92, 16), 213),
     'clay': (24, .05, PORTRAIT, 728),
-    **{f'nose{a:02d}': (a, -.11, (0, -11, 7), 146) for a in (0, 45, 60)}
+    **{f'nose{a:02d}': (a, -.11, (0, -11, 7), 146) for a in (0, 45, 60)},
+    'near_profile': (81, 0, PORTRAIT, 728)
 }
 
 

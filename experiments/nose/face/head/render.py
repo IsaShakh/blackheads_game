@@ -37,7 +37,7 @@ def main():
             save_portrait(scene, HERE/'portrait.blend')
         dest = dest/'portrait'
         if not args.views:
-            args.views = ['front', 'match', 'left90', 'right45', 'eyes', 'lips']
+            args.views = ['front', 'match', 'left90', 'near_profile', 'right45', 'eyes', 'lips']
     dest.mkdir(exist_ok=True, parents=True)
     if args.optix:
         prefs = bpy.context.preferences.addons['cycles'].preferences
@@ -80,6 +80,7 @@ def main():
         nose.hide_set(False)
         nose.data.materials.clear()
         nose.data.materials.append(bpy.data.materials['Neutral clay'])
+        scene.render.resolution_x = scene.render.resolution_y = args.size
         for name in ('nose00', 'nose45', 'nose60'):
             scene.frame_set(list(VIEWS).index(name)+1)
             still('source-'+name)

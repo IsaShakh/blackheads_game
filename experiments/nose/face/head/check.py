@@ -22,6 +22,28 @@ def geometry(mesh):
     return array(mesh.vertices, 'co', 3, 'f'), array(mesh.loops, 'vertex_index')
 
 
+def curvature(mesh, xyz, edge_ids):
+    """Report changes in face normals across each manifold edge."""
+    normals = array(mesh.polygons, 'normal', 3, 'f')
+    assert np.isfinite(normals).all()
+    assert np.all(np.linalg.norm(normals, axis=1) > .999)
+    # ||n1 + n2||^2 = 2 + 2 cos(theta). Each edge occurs exactly twice.
+    square = np.zeros(len(mesh.edges))
+    for component in normals.T:
+        square += np.bincount(edge_ids, np.repeat(component, 4))**2
+    angles = np.rad2deg(np.arccos(np.clip(.5*square-1, -1, 1)))
+    ends = array(mesh.edges, 'vertices', 2)
+    mid = .5*(xyz[ends[:, 0]] + xyz[ends[:, 1]])
+    x, y, z = mid.T
+    for name, mask in [('Head', np.ones(len(mid), bool)),
+                       ('Pinna', (abs(x) > 60) & (abs(y-94) < 27) & (abs(z-16) < 32)),
+                       ('Jaw', (z < -43) & (y < 58) & (z > -88))]:
+        a = angles[mask]
+        print('Dihedral p99/max (deg)', name, np.percentile(a, 99).round(3),
+              round(float(a.max()), 3), 'at', mid[mask][a.argmax()].round(2),
+              'over 90', int((a > 90).sum()), flush=True)
+
+
 def audit(obj):
     m = obj.data
     xyz, corners = geometry(m)
@@ -34,6 +56,9 @@ def audit(obj):
     assert m.calc_smooth_groups()[1] == 1, 'Disconnected skin or hard edges'
     ids = array(m.loops, 'edge_index')
     assert np.all(np.bincount(ids, minlength=len(m.edges)) == 2), 'Open or nonmanifold edges'
+    if obj.name == 'Head':
+        assert np.all(np.diff(np.r_[starts, len(corners)]) == 4)
+        curvature(m, xyz, ids)
     nxt = np.roll(corners, -1)
     nxt[np.roll(starts, -1)-1] = corners[starts]
     assert np.all(np.bincount(ids, weights=np.sign(nxt-corners)) == 0), 'Winding'

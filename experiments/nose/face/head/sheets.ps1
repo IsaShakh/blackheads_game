@@ -66,8 +66,8 @@ Add-RowLabels 121 @('Анфас','Три четверти','Профиль')
 Add-ReviewImage '../../concept/front' 40 158 450 556 @(558,590,1168,1448)
 Add-ReviewImage '../../concept/three-quarter' 500 158 450 556 @(585,590,1165,1448)
 Add-ReviewImage '../../concept/profile' 960 158 450 556 @(526,567,1121,1448)
-Add-ReviewImage 'front' 40 730 450 556 @(374.1,383.1,747.1,940)
-Add-ReviewImage 'aligned' 500 730 450 556 @(390.6,384.1,744.5,940)
+Add-ReviewImage 'front' 40 730 450 556 @(374.1,383.8,747.1,940)
+Add-ReviewImage 'aligned' 500 730 450 556 @(399.6,384.6,744.5,940)
 Add-ReviewImage 'left90' 960 730 450 556 @(378.9,387.3,726.5,940)
 $canvas.DrawString('Сверху — утверждённые виды. Снизу — камеры Blender 0°, 28,7° и 90°. Углы портретов приблизительные.',$caption,$ink,36,1306)
 $canvas.DrawString('Риски отмечают уровень зрачков и низ подбородка. Масштаб по ширине и высоте одинаковый.',$caption,$ink,36,1342)
@@ -82,20 +82,47 @@ if ((Test-Path -LiteralPath (Join-Path $views 'portrait/front.png')) -and
     Add-ReviewImage '../../concept/three-quarter' 500 158 450 556 @(585,590,1165,1448)
     Add-ReviewImage '../../concept/profile' 960 158 450 556 @(526,567,1121,1448)
     # Same viewpoint as the clay, with a tighter crop and a vertical lens shift.
-    Add-ReviewImage 'portrait/front' 40 730 450 556 @(373.9,409.1,821.6,940)
-    Add-ReviewImage 'portrait/aligned' 500 730 450 556 @(368.1,410.2,818.7,940)
-    Add-ReviewImage 'portrait/left90' 960 730 450 556 @(379.2,413.9,798.3,940)
+    Add-ReviewImage 'portrait/front' 40 730 450 556 @(373.9,409.9,821.6,940)
+    Add-ReviewImage 'portrait/aligned' 500 730 450 556 @(378.3,410.8,818.7,940)
+    Add-ReviewImage 'portrait/left90' 960 730 450 556 @(379.04,413.91,798.32,940)
     $canvas.DrawString('Верхний ряд — портреты из А4.1.1. Нижний — та же сетка, что в head.blend, с пробным освещением, кожей и волосами.',$caption,$ink,36,1306)
     $canvas.DrawString('Риски отмечают уровень зрачков и низ подбородка. Нос сохранён по модели А0.2.',$caption,$ink,36,1342)
     Write-ReviewPage 'likeness'
 
-    if (Test-Path -LiteralPath (Join-Path $views 'portrait/near_profile.png')) {
-        New-ReviewPage 'Как щека перекрывает крыло носа' 802
-        Add-RowLabels 121 @('Утверждённый профиль','Поворот 81°','Строгий профиль 90°')
-        Add-ReviewImage '../../concept/profile' 40 158 450 556 @(526,567,1121,1448)
-        Add-ReviewImage 'portrait/near_profile' 500 158 450 556 @(370,411,802,940)
-        Add-ReviewImage 'portrait/left90' 960 158 450 556 @(379.2,413.9,798.3,940)
-        $canvas.DrawString('В центре и справа одна модель. Сравните ноздрю и край крыла. Точный угол исходного портрета неизвестен.',$caption,$ink,36,744)
+    if ((Test-Path -LiteralPath (Join-Path $views 'portrait/near_profile.png')) -and
+        (Test-Path -LiteralPath (Join-Path $views 'portrait/side85.png'))) {
+        New-ReviewPage 'Как щека перекрывает крыло носа' 936
+        # Identical separation between cornea and chin across all four panels.
+        # Include the entire muzzle and a second detail at double scale.
+        $crops = @(@(526,567,1121,1448),@(381.95,412.74,801.83,940),@(379.36,414.35,799.1,940),@(379.04,413.91,798.32,940))
+        $fitPath = Join-Path $PSScriptRoot 'preview/contours.json'
+        if (Test-Path -LiteralPath $fitPath) {
+            $anchors = (Get-Content -LiteralPath $fitPath -Raw | ConvertFrom-Json).current.profile_anchors
+            if ($anchors.side85) {
+                $crops[1] = @($anchors.near_profile) + 940
+                $crops[2] = @($anchors.side85) + 940
+                $crops[3] = @($anchors.left90) + 940
+            }
+        }
+        $names = '../../concept/profile','portrait/near_profile','portrait/side85','portrait/left90'
+        for ($i=0; $i -lt 4; $i++) {
+            $left = 40+346*$i
+            $title = @('Утверждённый профиль','81°    /    102 мм','85°    /    131 мм','90°    /    102 мм')[$i]
+            $canvas.DrawString($title,$label,$ink,($left-4),121)
+            $img = [Image]::FromFile((Join-Path $views ($names[$i]+'.png')))
+            $cx,$eye,$chin,$height = $crops[$i]
+            $unit = $img.Height/$height
+            $step = ($chin-$eye)*$unit/198
+            $tip = $cx*$unit - 454*$step*198/554
+            $canvas.DrawImage($img,[Rectangle]::new($left,158,332,440),
+                [single]($tip-27*$step),[single]($eye*$unit-196*$step),
+                [single](332*$step),[single](440*$step),[GraphicsUnit]::Pixel)
+            $canvas.DrawImage($img,[Rectangle]::new($left,610,332,229),
+                [single]($tip-12*$step),[single]($eye*$unit+20*$step),
+                [single](166*$step),[single](114.5*$step),[GraphicsUnit]::Pixel)
+            $img.Dispose()
+        }
+        $canvas.DrawString('Одна сетка во всех трёх камерах. Внизу двукратное увеличение. Угол и объектив оригинала неизвестны.',$caption,$ink,36,867)
         Write-ReviewPage 'profile'
     }
 
@@ -114,6 +141,43 @@ if ((Test-Path -LiteralPath (Join-Path $views 'portrait/front.png')) -and
         $canvas.DrawString('Обе версии заново сняты с одинаковым светом. Сверху объектив 102 мм при 32°, снизу 90 мм при 9°.',$caption,$ink,36,1385)
         Write-ReviewPage 'progress'
     }
+}
+
+$oldClay = Join-Path $PSScriptRoot 'preview/ec5cd65/views/left90.png'
+if (Test-Path -LiteralPath $oldClay) {
+    New-ReviewPage 'Профиль скульптуры при одинаковом свете' 1460
+    $canvas.DrawString('До доработки    /    ec5cd65',$label,$ink,36,117)
+    $canvas.DrawString('После доработки',$label,$ink,734,117)
+    $i = 0
+    foreach ($file in $oldClay,(Join-Path $views 'left90.png')) {
+        $im = [Image]::FromFile($file)
+        $left = 40+698*$i
+        $canvas.DrawImage($im,[Rectangle]::new($left,158,672,840))
+        $canvas.DrawImage($im,[Rectangle]::new($left,1013,672,365),113,830,672,365,[GraphicsUnit]::Pixel)
+        $im.Dispose()
+        $i++
+    }
+    $canvas.DrawString('Внизу губы, подбородок и переход к горлу в масштабе 1:1. У обеих камер поворот 90° и объектив 90 мм.',$caption,$ink,36,1402)
+    Write-ReviewPage 'profile-sculpt'
+}
+
+# Two raw 90 degree portraits, identical 102 mm lens and 728 mm distance.
+$oldProfile = Join-Path $PSScriptRoot 'preview/ec5cd65/views/portrait/left90.png'
+if (Test-Path -LiteralPath $oldProfile) {
+    New-ReviewPage 'Строгий профиль при одном освещении' 1433
+    $canvas.DrawString('До доработки    /    ec5cd65',$label,$ink,36,117)
+    $canvas.DrawString('После доработки',$label,$ink,734,117)
+    $i = 0
+    foreach ($file in $oldProfile,(Join-Path $views 'portrait/left90.png')) {
+        $im = [Image]::FromFile($file)
+        $left = 40+698*$i
+        $canvas.DrawImage($im,[Rectangle]::new($left,158,672,840))
+        $canvas.DrawImage($im,[Rectangle]::new($left,1013,672,328),64,606,672,328,[GraphicsUnit]::Pixel)
+        $im.Dispose()
+        $i++
+    }
+    $canvas.DrawString('Сверху полные кадры. Снизу одинаковые фрагменты глазницы в исходном разрешении.',$caption,$ink,36,1366)
+    Write-ReviewPage 'profile-progress'
 }
 
 New-ReviewPage 'Форма носа до и после интеграции' 1160
@@ -269,7 +333,7 @@ if (Test-Path -LiteralPath $fitFile) {
         foreach ($version in 'before','current') {
             $left = 40+698*$i
             $pen = @($oldPen,$newPen)[$i]
-            $text = @('До правки    /    d5a7b49','После правки')[$i]
+            $text = @('До правки    /    ec5cd65','После правки')[$i]
             $canvas.DrawLine($rimPen,$left,790,$left+48,790)
             $canvas.DrawLine($pen,$left,790,$left+48,790)
             $canvas.DrawString($text,$label,$ink,($left+60),775)
@@ -285,6 +349,31 @@ if (Test-Path -LiteralPath $fitFile) {
         $canvas.DrawString('Линии показывают проекцию сетки без волос. Масштаб задан расстоянием от уровня глаз до нижней точки подбородка.',$caption,$ink,36,1257)
         $canvas.DrawString('Под волосами контур свода оценочный. На обоих увеличенных фрагментах один исходный портрет.',$caption,$ink,36,1297)
         Write-ReviewPage 'contours'
+        New-ReviewPage 'Профиль на утверждённом портрете' 1338
+        $canvas.SmoothingMode = [Drawing2D.SmoothingMode]::AntiAlias
+        $ref = [Image]::FromFile((Join-Path $PSScriptRoot '../concept/profile.png'))
+        $i = 0
+        foreach ($version in 'before','current') {
+            $left = 40+698*$i
+            $pen = @($oldPen,$newPen)[$i]
+            $text = @('До правки    /    ec5cd65','После правки')[$i]
+            $canvas.DrawLine($rimPen,$left,133,$left+48,133)
+            $canvas.DrawLine($pen,$left,133,$left+48,133)
+            $canvas.DrawString($text,$label,$ink,($left+60),117)
+            $dest = [Rectangle]::new($left,161,672,1080)
+            $canvas.DrawImage($ref,$dest,0,208,672,1080,[GraphicsUnit]::Pixel)
+            $canvas.SetClip($dest)
+            $frame = $fit.$version.left90
+            Add-ProjectedOutline $frame $pen $left (161-208) 1
+            $xp = $left + $frame.scores.cornea_x
+            $canvas.DrawEllipse($rimPen,[single]($xp-5),[single]515,10,10)
+            $canvas.DrawEllipse($pen,[single]($xp-5),[single]515,10,10)
+            $canvas.ResetClip()
+            $i++
+        }
+        $ref.Dispose()
+        $canvas.DrawString('Один и тот же оригинал в обоих фрагментах. Линия показывает проекцию сетки без волос, кружок — вершину роговицы.',$caption,$ink,36,1268)
+        Write-ReviewPage 'profile-fit'
         foreach ($pen in $oldPen,$newPen,$rimPen) { $pen.Dispose() }
     }
 }

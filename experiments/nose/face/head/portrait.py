@@ -17,7 +17,7 @@ def tint(mesh):
     x, y, z = xyz.T
     u = np.abs(x)
     front = ramp(y, 65, 24)
-    base = np.full((len(x), 4), (.518, .285, .177, 1), 'f')
+    base = np.full((len(x), 4), (.524, .287, .183, 1), 'f')
 
     def stain(mask, rgb):
         base[:, :3] += (np.array(rgb, 'f')-base[:, :3])*mask[:, None]
@@ -25,16 +25,15 @@ def tint(mesh):
     # Pigment, capillaries and colder shadows across the orbital and muzzle planes.
     blush = g((u-36)/22)*g((z-6)/19)
     nose = g((u/16)**2)*g(z/15)
-    stain(.69*front*(blush+1.02*nose), (.547, .188, .143))
+    stain(.55*front*(blush+1.17*nose), (.551, .204, .15))
     # Redder cartilage and cooler shadows in the conchal bowl.
     q = y-93.45-.29*(z-16.5)
-    stain(.63*g((q+4)/6.7)*g((z-13)/8.8)*ramp(u, 55, 64), (.16, .055, .028))
-    stain(.52*g((y-95)/23)*g((z-14)/27)*ramp(u, 55, 69), (.53, .163, .11))
-    stain(.86*front*g((u-25)/16.4)*g((z-25)/8.3), (.182, .081, .058))
-    stain(.882*front*g((u-31)/22)*g((z-37)/9.6), (.227, .093, .057))
+    stain(.82*g((q+1.3)/8.5)*g((z-15)/10.3)*ramp(u, 55, 64), (.092, .031, .014))
+    stain(.39*g((y-95)/23)*g((z-14)/27)*ramp(u, 55, 69), (.53, .163, .11))
+    stain(.73*front*g((u-25)/16.4)*g((z-25)/7.6), (.182, .081, .058))
+    stain(.79*front*g((u-31)/22)*g((z-37)/9.6), (.247, .119, .076))
     stain(.45*front*g((u-12)/4)*g((z+4)/4), (.39, .125, .09))
-    stain(.86*front*g((u-21.7)/4.19)*g((z+30)/3.86), (.119, .034, .021))
-    stain(.31*front*g(u/24)*g((z+15)/5.8), (.31, .178, .112))
+    stain(.23*front*g(u/24)*g((z+15)/5.8), (.31, .178, .112))
     # The vestibule carries no facial follicles or glossy T-zone mask.
     nasal = (u < 19) & (y < 3) & (abs(z) < 14)
     lumen = np.zeros_like(x)
@@ -43,25 +42,27 @@ def tint(mesh):
     stain(lumen, (.042, .01, .006))
     part, edge, bottom = lip_lines(x)
     h = z-part
+    # Follow the commissure, including its lateral downturn.
+    stain(.63*front*g((u-21.87)/3.7)*g(h/2.83), (.168, .053, .037))
     red = ramp(h-edge, 1.42, -1.48)*ramp(h+bottom, -1.45, 1.75)*ramp(u, 23.88, 20.86)*front
-    stain(.97*red, (.294, .105, .093))
-    stain(.59*red*ramp(h, -.1, 3.78), (.194, .064, .052))
-    stain(.33*red*g((h+5)/4.21), (.51, .104, .134))
+    stain(.97*red, (.333, .116, .106))
+    stain(.39*red*ramp(h, -.1, 3.78), (.194, .064, .052))
+    stain(.39*red*g((h+5)/4.21), (.51, .104, .134))
     stain(.41*red*g((u-18)/6.5), (.241, .081, .069))
     stain(.145*red*g(h/.57), (.119, .012, .009))
     t, top, low = margins(x)
     edge_dist = np.minimum(abs(z-EYE_Z-top), abs(z-EYE_Z-low))
     lid = ramp(t, -.05, .09)*ramp(t, 1.085, .94)*front
     tear = g((u-17.7)/2.33)*g((z-30)/1.77)*front
-    stain(.79*lid*g(edge_dist/1.63), (.358, .152, .131))
-    stain(.43*lid*g((z-EYE_Z-low+3.06-.095*(u-EYE_X))/.513), (.243, .103, .077))
-    stain(.9*lid*g((z-EYE_Z-top-.35)/1.09), (.082, .026, .016))
+    stain(.81*lid*g(edge_dist/1.52), (.359, .157, .141))
+    stain(.37*lid*g((z-EYE_Z-low+3.06-.095*(u-EYE_X))/.54), (.293, .132, .096))
+    stain(.92*lid*g((z-EYE_Z-top-.32)/1.14), (.082, .026, .016))
     # Trace the low crease under the fold, fading into the epicanthus.
     groove = z-EYE_Z-top-1.65-.67*g((u-EYE_X-4)/7.6)-.21*np.sign(x)
     stain(.47*lid*g(groove/.46)*g((u-31)/10), (.067, .031, .021))
     stain(.93*tear, (.302, .092, .074))
-    stain(.94*front*g((u-42)/8.3)*g((z-34)/4.21), (.129, .042, .027))
-    stain(.50*front*g((u-32)/17)*g((z-50.7)/3.65), (.137, .094, .086))
+    stain(.94*front*g((u-42)/8.3)*g((z-34)/4.21), (.156, .062, .041))
+    stain(.33*front*g((u-32)/17)*g((z-51.2)/3.65), (.137, .094, .086))
     wet = np.clip(tear+lid*g(edge_dist/.674), 0, 1)
     # A small number of irregular pigment marks with a fixed seed.
     rng = np.random.default_rng(4112)
@@ -98,8 +99,10 @@ def tint(mesh):
     oil = np.clip(oil*front*(1-red)*(1-lumen), 0, 1)
     # A matte upper fold and warmer lower lid separate the wet margin
     # from the rest of the orbital skin.
-    oil -= .56*front*g((u-27)/16)*g((z-37)/10)*(1-wet)
-    detail = (.47 + .75*front*ramp(z, -79, -47) + .26*blush*front)
+    oil -= 1.18*front*g((u-27)/17)*g((z-37)/10)*(1-wet)
+    oil -= 1.19*front*g((u-27)/15)*g((z-24)/6.1)*(1-wet)
+    oil -= .73*g((y-97)/27)*g((z-16)/33)*ramp(u, 54, 68)
+    detail = (.51 + .786*front*ramp(z, -79, -47) + .26*blush*front)
     detail *= (1-lumen)*(1-.946*red)*(1-.9*wet)*(1-.44*lid*g(edge_dist/5.1))
     color_layer(mesh, 'Relief', np.stack((detail, oil, crease, np.ones_like(x)), axis=1))
 
@@ -215,12 +218,12 @@ def complexion():
     bump = s.node('Bump', Height=relief, Strength=.82, Distance=.247)
     upper = s.math('MINIMUM', 1., s.math('MAXIMUM', 0., add(10.47, mul(z, .34))))
     rough = add(.409, mul(s.field(.78, 3.2, .31), .237), mul(patches, .166),
-                mul(lip, add(-.041, mul(upper, .146))), mul(tear, -.14), mul(oil, -.133), mul(crease, .038))
+                mul(lip, add(-.029, mul(upper, .144))), mul(tear, -.14), mul(oil, -.133), mul(crease, .038))
     s.bsdf.subsurface_method = 'RANDOM_WALK'
     return s.set(Base_Color=color.outputs[0], Normal=bump.outputs[0], Roughness=rough,
                  Specular_IOR_Level=.617, IOR=1.44, Subsurface_Weight=.42,
                  Subsurface_Radius=(1., .42, .24), Subsurface_Scale=1.17,
-                 Coat_Normal=bump.outputs[0], Coat_Weight=add(mul(tear, .37), mul(lip, .077), mul(oil, .066)),
+                 Coat_Normal=bump.outputs[0], Coat_Weight=add(mul(tear, .37), mul(lip, .077), mul(s.math('MAXIMUM', 0., oil), .066)),
                  Coat_Roughness=.223)
 
 
@@ -249,12 +252,12 @@ def ocular(side):
     limit = s.math('MINIMUM', 1., s.math('MAXIMUM', 0., add(6.7, mul(actual, -.94))))
     offset = mul(s.math('MINIMUM', 3.6, s.math('MAXIMUM', 0., travel)), limit)
     px, pz = add(a, mul(offset, dx)), add(b, mul(offset, dz))
-    r = mul(1.027, s.math('SQRT', add(mul(px, px), mul(pz, pz))))
+    r = mul(.971, s.math('SQRT', add(mul(px, px), mul(pz, pz))))
     radial = s.math('DIVIDE', 1., s.math('MAXIMUM', .1, r))
     rays = s.rgb(mul(px, radial), mul(pz, radial), add(mul(r, .036), side*4))
     strands = add(mul(s.field(19., 3., .29, rays), .84), mul(s.field(45., 2., .21, rays), .49))
     iris = add(.77, mul(strands, 1.48), mul(s.field(1.9, 3), .66))
-    sclera = add(.42, mul(s.field(1.76, 2, .5), .16))
+    sclera = add(.367, mul(s.field(1.76, 2, .5), .16))
     band = s.node('ValToRGB', Fac=mul(add(r, mul(strands, .19)), 1/15))
     stops = band.color_ramp.elements
     stops.remove(stops[1])

@@ -32,7 +32,8 @@ VIEWS = {
     'behind_left': (124, .085, (55, 107, 9), 302),
     'behind_right': (-124, .085, (-55, 107, 9), 302),
     'crown': (36, 1.14, (0, 65, 16), 765),
-    'portrait31': (31, 0, PORTRAIT, 936)
+    'portrait31': (31, 0, PORTRAIT, 936),
+    'side85': (85, 0, PORTRAIT, 936)
 }
 
 

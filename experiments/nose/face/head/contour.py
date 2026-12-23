@@ -59,5 +59,42 @@ def proportions(vertices):
     z += dz*safe
     # Return the paranasal plane behind the alar rim, retaining a broad
     # cushion below each orbit. No effect at the nose or the sockets.
-    y += 2.17*ramp(u, 18.9, 29.6)*g((u-26)/16)*g((z+1)/13)*ramp(z, 22, 8)*ramp(y, 20, 7)
+    y += 1.91*ramp(u, 18.6, 28.9)*g((u-26)/16)*g((z+1)/14)*ramp(z, 22, 8)*ramp(y, 20, 7)
     y -= orbital_shift(x, y, z)
+    profile(vertices)
+
+
+def profile(vertices):
+    """Shape soft tissues in sagittal sections. Coordinates remain in mm."""
+    x, y, z = vertices.T
+    u = np.abs(x)
+    front = ramp(y, 32, 8)
+    # The medial cheek turns behind the fixed alar rim. Diffuse the return
+    # across the malar fat pad, stopping below the floor of the socket.
+    cheek = ramp(u, 18.8, 35)*g((u-29)/16.5)
+    dy = 1.05*front*cheek*g((z-1)/16)*ramp(z, 21, 10)
+    dy += .68*ramp(u, 18.4, 24.7)*g((u-24)/10.2)*g((z+4)/9)*front
+    dy -= .87*front*g((u-35)/13)*g((z-16)/8)*ramp(u, 19, 26)*ramp(z, 21, 14)
+    # Let the lateral cheek turn away from the muzzle.
+    dy += 1.94*g((u-46)/12)*g((z-3)/22)*ramp(y, 43, 13)*ramp(u, 31, 44)*ramp(z, 22, 12)
+    # Raise the philtral columns, roll the upper lip forward and keep
+    # the lower vermilion a little behind it. Preserve the columella.
+    upper = 3.02*g((z+16.83)/6.23)*ramp(z, -11.18, -17.32)
+    upper += 1.64*g((z+14.42)/3.66)*g(u/8.4)
+    lower = 1.34*g((z+27.1)/5.1)+1.62*g((z+33.5)/5.22)
+    chin = 2.07*g((z+51.1)/8.58)-.13*g((z+43)/4.3)
+    dy += front*ramp(z, -11.2, -14)*((lower-upper)*g(u/12.9)+chin*g((u/16.8)**2))
+    # Separate the suprahyoid plane from the rising front of the throat.
+    throat = ramp(y, 13, 36)*ramp(y, 75, 52)*ramp(z, -44, -62)
+    dy += throat*((3.45*g((z+65.5)/4.16)+1.53+.64*ramp(z, -82, -96))*g(u/27))
+    dz = 1.13*g((y-32)/10.7)*g((z+67)/9)*g(u/19)*ramp(y, 12, 27)
+    # Blend the underside of the mental pad into the ascending border.
+    dz += 1.05*g((u-21.1)/7.6)*g((y-10)/18)*g((z+62)/6.5)
+    x -= np.sign(x)*.25*g((z+34)/10)*g((y-45)/28)*ramp(u, 39, 51)
+    # Tilt the helix, keeping its lobe anchored to the mandible.
+    ear = ramp(u, 53, 68)*ramp(abs(y-94), 41, 22)*ramp(abs(z-16), 42, 29)
+    dy += ear*(3.46-5.77*ramp(y, 85, 109)+1.86*ramp(z, 6, 33))
+    dy -= ear*(2.26*g((y-92)/11.1)*ramp(z, 17, 34)+1.62*g((z+6)/10))
+    dz -= ear*(2.33*ramp(z, 8, 39)+.56*ramp(z, 5, -12))
+    y += dy
+    z += dz

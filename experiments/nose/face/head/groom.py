@@ -60,10 +60,10 @@ def facial(face, rng):
             x = 10.74+40.18*t
             k = rng.uniform(-1, 1)
             def arch(u):
-                return 45.71 + 5.62*g((u-36.4)/17.7) - .16*ramp(u, 44., 53.) + side*.33
-            z = arch(x) + k*(3.91-2.21*t**2)+rng.normal(0, .36)
+                return 45.52 + 6.73*g((u-35.8)/16.1) - .16*ramp(u, 44., 53.) + side*.33
+            z = arch(x) + k*(4.12-2.13*t**2)+rng.normal(0, .36)
             dx = rng.normal(6.57, 1.75)*(.42+.58*ramp(t, 0, .38))
-            dz = 1.32-1.94*k+2.38*g(t/.22)-3.35*t*t + rng.normal(0, .73)
+            dz = 1.89-1.19*k+3.26*g(t/.22)-4.21*t*t + rng.normal(0, .92)
             bend = np.clip(rng.normal(.93, .26), .52, 1.57)
             path = []
             for v in np.linspace(0, 1, 8):
@@ -80,15 +80,15 @@ def facial(face, rng):
                 z = EYE_Z + (top if upper else low) + (1 if upper else -1)*rng.uniform(.34, .87)
                 y = depth(x, z)
                 clump = sin(93*t+2.21*side)+.47*sin(153*t)
-                size = (.17+.83*sin(pi*t*.66)) * max(1.7, rng.normal(8.35 if upper else 3.73, .86))
+                size = (.17+.83*sin(pi*t*.66)) * max(1.7, rng.normal(7.97 if upper else 3.43, .86))
                 size *= 1+.115*clump
                 sweep = (t-.29)*.94-.214*clump+rng.normal(0, .118)
-                lift = rng.normal(.4, .11) if upper else rng.normal(-.48, .17)
+                lift = rng.normal(.492, .11) if upper else rng.normal(-.48, .17)
                 v = np.linspace(0, 1, 8)
                 lashes.append(np.stack((x+side*size*sweep*v,
                                         y+.58-size*v*(1-.39*v),
                                         z+size*v*(lift*v-.25)), axis=1))
-                rl.append((.055 if upper else .023)*rng.uniform(.78, 1.17)*(1-.96*v**1.4))
+                rl.append((.049 if upper else .024)*rng.uniform(.78, 1.17)*(1-.96*v**1.4))
     strands('Brows', brows, rb, fibre('Brow', (.0086, .0084, .0093), .38))
     strands('Lashes', lashes, rl, fibre('Lash', (.005, .003, .002), .407))
 
@@ -182,7 +182,7 @@ def measure(face, directions, start, end):
 
 
 def hairline(t):
-    return (.674+.701*(np.abs(t)/1.94)**1.89+.025*g((t-1.42)/.24)
+    return (.616+.758*(np.abs(t)/1.94)**1.91+.071*g((t-1.49)/.29)
             -.036*g((t-.58)/.34)+.009*np.sin(10*t))
 
 
@@ -327,7 +327,8 @@ def crown(face, rng):
         part = side*(.006*np.sin(14*f)+.004*np.sin(31*f)+.003)
         t = np.maximum(part+.029*np.sin(phase*7+u*5)-.064*ramp(f, .707, 1.28), t)
         # Sweep above the helix, with enough clearance over the entire rim.
-        limit = 1.689+.261*ramp(f, 1.71, 1.27)+.19*ramp(f, 1.85, 2.14)
+        limit = 1.689+.214*ramp(f, 1.71, 1.27)+.19*ramp(f, 1.85, 2.14)
+        limit += .083*g((f-1.583)/.176)+.027*g((f-1.773)/.183)
         t -= .5*(t-limit+np.hypot(t-limit, .048))
         expansion = ramp(u, 0, .072+.046*ramp(v, .34, .58))
         lift = 5.28+3.43*np.sin(2.74*u)+.62*np.sin(41*v+4*u+side*.86)+noise(1.69)
@@ -405,7 +406,7 @@ def wisps(face, front, rear, rng, side, dark):
 
     count = 240
     u = np.linspace(0, 1, 22)[None, :]
-    f0 = rng.uniform(1.265, 1.41, (count, 1))
+    f0 = rng.uniform(1.352, 1.478, (count, 1))
     t0 = 1.716 + noise(.093)
     start = front(f0, t0, -.2)
     length = rng.uniform(10., 33., (count, 1))
@@ -417,7 +418,7 @@ def wisps(face, front, rear, rng, side, dark):
     z = start[:, :, 2]-u*length
     points = np.stack((side*x, y, z), axis=2)
     float_tips(face, points)
-    strands('Temple '+str(side), points, .029*(1-.95*u**2), dark)
+    strands('Temple '+str(side), points, .032*(1-.95*u**2), dark)
 
     # Fine roots behind the ear and hairs that escape below the nape.
     count = 790
@@ -427,6 +428,10 @@ def wisps(face, front, rear, rng, side, dark):
     h = np.maximum(h, -.997+noise(.014))
     phase = rng.uniform(0, 2*pi, (count, 1))
     a = a+u*(noise(.076)-.204)+.041*np.sin(phase+u*4)
+    # The upper root bed must stay on the mastoid side of the helix.
+    # An unbounded angular jitter can put a root on the cartilage itself.
+    margin = 1.126+.018*np.sin(phase+u*4.3)
+    a -= .5*(a-margin+np.hypot(a-margin, .032))
     h = np.maximum(-1.013, h+u*(noise(.068)+.131*v-.019)+.015*np.cos(phase+u*4))
     points = rear(a, h, -.21+(1.13+np.abs(noise(1.46)))*np.sin(2.42*u))
     points[:, :, 0] *= side

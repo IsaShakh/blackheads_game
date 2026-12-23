@@ -24,6 +24,38 @@ MENTON = [(340, 1047), (360, 1063), (380, 1084), (400, 1099), (420, 1107),
 NECK = [(1100, 325, 800), (1140, 324, 804), (1180, 314, 813), (1220, 289, 832)]
 
 
+# Skin-to-background boundary of concept/profile.png, in native pixels.
+# The hair, brows and eyelashes are excluded. Rows are sampled on the
+# left outline and columns in the recess at the underside of the jaw.
+PROFILE = {
+    'forehead': (240, 20, [234, 221, 210, 200, 192, 185, 179, 174, 170, 167, 165]),
+    'brow': (460, 20, [165, 165, 170, 173, 175, 177, 174]),
+    'bridge': (600, 20, [168, 157, 146, 133, 119, 103]),
+    'tip': (720, 20, [85, 74, 72, 80, 104]),
+    'philtrum': (820, 10, [138, 138, 135, 131, 124]),
+    'lips': (870, 10, [120, 120, 121, 126, 134, 140, 134, 132, 131, 134, 138, 152]),
+    'chin': (990, 10, [161, 164, 164, 161, 158, 156, 156, 157, 159, 163, 168, 176, 189]),
+    'throat': (1130, 10, [424, 429, 433, 439, 443, 447, 451, 455, 459, 462, 464, 467, 470, 472, 475]),
+    'under': (220, 20, [1120, 1120, 1119, 1116, 1113, 1109, 1105, 1101, 1099, 1103])
+}
+
+
+def profile_scores(px, py, pole):
+    scores = {'cornea_x': round(float(pole), 1)}
+    for label, (start, step, reference) in PROFILE.items():
+        levels = start+np.arange(len(reference))*step
+        if label == 'under':
+            observed = [float(py[np.abs(px-col) < 1.65].max()) for col in levels]
+        else:
+            observed = [float(px[np.abs(py-row) < 1.65].min()) for row in levels]
+        delta = np.array(observed)-reference
+        scores[label] = dict(mae=round(float(abs(delta).mean()), 2),
+                             maximum=round(float(abs(delta).max()), 2),
+                             measured=np.round(observed, 1).tolist())
+    print('Profile errors (px)', {k: v['mae'] for k, v in scores.items() if isinstance(v, dict)})
+    return scores
+
+
 def positions(mesh):
     co = np.empty((len(mesh.vertices), 3), 'f')
     mesh.vertices.foreach_get('co', co.ravel())
@@ -65,7 +97,7 @@ def view(name, face, eyes):
     jaw_row = edges(px, py, jaw, [row for row, *_ in JAW])
     neck_row = edges(px, py, neck, [row for row, *_ in NECK])
     print(name, 'crown', round(float(py.min())), 'eyes', (cx + (pu-origin)*scale).round(1))
-    scores = {}
+    scores = profile_scores(px, py, cx+(pu[0]-origin)*scale) if name == 'left90' else {}
     if name == 'front':
         for label, obs, ref in [('jaw', jaw_row, JAW), ('neck', neck_row, NECK)]:
             widths = {row: hi-lo for row, lo, hi in obs}
@@ -88,9 +120,10 @@ def view(name, face, eyes):
     full = outline(py, px, np.ones_like(x, bool), 0, 1270)
     # Only the anterior lower border is plotted across the neck. Stop
     # before the ear where the jawline becomes an internal tonal boundary.
-    end = {'front': 842, 'aligned': 766, 'left90': 337}[name]
+    end = {'front': 842, 'aligned': 766, 'left90': 410}[name]
     start = {'front': 280, 'aligned': 295, 'left90': 165}[name]
-    under = outline(px, py, (z < -21) & (y < 26+.36*abs(x)), start, end)
+    region = (z < -21) & (y < 26+.36*abs(x)) if name != 'left90' else z < -21
+    under = outline(px, py, region, start, end)
     if name == 'front':
         lower = {i: y for i, _, y in under}
         delta = np.array([lower[i]-y for i, y in MENTON])
@@ -102,6 +135,24 @@ def view(name, face, eyes):
               .5+float(v[chin_zone].max())*factor]
     print('anchor at height 940', np.round(940*np.array(anchor), 1))
     return dict(anchor=anchor, scores=scores, full=full, under=under)
+
+
+def side_anchor(camera, face, pole):
+    """Crop centre, corneal level and menton at the portrait lens settings."""
+    matrix = np.array(camera.matrix_world.inverted(), 'f')
+    x, y, z = face.T
+    chin = (z < -58) & (y < 22) & (abs(x) < 26)
+    tip = (z >= -6) & (z <= 7) & (np.abs(x) < 14)
+    def project(vertices):
+        a, b, d = (vertices @ matrix[:3, :3].T + matrix[:3, 3]).T
+        return -a/d, b/d
+    factor = (131 if camera.name == 'side85' else 102)/camera.data.sensor_width
+    eye = float(project(pole)[1])
+    bottom = float(project(face[chin])[1].max())
+    nose = float(project(face[tip])[0].min())
+    centre = nose + (526-72)*(bottom-eye)/554
+    return [round(940*(base+pos*factor), 2)
+            for base, pos in ((.4, centre), (.54, eye), (.54, bottom))]
 
 
 def report(mesh, left, right):
@@ -116,6 +167,9 @@ def report(mesh, left, right):
     metrics = dict(height=z.max()-z[jaw].min(), vertex_y=vertex[1], vertex_z=vertex[2],
                    occiput_y=y[z > 0].max(), temple_width=np.ptp(x[abs(z-58) < .6]),
                    parietal_width=np.ptp(x[abs(z-92) < .6]))
+    result['profile_anchors'] = {
+        name: side_anchor(bpy.data.objects[name], xyz, poles[0])
+        for name in ('near_profile', 'side85', 'left90') if name in bpy.data.objects}
     result['mm'] = {key: round(float(value), 2) for key, value in metrics.items()}
     print('Anatomical sections (mm)', result['mm'])
     return result

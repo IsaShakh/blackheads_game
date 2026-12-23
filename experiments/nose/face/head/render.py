@@ -60,13 +60,15 @@ def main():
                 camera.shift_x = {'match': .026, 'aligned': .026, 'right45': -.035}.get(label, 0.)
         long_lens = bpy.data.objects['portrait31'].data
         long_lens.lens, long_lens.shift_y, long_lens.shift_x = 124, .04, .023
+        side = bpy.data.objects['side85'].data
+        side.lens, side.shift_y = 131, .04
         if args.save_portrait:
             save_portrait(scene, HERE/'portrait.blend')
         dest = dest/'portrait'
         if not args.views:
             args.views = ['front', 'match', 'left90', 'near_profile', 'aligned', 'right45',
                           'eyes', 'lips', 'cheeks', 'nose00', 'rear', 'rear_left', 'rear_right',
-                          'full_profile', 'overhead', 'tie', 'behind_left', 'behind_right', 'portrait31']
+                          'full_profile', 'overhead', 'tie', 'behind_left', 'behind_right', 'portrait31', 'side85']
     dest.mkdir(exist_ok=True, parents=True)
     if args.optix:
         prefs = bpy.context.preferences.addons['cycles'].preferences

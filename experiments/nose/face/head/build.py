@@ -10,7 +10,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(HERE), str(HERE.parents[1])]
-from forms import EYE_X, EYE_D, EYE_Z, RX, RD, RZ, SLOPE
+from forms import EYE_X, EYE_D, EYE_Z, RX, RD, RZ, SLOPE, cornea
 from surface import skin
 from studio import studio
 
@@ -49,7 +49,7 @@ def eyes(mat):
         # Fixed ring order keeps Blender's internal edit-mesh ordering out
         # of the comparison between independently built files.
         n, rings = 160, 112
-        vertices = [(side*EYE_X, -EYE_D-RD, EYE_Z)]
+        vertices = [(side*EYE_X, -EYE_D-RD-cornea(0, 0), EYE_Z)]
         faces = []
         for i in range(1, rings):
             r, z = sin(pi*i/rings), cos(pi*i/rings)
@@ -60,7 +60,8 @@ def eyes(mat):
                 dx = r*cos(phi)*(RX+(13.5-RX)*radial)
                 dz = r*sin(phi)*(RZ+(13.5-RZ)*radial)
                 depth = sqrt(max(0., 1-(dx/RX)**2-(dz/RZ)**2)) if z > .77 else z
-                vertices.append((side*EYE_X+dx, -EYE_D-depth*RD+SLOPE*side*dx, EYE_Z+dz))
+                bump = cornea(side*dx, dz) if depth > 0 else 0
+                vertices.append((side*EYE_X+dx, -EYE_D-depth*RD+SLOPE*side*dx-bump, EYE_Z+dz))
                 a, b = start+j, start+(j+1)%n
                 faces.append((0, a, b) if i == 1 else (a-n, a, b, b-n))
         pole = len(vertices)

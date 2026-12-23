@@ -69,6 +69,23 @@ $canvas.DrawString('Сверху — утверждённые виды. Сниз
 $canvas.DrawString('Риски отмечают уровень зрачков и низ подбородка. Масштаб по ширине и высоте одинаковый.',$caption,$ink,36,1342)
 Write-ReviewPage 'portrait'
 
+if ((Test-Path -LiteralPath (Join-Path $views 'portrait/front.png')) -and
+    (Test-Path -LiteralPath (Join-Path $views 'portrait/match.png')) -and
+    (Test-Path -LiteralPath (Join-Path $views 'portrait/left90.png'))) {
+    New-ReviewPage 'Утверждённый образ и рендер в Cycles' 1390
+    Add-RowLabels 121 @('Анфас','Три четверти','Профиль')
+    Add-ReviewImage '../../concept/front' 40 158 450 556 @(558,590,1168,1448)
+    Add-ReviewImage '../../concept/three-quarter' 500 158 450 556 @(558,590,1165,1448)
+    Add-ReviewImage '../../concept/profile' 960 158 450 556 @(526,567,1121,1448)
+    # Same viewpoint as the clay, with a tighter crop and a vertical lens shift.
+    Add-ReviewImage 'portrait/front' 40 730 450 556 @(374,411,820,940)
+    Add-ReviewImage 'portrait/match' 500 730 450 556 @(382,411,818,940)
+    Add-ReviewImage 'portrait/left90' 960 730 450 556 @(370,411,798,940)
+    $canvas.DrawString('Верхний ряд — портреты из А4.1.1. Нижний — та же сетка, что в head.blend, с пробным освещением, кожей и волосами.',$caption,$ink,36,1306)
+    $canvas.DrawString('Риски отмечают уровень зрачков и низ подбородка. Нос сохранён по модели А0.2.',$caption,$ink,36,1342)
+    Write-ReviewPage 'likeness'
+}
+
 New-ReviewPage 'Форма носа до и после интеграции' 1160
 Add-RowLabels 122 @('0°    ·    Анфас','45°    ·    Крыло','60°    ·    Спинка')
 for ($i=0; $i -lt 3; $i++) {

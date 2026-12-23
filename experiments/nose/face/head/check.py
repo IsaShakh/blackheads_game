@@ -106,11 +106,38 @@ def compare_builds(path):
         print('PASS independent builds', obj.name)
 
 
+def audit_portrait(scene):
+    """Verify that the saved portrait still has its lighting, colour and hair."""
+    for label in ('Head', 'Globe.L', 'Globe.R'):
+        for mat in scene.objects[label].data.materials:
+            assert mat.name.startswith('Portrait •')
+            assert mat.node_tree.nodes['Principled BSDF'].inputs['Base Color'].is_linked
+    for label in ('Pigment', 'Zones'):
+        values = scene.objects['Head'].data.color_attributes[label].data
+        rgba = array(values, 'color', 4, 'f')
+        assert np.isfinite(rgba).all() and np.ptp(rgba[:, 0]) > .1
+    expected = {'Brows', 'Lashes', 'Ponytail'}
+    expected.update(f'{area} {side}' for area in ('Temple', 'Part', 'Fringe') for side in (-1, 1))
+    hair = [o for o in scene.objects if o.type == 'CURVES']
+    assert {o.name for o in hair} == expected
+    for obj in hair:
+        attrs = obj.data.attributes
+        assert np.isfinite(array(attrs['position'].data, 'vector', 3, 'f')).all()
+        width = array(attrs['radius'].data, 'value', 1, 'f')
+        assert np.isfinite(width).all() and width.min() > 0
+        mat = obj.active_material
+        assert mat and mat.node_tree.nodes['Material Output'].inputs['Surface'].is_linked
+    assert scene.objects['Softbox'].data.energy > 0 and scene.camera.name == 'match'
+    print('PASS portrait attributes and strands', sum(len(o.data.curves) for o in hair))
+
+
 def main():
     scene = bpy.context.scene
     assert abs(scene.unit_settings.scale_length-.001) < 1e-9
     assert {o.name for o in scene.objects if o.type == 'MESH'} == {'Head', 'Globe.L', 'Globe.R'}
     head = scene.objects['Head']
+    if '--portrait' in sys.argv:
+        audit_portrait(scene)
     tree = audit(head)
     for side in 'LR':
         globe = scene.objects['Globe.'+side]

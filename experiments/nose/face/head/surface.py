@@ -116,6 +116,7 @@ def skin():
     x, y, z = verts.T
     low = ramp(z, 19, -25)
     breadth = 4.65 * ramp(z, 122, 57) * (1-.32*ramp(z, -41, -80))
+    breadth -= 1.65*np.exp(-((z+49)/13)**2)
     x += np.sign(x)*breadth*ramp(abs(x), 44-18*low, 67-11*low)
     return verts.astype('f'), faces
 
@@ -141,7 +142,7 @@ def relax_ears(verts, faces, ids, nei, count):
     a, b, c, e = rev.reshape(-1, 4).T
     a, b, c = np.r_[a, a], np.r_[b, c], np.r_[c, e]
     src, dst, apex = np.r_[a, b, c], np.r_[b, c, a], np.r_[c, a, b]
-    for _ in range(19):
+    for _ in range(29):
         v = local[src]-local[apex]
         u = local[dst]-local[apex]
         cot = np.sum(u*v, axis=1)/np.maximum(np.linalg.norm(np.cross(u, v), axis=1), 1e-10)

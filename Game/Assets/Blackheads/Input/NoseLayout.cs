@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using Blackheads.Session;
 using UnityEngine;
 
@@ -58,6 +59,34 @@ namespace Blackheads.Gestures
                 indices = mesh.triangles;
             }
 
+            public string Fingerprint()
+            {
+                if (vertices.Length == 0 || normals.Length != vertices.Length || uv.Length != vertices.Length ||
+                    indices.Length == 0)
+                    throw new InvalidDataException("Expected mesh vertices, normals, UV and triangles.");
+
+                // Same little-endian layout as the imported nose in FaceBinding.
+                using var bytes = new MemoryStream(8 + vertices.Length * 32 + indices.Length * 4);
+                using var writer = new BinaryWriter(bytes);
+                writer.Write(vertices.Length);
+                writer.Write(indices.Length);
+                for (int i = 0; i < vertices.Length; i++)
+                {
+                    writer.Write(vertices[i].x);
+                    writer.Write(vertices[i].y);
+                    writer.Write(vertices[i].z);
+                    writer.Write(normals[i].x);
+                    writer.Write(normals[i].y);
+                    writer.Write(normals[i].z);
+                    writer.Write(uv[i].x);
+                    writer.Write(uv[i].y);
+                }
+                foreach (int index in indices) writer.Write(index);
+                using var sha = SHA256.Create();
+                return BitConverter.ToString(sha.ComputeHash(bytes.GetBuffer(), 0, (int)bytes.Length))
+                    .Replace("-", "").ToLowerInvariant();
+            }
+
             public Target Resolve(Binding binding)
             {
                 var w = binding.weights;
@@ -86,15 +115,14 @@ namespace Blackheads.Gestures
             var table = JsonUtility.FromJson<Table>(json);
             if (table?.entries == null || string.IsNullOrEmpty(meshHash) || table.unityMeshSha256 != meshHash)
                 throw new InvalidDataException("Missing or stale nose layout. Rebuild after checking Nose_Game.");
-            return new NoseLayout(mesh, table.entries, table.generatorSeed);
+            return new NoseLayout(mesh, new Surface(mesh), table.entries, table.generatorSeed);
         }
 
-        private NoseLayout(Mesh mesh, Binding[] entries, string generatorSeed)
+        internal NoseLayout(Mesh mesh, Surface surface, Binding[] entries, string generatorSeed)
         {
             rest = mesh;
             if (int.TryParse(generatorSeed, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
                 seed = value;
-            var surface = new Surface(mesh);
             targets = new Target[entries.Length];
             var ids = new HashSet<int>();
             for (int i = 0; i < entries.Length; i++)
@@ -128,8 +156,18 @@ namespace Blackheads.Gestures
                 // A closer patch behind a fold must not shrink the search radius.
                 var toCenter = t.TransformPoint(candidate.Position) - ray.origin;
                 if (Vector3.Dot(t.InverseTransformVector(toCenter), candidate.Normal) >= 0 ||
-                    !collider.Raycast(new Ray(ray.origin, toCenter), out var visible, float.PositiveInfinity) ||
-                    visible.triangleIndex != candidate.Triangle) continue;
+                    !collider.Raycast(new Ray(ray.origin, toCenter), out var visible, float.PositiveInfinity))
+                    continue;
+                if (visible.triangleIndex != candidate.Triangle)
+                {
+                    // At a shared edge the collider can report either triangle at the same point.
+                    // A hit in front of the target still occludes it.
+                    var weights = candidate.Weights;
+                    const float edgeTolerance = .000001f;
+                    if ((weights.x > 0 && weights.y > 0 && weights.z > 0) ||
+                        (t.InverseTransformPoint(visible.point) - candidate.Position).sqrMagnitude >
+                        edgeTolerance * edgeTolerance) continue;
+                }
                 best = distance;
                 target = candidate;
             }

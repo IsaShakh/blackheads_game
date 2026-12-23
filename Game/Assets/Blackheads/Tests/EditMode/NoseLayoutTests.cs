@@ -26,6 +26,12 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void FingerprintMatchesAcceptedImportedNose()
+        {
+            Assert.That(new NoseLayout.Surface(mesh).Fingerprint(), Is.EqualTo(hash));
+        }
+
+        [Test]
         public void SavedLayoutRepeatsWithDistinctSpacedBindingsInsideNoseMask()
         {
             string json = NoseLayoutBaker.Generate();

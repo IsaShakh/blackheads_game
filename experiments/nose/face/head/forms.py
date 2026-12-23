@@ -20,7 +20,7 @@ def orbital_shift(x, y, z):
     medial = ramp(u, nasal, nasal+17.1)
     # The lateral canthus wraps back toward the temple. Keep the optical
     # centre rigid and move the canthus and socket with the sclera.
-    recess = 4.45*ramp(u, 32.2, 46.5)
+    recess = 2.71*ramp(u, 32.2, 46.5)
     support = ramp(u, 62, 44)*ramp(abs(z-EYE_Z), 29.6, 8.4)
     # Blend the glabella outside A0.2. The same field is evaluated at
     # every point of the globe so the ocular clearance is preserved.
@@ -196,9 +196,17 @@ def margins(x, bridge=False):
     else:
         low += .17*g((t-.22)/.146) - .69*g((t-.54)/.259) + .13*g((t-.812)/.125)
         # The upper fold sweeps down over the medial end of the wet
-        # line. Keep the outer canthus and the globe centres fixed.
+        # line. Keep the globe centres fixed.
         top += .93*g((t-.375)/.24) - .38*g((t-.43)/.211)*ramp(t, .14, .3) - 1.16*g((t-.014)/.128)
         low += .88*g((t-.338)/.268) + .43*g((t-.54)/.222)*ramp(t, .14, .3) - 1.03*g((t-.007)/.124)
+        # The upper margin turns down before meeting the lower one.
+        fall = (.63+.07*np.sign(x))*ramp(t, .65, .983)
+        top -= fall+.19*g((t-.895)/.095) - .21*g((t-.676)/.129)
+        low -= fall+.19*g((t-.665)/.152)-.27*g((t-.862)/.085)
+        # Round the lower margin below the pupil and bring the two
+        # margins together gradually at the temporal end of the sclera.
+        low += .53*g((t-.815)/.131)-.56*g((t-.443)/.182)
+        top -= .39*g((t-.865)/.123)-.13*g((t-.53)/.177)
     low += .13*np.sign(x)*g((t-.27)/.125)
     return t, top, low
 
@@ -228,6 +236,7 @@ def lids(f, x, d, z, bridge=False):
         roll = lower-3.90-.23*np.sign(x)+.044*a+.0052*a*a
         thickness += 3.03*g(roll/4.15)*g((a+.58)/12.6)
         thickness += .44*g((lower-1.83)/1.74)*g((a+3.1)/9.6)
+        thickness += .54*g((lower-2.95)/2.87)*g((a-5.86)/5.7)
         thickness += .46*g((upper-.92)/1.71)*gate
     thickness += .88*g((upper-2.67)/2.65)*g((a-6)/6.57)
     pad = orbit-thickness+cornea(a, b)*ramp(orbit, .12, 1.35)
@@ -257,8 +266,12 @@ def lids(f, x, d, z, bridge=False):
         f += .097*g((roll-2.03-.10*a+.007*a*a)/1.13)*front*g((a+.5)/7.6)
     f -= .52*g((lower-6.82-.24*a)/3.2)*front*g((a-6.2)/8.67)
     f -= 1.25*g((a-12)/6.7)*g((b-3.8)/3.75)*ramp(y, 1, 6)
-    f += 1.15*g((a-14.4)/6.2)*g((b+.29)/1.6)*ramp(y, 1, 6)
-    f += .23*g((a-14.1)/3.06)*g((b+.49+.25*(a-14.1))/.62)*ramp(y, 1, 6)
+    if bridge:
+        f += 1.15*g((a-14.4)/6.2)*g((b+.29)/1.6)*ramp(y, 1, 6)
+        f += .23*g((a-14.1)/3.06)*g((b+.49+.25*(a-14.1))/.62)*ramp(y, 1, 6)
+    else:
+        f += .61*g((a-13.84)/4.48)*g((b+1.15)/1.71)*ramp(y, 1, 6)
+        f += .18*g((a-14.18)/3.48)*g((b+1.32+.24*(a-14.1))/.67)*ramp(y, 1, 6)
     # Transport the opening outwards, rounding the wet line into the globe.
     opening = cut(gap+.12*(orbit-.4)*ramp(b, -2, 1), -y, 1)
     void = join(orbit-.19, opening, .62)

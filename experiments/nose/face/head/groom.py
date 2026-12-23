@@ -57,10 +57,10 @@ def facial(face, rng):
     for side in (-1, 1):
         for i in range(650):
             t = rng.beta(1.41, 1.37)
-            x = 9.87+41.66*t
+            x = 9.87+41.66*t-1.11*ramp(t, .64, .99)
             k = rng.uniform(-1, 1)
             def arch(u):
-                return 45.36 + 5.91*g((u-35.3)/17.7) + 1.36*g((u-23.7)/10.21) - .16*ramp(u, 44., 53.) + side*.33
+                return 45.36 + 5.91*g((u-35.3)/17.7) + 1.36*g((u-23.7)/10.21) + .64*ramp(u, 41., 50.) + side*.33
             z = arch(x) + k*(3.91-2.11*t**2)+rng.normal(0, .36)
             dx = rng.normal(6.57, 1.75)*(.37+.63*ramp(t, .003, .34))
             dz = 1.74-1.51*k+3.76*g(t/.22)-3.83*t*t + rng.normal(0, .92)
@@ -82,19 +82,24 @@ def facial(face, rng):
                 clump = sin(93*t+2.21*side)+.47*sin(153*t)
                 size = (.17+.83*sin(pi*t*.66)) * max(1.7, rng.normal(7.97 if upper else 3.43, .86))
                 size *= 1+.115*clump
+                if upper:
+                    size *= 1+.27*g((t-.795)/.176)
                 # Short lower lashes start just beneath the wet margin.
                 # A deep root here can consume the whole visible shaft.
-                root = .58 if upper else .24
+                root = .51 if upper else .22
                 if not upper:
                     size = max(1.36, 1.12*size)
-                sweep = (t-.29)*.94-.214*clump+rng.normal(0, .118)
-                lift = rng.normal(.492, .11) if upper else rng.normal(-.48, .17)
+                sweep = (t-.29)*.89-.176*clump+rng.normal(0, .118)
+                lift = rng.normal(.456, .098) if upper else rng.normal(-.43, .14)
                 v = np.linspace(0, 1, 8)
                 lashes.append(np.stack((x+side*size*sweep*v,
-                                        y+root-size*v*(1-.39*v),
+                                        y+root-size*v*(1-(.39 if upper else .239)*v),
                                         z+size*v*(lift*v-.25)), axis=1))
-                rl.append((.042 if upper else .035)*rng.uniform(.78, 1.17)*(1-.96*v**1.4))
+                rl.append((.05+.021*g((t-.81)/.214) if upper else .034)*rng.uniform(.78, 1.17)*(1-.96*v**1.4))
     strands('Brows', brows, rb, fibre('Brow', (.0086, .0084, .0093), .38))
+    # Bend the tips away from the convex lower roll while leaving
+    # every root on its original path through the lid.
+    float_tips(face, lashes)
     strands('Lashes', lashes, rl, fibre('Lash', (.005, .003, .002), .407))
 
 
@@ -143,6 +148,9 @@ def vellus(face, rng):
     rise = (.77-.39*t)*t*length[:, None, None]-.041
     points = root[:, None, :] + rise*normal[:, None, :] + way[:, None, :]*t*length[:, None, None]
     widths = rng.uniform(.005, .012, (n, 1))*(1-.96*t[:, :, 0]**1.42)
+    # Use a fibre-scale clearance on strongly curved skin, especially
+    # where a tangent to the cheek can enter the nasal sulcus.
+    float_tips(face, points, clearance=.016)
     strands('Vellus', points, widths, fibre('Fine facial hair', (.275, .156, .091), .56))
 
 
@@ -381,7 +389,7 @@ def crown(face, rng):
     binding()
 
 
-def float_tips(face, points):
+def float_tips(face, points, clearance=.19):
     # Protect the distal portion of soft hairs which can turn into skin
     # or hit the helix. Preserve the buried roots.
     for path in points:
@@ -389,8 +397,8 @@ def float_tips(face, points):
             hit, near, normal, _ = face.closest_point_on_mesh(path[i], distance=8)
             if hit:
                 d = normal.dot(path[i]-near)
-                if d < .19:
-                    path[i] += np.array(normal)*(.19-d)
+                if d < clearance:
+                    path[i] += np.array(normal)*(clearance-d)
 
 
 def wisps(face, front, rear, rng, side, dark):
@@ -411,19 +419,21 @@ def wisps(face, front, rear, rng, side, dark):
 
     count = 240
     u = np.linspace(0, 1, 22)[None, :]
-    f0 = rng.uniform(1.352, 1.478, (count, 1))
-    t0 = 1.716 + noise(.093)
+    f0 = rng.uniform(1.307, 1.476, (count, 1))
+    t0 = 1.692 + noise(.097)
     start = front(f0, t0, -.2)
-    length = rng.uniform(10., 33., (count, 1))
-    length[:22] += rng.uniform(43, 61, (22, 1))
+    length = rng.uniform(9., 31., (count, 1))
+    length[:22] += rng.uniform(19, 40, (22, 1))
     phase = rng.uniform(0, 2*pi, (count, 1))
     curl = np.sin(phase+u*5)-np.sin(phase)
     x = start[:, :, 0]+(3.42+.18*length)*np.sin(u*2.34)+1.61*curl*u
-    y = start[:, :, 1]+u*(noise(4.)+4.)+2.7*curl+u*1.12*np.sin(phase*4+u*11)
+    # Fine temple hairs curve back with the hairline and fall in
+    # shorter groups above the ear.
+    y = start[:, :, 1]+u*(noise(4.6)+7.1)+2.4*curl+u*.88*np.sin(phase*4+u*9)
     z = start[:, :, 2]-u*length
     points = np.stack((side*x, y, z), axis=2)
     float_tips(face, points)
-    strands('Temple '+str(side), points, .032*(1-.95*u**2), dark)
+    strands('Temple '+str(side), points, .038*(1-.96*u**2), dark)
 
     # Fine roots behind the ear and hairs that escape below the nape.
     count = 790

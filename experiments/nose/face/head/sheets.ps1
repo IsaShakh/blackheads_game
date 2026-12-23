@@ -144,6 +144,96 @@ if ((Test-Path -LiteralPath (Join-Path $views 'portrait/front.png')) -and
 }
 
 # Pupil height and distance to the chin set one common scale in both axes.
+# Hold the window fixed between the two Cycles generations. The concept
+# view has its own uniform scale because its original lens is unknown.
+function Add-TempleCrop($name,$x,$y,$anchors,$width=450,$height=610) {
+    $cx,$cy,$scale,$sourceHeight,$above = $anchors
+    $im = [Image]::FromFile((Join-Path $views "$name.png"))
+    try {
+        $factor = $im.Height/$sourceHeight
+        $step = $scale*$factor
+        $left = $cx*$factor - .5*$width*$step
+        $top = $cy*$factor - $above*$step
+        if ($left -lt 0 -or $top -lt 0 -or $left+$width*$step -gt $im.Width -or
+            $top+$height*$step -gt $im.Height) { throw "Область вне кадра $name" }
+        $canvas.DrawImage($im,[Rectangle]::new($x,$y,$width,$height),
+            [single]$left,[single]$top,[single]($width*$step),[single]($height*$step),[GraphicsUnit]::Pixel)
+    } finally { $im.Dispose() }
+}
+
+$priorSide = '../preview/d448df4/views'
+$sideFrames = 'portrait/portrait31','portrait/front','portrait/left90','eyes','aligned','left60'
+if (!($sideFrames | Where-Object { !(Test-Path (Join-Path $views "$priorSide/$_.png")) })) {
+    New-ReviewPage 'Наружный уголок глаза, висок и скула' 2125
+    $row = 0
+    foreach ($pair in @(
+        @('three-quarter','portrait31','Три четверти','31°',@(685,590,.94,1448,150),@(842,796,1.173,1800,150)),
+        @('front','front','Анфас','0°',@(790,590,.94,1448,150),@(538,409.9,.665,940,150)),
+        @('profile','left90','Профиль','90°',@(401,567,.94,1448,150),@(292,413.91,.652,940,150))
+    )) {
+        $ref,$name,$view,$angle,$original,$shot = $pair
+        $top = 158+655*$row
+        Add-RowLabels ($top-38) @("А4.1.1    /    $view","До    /    d448df4    /    $angle","После    /    $angle")
+        Add-TempleCrop "../../concept/$ref" 40 $top $original
+        Add-TempleCrop "$priorSide/portrait/$name" 500 $top $shot
+        Add-TempleCrop "portrait/$name" 960 $top $shot
+        $row++
+    }
+    $canvas.DrawString('Слева утверждённые портреты. В каждой паре Cycles совпадают настройки камеры, свет и окно кадра.',$caption,$ink,36,2085)
+    Write-ReviewPage 'temple'
+
+    New-ReviewPage 'От наружного уголка глаза до края щеки' 856
+    Add-RowLabels 120 @('А4.1.1    /    Три четверти','До    /    d448df4    /    31°','После    /    31°')
+    # Include the iris next to the selected temple. Both Cycles crops
+    # are native pixels starting at (606, 678), with no resampling.
+    Add-TempleCrop '../../concept/three-quarter' 40 158 @(676,590,.8014,1448,118) 450 626
+    foreach ($pair in @(@("$priorSide/portrait/portrait31",500),@('portrait/portrait31',960))) {
+        $im = [Image]::FromFile((Join-Path $views ($pair[0]+'.png')))
+        try {
+            if ($im.Height -ne 1800) { throw 'Для сравнения в масштабе 1:1 нужен кадр высотой 1800 пикселей' }
+            $canvas.DrawImage($im,[Rectangle]::new($pair[1],158,450,626),606,678,450,626,[GraphicsUnit]::Pixel)
+        } finally { $im.Dispose() }
+    }
+    $canvas.DrawString('В центре и справа одинаковый участок кадра Cycles в исходном разрешении. Угол и масштаб оригинала приблизительные.',$caption,$ink,36,804)
+    Write-ReviewPage 'temple-detail'
+    # Average 21 by 21 pixels in each panel. Use fixed positions,
+    # including the temporal end of the crease and the cheek highlight.
+    $im = [Bitmap]::new((Join-Path $PSScriptRoot 'temple-detail.png'))
+    try {
+        foreach ($x0 in 40,500,960) {
+            foreach ($offY in 121,203,248,340) {
+                $tones = foreach ($offX in 95,140,185,230,275) {
+                    $sum = 0.
+                    foreach ($j in -10..10) {
+                        foreach ($i in -10..10) {
+                            $px = $im.GetPixel(($x0+$offX+$i),(158+$offY+$j))
+                            $sum += .2126*$px.R+.7152*$px.G+.0722*$px.B
+                        }
+                    }
+                    [int]($sum/441)
+                }
+                Write-Output "temple-detail column x=$x0 y=$offY Y' at 95 140 185 230 275 px = $($tones -join ' ')"
+            }
+        }
+    } finally { $im.Dispose() }
+
+    New-ReviewPage 'Переход от края века к скуле без материалов кожи' 1590
+    $col = 0
+    foreach ($base in $priorSide,'.') {
+        $x = 40 + 698*$col
+        $labelText = @('До    /    d448df4','После')[$col]
+        $canvas.DrawString("$labelText    /    Камера 9°",$label,$ink,($x-4),117)
+        Add-TempleCrop "$base/eyes" $x 158 @(1120,371,1.1,750,186) 672 454
+        $canvas.DrawString("$labelText    /    Поворот 28,7°",$label,$ink,($x-4),622)
+        Add-TempleCrop "$base/aligned" $x 660 @(454,384.6,.718,940,139) 672 405
+        $canvas.DrawString("$labelText    /    Поворот 60°",$label,$ink,($x-4),1075)
+        Add-TempleCrop "$base/left60" $x 1113 @(359,385,.82,940,139) 672 405
+        $col++
+    }
+    $canvas.DrawString('Геометрия головы и глаз та же, что в цветной сцене. Во всех трёх парах свет остаётся на месте.',$caption,$ink,36,1540)
+    Write-ReviewPage 'temple-form'
+}
+
 # One uniform magnification per frame, matching the frontal pupil separation.
 # Retain foreshortening in the oblique view. Use the same window for both renders.
 function Add-RootView($name,$x,$y,$anchors,$width=672,$displaySpan=518) {

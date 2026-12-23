@@ -13,12 +13,14 @@ HERE = Path(__file__).resolve().parent
 def scan(head):
     """Measure changes in slope using equally spaced samples on the skin."""
     tree = BVHTree.FromObject(head, bpy.context.evaluated_depsgraph_get())
-    probes = [(8, 39), (12, 35), (17, 24), (28, 5), (35, 8), (41, 12), (47, -8)]
+    probes = [(8, 39), (12, 35), (17, 24), (28, 5), (35, 8), (41, 12), (47, -8),
+              (44, 16), (47, 21), (48, 34), (52, 38), (56, 27)]
     for x, z in probes:
         depths = [tree.ray_cast((side*x, -60, z), (0, 1, 0))[0].y for side in (-1, 1)]
         print('Depth at |X|, Z', (x, z), 'mean -Y in mm', round(-sum(depths)/2, 3))
     for name, lo, hi, bottom, top in [
-            ('cheek', 22, 53, -18, 19), ('root', -14, 14, 31, 55)]:
+            ('cheek', 22, 53, -18, 19), ('root', -14, 14, 31, 55),
+            ('temple', 45, 57, 18, 45)]:
         for side in ([1, -1] if lo > 0 else [1]):
             grid = [[tree.ray_cast((side*x, -60, z), (0, 1, 0))[0].y
                      for x in range(lo, hi+1)] for z in range(bottom, top+1)]

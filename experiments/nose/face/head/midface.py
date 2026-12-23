@@ -1,6 +1,6 @@
 """Paired malar planes and the glabella. Cubic control nets in local mm."""
 import numpy as np
-from forms import g
+from forms import EYE_X, EYE_Z, RX, RZ, g, margins, orbital_shift, EYE_D, SLOPE, RD
 
 
 def fade(x, a, b):
@@ -143,7 +143,7 @@ def sculpt(vertices):
     # cheek at constant height. Ease into the plane below the zygoma.
     depth += .38*g((a-34)/12.6)*g((b-8-.31*(a-35))/10.8)
     depth -= 2.42*g((a-44)/14.4)*g((b+9-.36*(a-43))/14.9)
-    depth -= .64*g((a-45)/12.4)*g((b-16)/8.1)
+    depth += 1.29*g((a-45.5)/15.88)*g((b-9.04-.37*(a-43))/15.8)
     depth -= .61*g((a-26)/12.6)*g((b-2)/12.7)
     depth += .4*g((a-35)/13.6)*g((b-13-.32*(a-34))/11.5)
     depth += .38*np.sign(x[mask])*g((a-39)/14)*g((b-3)/17)
@@ -159,3 +159,97 @@ def sculpt(vertices):
     limited = delta/(1+(delta/3.8)**4)**.25
     weight *= fade(y[mask], 54, 29)
     y[mask] -= weight*(delta + outer*(limited-delta))
+    lateral_rim(vertices)
+
+
+# Depth along +Y at 4 mm intervals. The zygoma runs obliquely from
+# the infraorbital rim to the temple. The lower cheek rolls underneath.
+ORBITAL_RIM = np.array([
+    # X 28    32    36    40    44    48    52    56    60    64
+    [ -2.6, -1.6,   .5,  3.6,  7.6, 12.6, 18.1, 24.9, 34.0, 51.0],  # 0
+    [ -4.1, -3.1, -1.6,   .9,  4.7,  9.4, 15.1, 21.3, 29.9, 43.1],
+    [ -4.5, -3.6, -2.1,   .1,  3.1,  7.3, 12.6, 18.8, 26.4, 39.9],
+    [ -4.1, -3.2, -1.8,   .1,  3.0,  6.9, 11.6, 17.4, 25.3, 38.3],
+    [ -2.1, -1.4,  -.1,  1.8,  5.0,  8.9, 13.1, 18.2, 25.2, 38.9],
+    [  1.3,  1.9,  3.2,  5.9,  9.2, 13.2, 16.9, 21.3, 27.1, 40.3],  # 20
+    [  4.3,  5.2,  7.9, 11.3, 14.5, 17.5, 20.7, 24.4, 30.1, 42.4],
+    [  3.1,  4.9,  7.9, 12.2, 17.6, 20.7, 23.8, 27.1, 32.6, 44.6],
+    [  3.1,  4.2,  7.1, 12.3, 18.7, 22.2, 25.3, 28.7, 34.3, 46.2],
+    [  2.4,  3.2,  5.2,  9.4, 17.4, 22.6, 26.1, 29.6, 35.0, 46.5],
+    [  2.5,  3.1,  4.9, 10.1, 17.1, 22.6, 26.1, 29.8, 35.6, 47.2],  # 40
+    [  3.4,  4.4,  7.8, 13.3, 18.6, 23.1, 26.5, 30.1, 36.3, 47.7],
+    [  2.4,  5.2,  8.1, 13.6, 18.7, 22.8, 26.4, 30.4, 36.6, 47.5],
+    [  -.2,  2.7,  6.7, 11.3, 16.1, 20.8, 25.1, 29.5, 35.7, 46.1],
+    [ -1.5,   .3,  3.4,  7.8, 13.2, 18.9, 23.4, 28.1, 34.3, 44.7]   # 56
+])
+
+
+def lateral_rim(vertices):
+    x, y, z = vertices.T
+    mask = (abs(x) > 27) & (abs(x) < 66) & (z > 0) & (z < 56) & (y < 56)
+    a, b = abs(x[mask]), z[mask]
+    # Fade with the oblique orbital margin, clear of the globe.
+    radius = np.hypot(a-EYE_X, (b-EYE_Z)*RX/RZ)
+    weight = fade(radius, 14.98, 22.01)*fade(a, 27, 44)
+    weight *= fade(a, 65.5, 54)*fade(b, 0, 14)*fade(b, 56, 44)
+    weight *= fade(y[mask], 55, 33)
+    target = patch((a-28)/4, b/4, ORBITAL_RIM)
+    target -= .26*np.sign(x[mask])*g((a-42)/14)*g((b-9)/15)
+    y[mask] += .56*weight*(target-y[mask])
+    # Fullness rises obliquely as the cheek turns around the zygoma.
+    apex = 2.16*g((a-48.01)/12.1)*g((b-13.7-.33*(a-44))/14.74)
+    apex -= .64*g((a-35.3)/8.95)*g((b-11.94)/11.65)
+    y[mask] -= apex*fade(radius, 14.91, 22.72)*fade(b, 0, 16.7)*fade(a, 27, 38)*fade(y[mask], 55, 32)
+    fair_temple(vertices)
+    lower_pad(vertices)
+
+
+def lower_pad(vertices):
+    """Round the pretarsal tissue without moving the wet line or socket."""
+    x, y, z = vertices.T
+    mask = (abs(x) > 16) & (abs(x) < 46) & (z > 13) & (z < 35) & (y < 23)
+    a, b, d = x[mask], z[mask], y[mask]
+    t, _, low = margins(a)
+    h = EYE_Z+low-b
+    u = abs(a)-EYE_X
+    # Gate by the forward hemisphere and distance outside the eye.
+    axial = -d-orbital_shift(a, d, b)-EYE_D+SLOPE*u
+    r = np.sqrt((u/RX)**2+((b-EYE_Z)/RZ)**2+(axial/RD)**2)
+    skin = fade(axial, 1, 5)*fade(r, 1.044, 1.148)
+    skin *= fade(t, .025, .24)*fade(t, 1.059, .81)*fade(h, .26, 2.44)*fade(h, 11, 6)
+    y[mask] -= .78*skin*g((h-3.76-.09*u)/3.76)*g((u-2.01)/11.1)
+
+
+def fair_temple(vertices):
+    """Fit the forward skin along an oblique plane through the cheekbone."""
+    x, y, z = vertices.T
+    for side in (-1, 1):
+        ids = np.flatnonzero((side*x > 17) & (y < 62) & (abs(z-26) < 52))
+        a, b = side*x[ids], z[ids]
+        # Rotate into the local plane so we can sample the temple and
+        # anterior cheek with the same spacing even at a steep turn.
+        u = (a+y[ids])/np.sqrt(2)
+        depth = (a-y[ids])/np.sqrt(2)
+        step = .65
+        grid = np.arange(-46, 46, step)
+        n = len(grid)
+        p, q = (u-45-grid[0])/step, (b-26-grid[0])/step
+        i, j = np.rint(p).astype(int), np.rint(q).astype(int)
+        valid = (i >= 0) & (j >= 0) & (i < n) & (j < n)
+        field = np.full((n, n), -np.inf)
+        np.maximum.at(field, (j[valid], i[valid]), depth[valid])
+        # Each ray contributes only the outer surface, never the socket.
+        occupied = np.isfinite(field)
+        field[~occupied] = 0
+        def filtered(sigma):
+            k = g((grid[:, None]-grid)/(np.sqrt(2)*sigma))
+            return (k @ field @ k)/np.maximum(k @ occupied @ k, 1.e-10)
+        target = 1.62*filtered(4.72)-.62*filtered(7.5)
+        radius = np.hypot(a-EYE_X, (b-EYE_Z)*RX/RZ)
+        w = fade(radius, 14.87, 21.6)*fade(a, 33, 45.7)
+        w *= fade(u, 76, 62)*fade(b, -7, 9)*fade(b, 53, 38)
+        use = w > 0
+        delta = patch(p[use], q[use], target)-depth[use]
+        move = w[use]*1.34*np.tanh(delta/1.85)
+        x[ids[use]] += side*move
+        y[ids[use]] -= move

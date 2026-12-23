@@ -8,7 +8,7 @@ $views = Join-Path $PSScriptRoot 'views'
 $gray = @(Get-ChildItem -LiteralPath $views -File -Filter '*.png')
 $color = @(Get-ChildItem -LiteralPath (Join-Path $views 'portrait') -File -Filter '*.png')
 $plates = @(Get-ChildItem -LiteralPath $PSScriptRoot -File -Filter '*.png')
-if ($gray.Count -ne 27 -or $color.Count -ne 20 -or $plates.Count -ne 22) {
+if ($gray.Count -ne 27 -or $color.Count -ne 20 -or $plates.Count -ne 25) {
     throw "Неполный набор. Скульптура $($gray.Count), портрет $($color.Count), листы $($plates.Count)"
 }
 
@@ -46,7 +46,7 @@ foreach ($file in ($gray + $color + $plates)) {
 }
 
 $readme = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Raw -Encoding utf8
-$links = [regex]::Matches($readme,'\]\(([^)#]+)')
+$links = [regex]::Matches($readme,'\]\((?!https?://)([^)#]+)')
 foreach ($m in $links) {
     $target = $m.Groups[1].Value
     if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $target))) { throw "Ссылка $target" }

@@ -14,6 +14,15 @@ VIEWS = {'front': (561, 590, 1168), 'aligned': (397, 590, 1165),
 JAW = [(860, 244, 883), (880, 247, 881), (900, 251, 877), (920, 255, 873),
        (940, 262, 866), (960, 270, 858), (980, 280, 848), (1000, 294, 834),
        (1020, 310, 818)]
+# Hair and ear overlap the side of the face. The preauricular boundary
+# is an approximate guide for width, not the outer edge of the pinna.
+ARCH = [(640, 210, 916), (660, 209, 918), (680, 209, 919), (700, 211, 918),
+        (720, 212, 914), (740, 216, 908), (760, 220, 902), (780, 225, 896),
+        (800, 232, 892), (820, 236, 890)]
+# At the far cheek the background is visible. Mark the first skin
+# pixel on each row of three-quarter.png (red minus blue above 17).
+FAR = [(640, 198), (660, 192), (680, 186), (700, 182), (720, 180),
+       (740, 180), (760, 182), (780, 186), (800, 191), (820, 199)]
 # Manual points at the tonal border under the chin. X and Y in the
 # original unwarped front image. This is separate from row widths.
 MENTON = [(340, 1047), (360, 1063), (380, 1084), (400, 1099), (420, 1107),
@@ -99,12 +108,20 @@ def view(name, face, eyes):
     print(name, 'crown', round(float(py.min())), 'eyes', (cx + (pu-origin)*scale).round(1))
     scores = profile_scores(px, py, cx+(pu[0]-origin)*scale) if name == 'left90' else {}
     if name == 'front':
-        for label, obs, ref in [('jaw', jaw_row, JAW), ('neck', neck_row, NECK)]:
+        arch_row = edges(px, py, y < 72, [row for row, *_ in ARCH])
+        for label, obs, ref in [('jaw', jaw_row, JAW), ('neck', neck_row, NECK),
+                                ('arch', arch_row, ARCH)]:
             widths = {row: hi-lo for row, lo, hi in obs}
             errors = np.array([widths[row] - (hi-lo) for row, lo, hi in ref])
             mae = float(abs(errors).mean())
             scores[label] = dict(mae=round(mae, 3), sample=obs, reference=ref)
             print(label, 'delta width', errors.round(1), 'MAE', round(mae, 3))
+    if name == 'aligned':
+        sample = edges(px, py, y < 72, [row for row, _ in FAR])
+        delta = np.array([lo-ref for (_, lo, _), (_, ref) in zip(sample, FAR, strict=True)])
+        scores['far'] = dict(mae=round(float(abs(delta).mean()), 3),
+                             sample=sample, reference=FAR)
+        print('Far cheek delta X', delta.round(1), 'MAE', scores['far']['mae'])
     # Bin by screen coordinate for the contour plot. At this scale ears,
     # neck and mandible can occupy the same image row.
     def outline(a, b, region, lo, hi):
@@ -175,16 +192,40 @@ def report(mesh, left, right):
     return result
 
 
+def arch_change(new, old):
+    """Vertex deltas are meaningful only on the same ordered topology."""
+    a, b = positions(new), positions(old)
+    if a.shape != b.shape or len(new.loops) != len(old.loops):
+        return None
+    ids = [np.empty(len(m.loops), 'i') for m in (new, old)]
+    for mesh, vertices in zip((new, old), ids):
+        mesh.loops.foreach_get('vertex_index', vertices)
+    if not np.array_equal(*ids):
+        return None
+    shift = np.abs(b[:, 0])-np.abs(a[:, 0])
+    report = {}
+    for sign in (-1, 1):
+        peak = int(np.argmax(np.where(sign*b[:, 0] > 0, shift, -np.inf)))
+        report[str(sign)] = dict(inward=round(float(shift[peak]), 4),
+                                 source=np.round(b[peak].astype(float), 3).tolist())
+    print('Lateral setback per side (mm)', report)
+    return report
+
+
 if __name__ == '__main__':
     meshes = [bpy.data.objects[name].data for name in ('Head', 'Globe.L', 'Globe.R')]
     data = {'current': report(*meshes)}
-    if '--before' in sys.argv:
-        src = Path(sys.argv[sys.argv.index('--before')+1]).resolve()
+    for option in ('--before', '--arch-before'):
+        if option not in sys.argv:
+            continue
+        src = Path(sys.argv[sys.argv.index(option)+1]).resolve()
         with bpy.data.libraries.load(str(src)) as (lib, items):
             assert all(mesh.name in lib.meshes for mesh in meshes)
             items.meshes = [mesh.name for mesh in meshes]
         print('Previous mesh', src)
-        data['before'] = report(*items.meshes)
+        data[option[2:]] = report(*items.meshes)
+        if option == '--arch-before':
+            data['setback'] = arch_change(meshes[0], items.meshes[0])
     target = HERE/'preview'/'contours.json'
     target.parent.mkdir(exist_ok=True)
     target.write_text(json.dumps(data), encoding='utf-8')

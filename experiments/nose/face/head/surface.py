@@ -130,6 +130,8 @@ def skin():
     proportions(verts)
     verts = verts.astype('f')
     fair_helix(verts, faces)
+    from midface import soften_arch
+    soften_arch(verts)
     return verts, faces
 
 

@@ -161,6 +161,86 @@ function Add-TempleCrop($name,$x,$y,$anchors,$width=450,$height=610) {
     } finally { $im.Dispose() }
 }
 
+# Paired windows across both zygomatic arches, registered on the
+# corneal plane and chin. One scale per image. Do not mirror the crops.
+$archBase = '../preview/df2d337/views'
+$archFrames = 'front','aligned','left60','portrait/front','portrait/aligned'
+if (!($archFrames | Where-Object { !(Test-Path (Join-Path $views "$archBase/$_.png")) })) {
+    New-ReviewPage 'Скулы перед ушами' 1518
+    Add-RowLabels 121 @('А4.1.1    /    Оригинал','До    /    df2d337','После    /    Cycles')
+    $column = 0
+    foreach ($base in '../../concept',"$archBase/portrait",'portrait') {
+        $x = 40+460*$column
+        $c,$eye,$scale,$refH = if ($column -eq 0) { 561,590,1,1448 } else { 376,409.9,(411.7/578),940 }
+        Add-TempleCrop "$base/front" $x 158 @($c,$eye,(2.06*$scale),$refH,188) 450 505
+        foreach ($side in -1,1) {
+            $y = if ($side -lt 0) { 712 } else { 1102 }
+            $title = if ($side -lt 0) { 'Слева в кадре' } else { 'Справа в кадре' }
+            $canvas.DrawString($title,$label,$ink,($x-4),($y-36))
+            Add-TempleCrop "$base/front" $x $y @(($c+278*$side*$scale),$eye,(.92*$scale),$refH,64) 450 340
+        }
+        $column++
+    }
+    $canvas.DrawString('В центре и справа одинаковые камера, свет и окно кадра. Масштаб задан по высоте от линии глаз до подбородка.',$caption,$ink,36,1462)
+    Write-ReviewPage 'arch'
+
+    New-ReviewPage 'Переход от скулы к щеке при повороте' 1710
+    $col = 0
+    foreach ($base in $archBase,'.') {
+        $x = 40+698*$col
+        $version = @('До    /    df2d337','После')[$col]
+        $canvas.DrawString("$version    /    Cycles    /    28,7°",$label,$ink,($x-4),117)
+        Add-TempleCrop "$base/portrait/aligned" $x 158 @(391,410.8,.99,940,116) 672 468
+        $canvas.DrawString("$version    /    Скульптура    /    0°",$label,$ink,($x-4),639)
+        Add-TempleCrop "$base/front" $x 676 @(376,383.8,1,940,106) 672 414
+        $canvas.DrawString("$version    /    Скульптура    /    60°",$label,$ink,($x-4),1102)
+        Add-TempleCrop "$base/left60" $x 1140 @(359,385,.89,940,116) 672 490
+        $col++
+    }
+    $canvas.DrawString('В каждой паре сохранены положение головы и условия съёмки. На серой скульптуре видна форма без пигментации.',$caption,$ink,36,1650)
+    Write-ReviewPage 'arch-form'
+}
+
+$archFile = Join-Path $PSScriptRoot 'preview/contours.json'
+if (Test-Path $archFile) {
+    $data = Get-Content -Raw -Encoding utf8 -LiteralPath $archFile | ConvertFrom-Json
+    if ($data.'arch-before' -and $data.current.front.scores.arch) {
+        New-ReviewPage 'Контуры скул без ушных раковин' 927
+        Add-RowLabels 121 @('Анфас    /    Слева в кадре','Анфас    /    Справа в кадре','Поворот    /    Дальняя щека')
+        $oldEdge = [Pen]::new([ColorTranslator]::FromHtml('#FFAD44'),3.5)
+        $oldEdge.DashPattern = [single[]]@(3,2)
+        $newEdge = [Pen]::new([ColorTranslator]::FromHtml('#00E1D2'),3.5)
+        $underEdge = [Pen]::new([Color]::FromArgb(190,22,32,38),5.5)
+        $canvas.SmoothingMode = [Drawing2D.SmoothingMode]::AntiAlias
+        foreach ($col in 0,1,2) {
+            $x = 40+460*$col
+            $cx = @(247,880,231)[$col]
+            $ref = @('front','front','three-quarter')[$col]
+            Add-TempleCrop "../../concept/$ref" $x 158 @($cx,590,.52,1448,92) 450 590
+            $ix = @(1,2,1)[$col]
+            foreach ($set in $data.'arch-before',$data.current) {
+                $m = if ($col -eq 2) { $set.aligned.scores.far } else { $set.front.scores.arch }
+                $pen = if ($set -eq $data.current) { $newEdge } else { $oldEdge }
+                $points = [PointF[]]@($m.sample | ForEach-Object {
+                    [PointF]::new(($x+225+($_[$ix]-$cx)/.52),(250+($_[0]-590)/.52))
+                })
+                $canvas.DrawLines($underEdge,$points)
+                $canvas.DrawLines($pen,$points)
+            }
+        }
+        $canvas.DrawLine($oldEdge,40,785,120,785)
+        $canvas.DrawString('До    /    df2d337',$label,$ink,133,771)
+        $canvas.DrawLine($newEdge,500,785,580,785)
+        $canvas.DrawString('После',$label,$ink,592,771)
+        $canvas.DrawString('Проекции на портреты А4.1.1. Десять сечений через 20 пикселей. Строки 640–820 в исходных изображениях.',$caption,$ink,36,819)
+        $canvas.DrawString('Контур перед ушами приблизительный. Часть границы на анфасе закрыта волосами.',$caption,$ink,36,857)
+        $oldEdge.Dispose()
+        $newEdge.Dispose()
+        $underEdge.Dispose()
+        Write-ReviewPage 'arch-fit'
+    }
+}
+
 $priorSide = '../preview/d448df4/views'
 $sideFrames = 'portrait/portrait31','portrait/front','portrait/left90','eyes','aligned','left60'
 if (!($sideFrames | Where-Object { !(Test-Path (Join-Path $views "$priorSide/$_.png")) })) {

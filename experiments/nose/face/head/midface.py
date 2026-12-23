@@ -253,3 +253,38 @@ def fair_temple(vertices):
         move = w[use]*1.34*np.tanh(delta/1.85)
         x[ids[use]] += side*move
         y[ids[use]] -= move
+
+
+# Lateral setback in mm. Each row runs from the front cheek to the
+# preauricular plane. Taper along the arch, not into the lower eyelid.
+ARCH_SETBACK = np.array([
+    # Y   0    12    24    36    48    60    72    84    96
+    [     0,    0,    0,    0,    0,    0,    0,    0,    0],   # Z -20
+    [     0,    0,    0,    0,    0,  .02,   .1,    0,    0],   # -14
+    [     0,    0,  .14,  .42,  .91, 1.25, 1.43,    0,    0],   # -8
+    [     0,    0,  .31, 1.26, 1.94, 2.38, 2.84,    0,    0],   # -2
+    [     0,    0,  .85, 2.14, 2.65, 2.85, 3.38,    0,    0],   # 4
+    [     0,  .06, 1.28, 2.68, 3.01, 2.87, 3.36,    0,    0],   # 10
+    [     0,  .03,  .89, 2.08, 2.47, 1.96, 1.91,    0,    0],   # 16
+    [     0,    0,  .48, 1.19, 1.07,  .57,  .39,    0,    0],   # 22
+    [     0,    0,  .23,   .4,  .31,  .12,    0,    0,    0],   # 28
+    [     0,    0,    0,    0,    0,    0,    0,    0,    0],   # 34
+    [     0,    0,    0,    0,    0,    0,    0,    0,    0]    # 40
+])
+
+
+def soften_arch(vertices):
+    """Turn the outer cheek into the side of the face, ahead of the ear."""
+    x, y, z = vertices.T
+    ids = np.flatnonzero((abs(x) > 37) & (y > -5) & (y < 87) & (z > -21) & (z < 40))
+    a, d, b = np.abs(x[ids]), y[ids], z[ids]
+    outer = fade(a, 37, 56)*fade(d, -5, 15)*fade(d, 87, 74)
+    outer *= fade(b, -21, -14)*fade(b, 40, 30)
+    side = patch(d/12, (b+20)/6, ARCH_SETBACK)
+    x[ids] -= np.sign(x[ids])*outer*side
+    # Carry the front pad down and soften the trough over the masseter.
+    rim = fade(a, 37, 52)*fade(d, -5, 11)*fade(d, 42, 19)
+    rim *= fade(b, 29, 17)*fade(b, -21, -5)
+    y[ids] += rim*(.21*g((b-15)/10.8)-1.53*g((b+1)/13.6))
+    # Keep the far contour rounded below the infraorbital rim.
+    x[ids] += np.sign(x[ids])*rim*(.53*g(b/10.8)+.39*g((b-22)/8.9))

@@ -1,4 +1,4 @@
-"""Transient, seeded strands for the Blender portrait. Units are millimetres."""
+"""Reproducible, seeded strands for the Blender portrait. Units are millimetres."""
 from math import sin, pi
 import bpy
 import numpy as np
@@ -13,6 +13,21 @@ def fibre(name, color, roughness):
     hair.parametrization = 'COLOR'
     hair.inputs['Color'].default_value = (*color, 1)
     hair.inputs['Roughness'].default_value = roughness
+    if name == 'Espresso':
+        # The random value is constant along one curve. Keep both pigment
+        # and roughness coherent from the root to the end of each lock.
+        info = graph.nodes.new('ShaderNodeHairInfo')
+        ramp = graph.nodes.new('ShaderNodeValToRGB')
+        ramp.color_ramp.elements[0].color = (.0027, .0017, .0014, 1)
+        ramp.color_ramp.elements[1].color = (.029, .016, .009, 1)
+        ramp.color_ramp.elements.new(.84).color = (*color, 1)
+        graph.links.new(info.outputs['Random'], ramp.inputs[0])
+        graph.links.new(ramp.outputs[0], hair.inputs['Color'])
+        rough = graph.nodes.new('ShaderNodeMapRange')
+        rough.inputs['To Min'].default_value = .225
+        rough.inputs['To Max'].default_value = .417
+        graph.links.new(info.outputs['Random'], rough.inputs['Value'])
+        graph.links.new(rough.outputs[0], hair.inputs['Roughness'])
     graph.links.new(hair.outputs[0], graph.nodes['Material Output'].inputs[0])
     return mat
 
@@ -45,34 +60,36 @@ def facial(face, rng):
             x = 10.74+40.18*t
             k = rng.uniform(-1, 1)
             def arch(u):
-                return 47.19 + 5.32*g((u-34.6)/16.7) - 1.8*ramp(u, 44., 53.) + side*.33
-            z = arch(x) + k*(3.49-1.92*t**2)+rng.normal(0, .575)
-            dx = rng.normal(7.31, 1.63)*(.42+.58*ramp(t, 0, .38))
-            dz = 1.63-2.31*k+2.17*g(t/.22)-3.76*t*t + rng.normal(0, 1.04)
-            bend = rng.normal(.98, .29)
+                return 45.71 + 5.62*g((u-36.4)/17.7) - .16*ramp(u, 44., 53.) + side*.33
+            z = arch(x) + k*(3.91-2.21*t**2)+rng.normal(0, .36)
+            dx = rng.normal(6.57, 1.75)*(.42+.58*ramp(t, 0, .38))
+            dz = 1.32-1.94*k+2.38*g(t/.22)-3.35*t*t + rng.normal(0, .73)
+            bend = np.clip(rng.normal(.93, .26), .52, 1.57)
             path = []
             for v in np.linspace(0, 1, 8):
                 a = side*(x+dx*v*(.47+.53*v))
-                b = z+v*dz+.93*sin(v*pi)
+                b = z+v*dz+.73*sin(v*pi)
                 path.append((a, depth(a, b)+.23-bend*sin(v*2.15), b))
             brows.append(path)
-            rb.append(rng.uniform(.028, .062)*(.82-.76*np.linspace(0, 1, 8)**1.72))
+            rb.append(rng.uniform(.023, .054)*(.82-.76*np.linspace(0, 1, 8)**1.72))
         for upper in (True, False):
-            for i in range(224 if upper else 67):
-                t = rng.uniform(.099 if upper else .17, .995)
-                x = side*(15.67+27.63*t)
+            for i in range(189 if upper else 64):
+                t = rng.uniform(.116 if upper else .166, .99)
+                x = side*(15.84+26.95*t)
                 _, top, low = margins(x)
                 z = EYE_Z + (top if upper else low) + (1 if upper else -1)*rng.uniform(.34, .87)
                 y = depth(x, z)
-                size = (.22+.78*sin(pi*t*.715)) * rng.normal(7.9 if upper else 3.44, 1.11)
-                sweep = (t-.34)*.91-.143*sin(115*t)+rng.normal(0, .117)
-                lift = rng.normal(.363, .121) if upper else rng.normal(-.52, .12)
+                clump = sin(93*t+2.21*side)+.47*sin(153*t)
+                size = (.17+.83*sin(pi*t*.66)) * max(1.7, rng.normal(8.35 if upper else 3.73, .86))
+                size *= 1+.115*clump
+                sweep = (t-.29)*.94-.214*clump+rng.normal(0, .118)
+                lift = rng.normal(.4, .11) if upper else rng.normal(-.48, .17)
                 v = np.linspace(0, 1, 8)
                 lashes.append(np.stack((x+side*size*sweep*v,
                                         y+.58-size*v*(1-.39*v),
                                         z+size*v*(lift*v-.25)), axis=1))
-                rl.append((.061 if upper else .033)*rng.uniform(.78, 1.17)*(1-.96*v**1.4))
-    strands('Brows', brows, rb, fibre('Brow', (.0096, .0099, .0128), .362))
+                rl.append((.055 if upper else .023)*rng.uniform(.78, 1.17)*(1-.96*v**1.4))
+    strands('Brows', brows, rb, fibre('Brow', (.0086, .0084, .0093), .38))
     strands('Lashes', lashes, rl, fibre('Lash', (.005, .003, .002), .407))
 
 
@@ -103,6 +120,7 @@ def vellus(face, rng):
     mask = ramp(u, 11., 39.) + .31*ramp(z, 52., 71.) + .29*ramp(z, -43., -59.)
     mask *= (1-ramp(u, 27, 21)*ramp(abs(z+30), 17, 12))
     mask *= (1-ramp(abs(u-30), 24, 16)*ramp(abs(z-37), 19, 13))
+    mask *= 1-ramp(abs(z), 14, 8)*ramp(abs(x), 19, 14)
     mask *= ramp(y, 61., 34.)*ramp(z, 98., 88.)
     weights = mask*np.linalg.norm(area, axis=1)
     n = 29000
@@ -123,130 +141,294 @@ def vellus(face, rng):
     strands('Vellus', points, widths, fibre('Fine facial hair', (.275, .156, .091), .56))
 
 
-def crown(face, rng):
-    # Polar chart centred in the vault. Measure the actual inner intersection
-    # once, then interpolate radii across tens of thousands of fibres.
-    origin = np.array((0, 76, 57))
-    def ray(f, t):
-        return np.stack((67*np.sin(f)*np.sin(t), -85*np.cos(f),
-                         79*np.sin(f)*np.cos(t)), axis=-1)
+# Two angular charts share an origin. The frontal one has a regular
+# centre part, the rear one has no singularity where the locks gather.
+ORIGIN = np.array([0., 76., 57.])
+TIE = np.array([-.8, 165., -19.])
+DOWN = np.array([0., .6, -.8])
+CROSS = np.array([0., .8, .6])
 
-    ff, tt = np.mgrid[.3:3.14:160j, 0:2.6:138j]
-    chart = ray(ff, tt)
-    radii = []
+
+def polar(f, t):
+    return np.stack((67*np.sin(f)*np.sin(t), -85*np.cos(f),
+                     79*np.sin(f)*np.cos(t)), axis=-1)
+
+
+def occipital(a, h):
+    return np.stack((np.sin(a)*np.cos(h), np.cos(a)*np.cos(h), np.sin(h)), axis=-1)
+
+
+def measure(face, directions, start, end):
+    """Sample the excised scalp chart against the actual closed Head."""
+    i, j = np.mgrid[start[0]:end[0]:241j, start[1]:end[1]:241j]
+    chart = directions(i, j)
+    radius = []
     for delta in chart.reshape(-1, 3):
-        hit, p, _, _ = face.ray_cast(origin, delta)
+        hit, p, _, _ = face.ray_cast(ORIGIN, delta)
         assert hit
-        radii.append(np.linalg.norm(np.array(p)-origin))
-    factors = np.reshape(radii, ff.shape)/np.linalg.norm(chart, axis=-1)
-    def surface(f, t):
-        i = np.clip((f-.3)*(159/2.84), 0, 158.999)
-        j = np.clip(t*(137/2.6), 0, 136.999)
+        radius.append(np.linalg.norm(np.array(p)-ORIGIN))
+    table = np.reshape(radius, i.shape)
+
+    def place(f, t, lift):
+        i = np.clip((f-start[0])*240/(end[0]-start[0]), 0, 239.999)
+        j = np.clip((t-start[1])*240/(end[1]-start[1]), 0, 239.999)
         a, b = i.astype(int), j.astype(int)
         u, v = i-a, j-b
-        result = (1-v)*((1-u)*factors[a, b]+u*factors[a+1, b])
-        return result + v*((1-u)*factors[a, b+1]+u*factors[a+1, b+1])
+        r = (1-v)*((1-u)*table[a, b]+u*table[a+1, b])
+        r += v*((1-u)*table[a, b+1]+u*table[a+1, b+1])
+        vec = directions(f, t)
+        return ORIGIN + vec*((r+lift)/np.linalg.norm(vec, axis=-1))[:, :, None]
+    return place
 
-    # Keep fibres on the scalp rather than projecting them to the pinna.
-    # Restrict the cap to rays that can actually hit an ear. Elsewhere
-    # follow the measured forehead, crown and occipital radius directly.
-    over_ear = ramp(ff, 1.23, 1.58)*ramp(ff, 2.24, 1.96)*ramp(tt, 1.4, 1.64)
-    factors = np.minimum(factors, 1.32-.288*over_ear)
-    dark = fibre('Espresso', (.0048, .0036, .0034), .357)
+
+def hairline(t):
+    return (.674+.701*(np.abs(t)/1.94)**1.89+.025*g((t-1.42)/.24)
+            -.036*g((t-.58)/.34)+.009*np.sin(10*t))
+
+
+def relax(paths, passes):
+    for _ in range(passes):
+        paths[:, 1:-1] += .23*(paths[:, :-2]+paths[:, 2:]-2*paths[:, 1:-1])
+
+
+def clear_back(face):
+    # The outer envelope at the occiput. Use the actual Y at (X, Z)
+    # so the compressed inner locks cannot cut through a convex skull.
+    ys = np.full((145, 221), 72.)
+    for i, x in enumerate(np.linspace(-72, 72, len(ys))):
+        for j, z in enumerate(range(-116, 105)):
+            hit, p, _, _ = face.ray_cast((x, 240, z), (0, -1, 0))
+            if hit:
+                ys[i, j] = p.y
+
+    def project(path, lift):
+        x, y, z = path.transpose(2, 0, 1)
+        a, b = np.clip(x+72, 0, 143.99), np.clip(z+116, 2, 219.99)
+        i, j = a.astype(int), b.astype(int)
+        u, v = a-i, b-j
+        back = (1-v)*((1-u)*ys[i, j]+u*ys[i+1, j])
+        back += v*((1-u)*ys[i, j+1]+u*ys[i+1, j+1])
+        delta = back+lift-y
+        y += .5*(delta+np.hypot(delta, 1.65))*ramp(z, 104, 87)*ramp(abs(x), 72, 58)
+
+    return project
+
+
+def gather(rear, project, rng, side, v, start, rise, phase, nape):
+    """Comb to the tie without cutting a chord through the occiput.
+    v orders the fibres from the centre part (0) to the lower hairline (1).
+    """
+    u = np.linspace(0, 1, 28)[None, :]
+    a, h = start
+    fan = pi*v + rng.normal(0, .057, v.shape)
+    r = 11.6*np.sqrt(rng.uniform(.012, 1, v.shape))
+    across, along = side*r*np.sin(fan), r*np.cos(fan)
+    knot = TIE + np.hstack((across, .8*along, .6*along))
+    # Continue over the occiput before lifting off the skin. Above the
+    # elastic the fibres already have the direction of the descending tail.
+    a1 = .225*np.sin(pi*v)
+    z1 = -.56+.24*np.cos(pi*v)
+    sweep = u*(.96+.04*u)
+    az = a+(a1-a)*sweep
+    elev = h+(z1-h)*u*(.87+.13*u)
+    wav = .016*np.sin(7*u+phase)+.012*np.sin(63*v+side+u*5)
+    az += wav*np.sin(pi*u) - .036*g(v/.11)*np.sin(pi*u)
+    elev += .54*wav*np.sin(pi*u)
+    layer = 5.94+.9*np.sin(44*v+side+3*u)+1.4*np.sin(9*u+phase)+.72*np.cos(11*phase)
+    lift = rise+(layer-rise)*ramp(u, 0, .51)
+    if nape:
+        lift = -.27+(.55*layer+rise)*ramp(u, 0, .26)
+    path = rear(az, elev, lift)
+    path[:, :, 0] *= side
+    # A smooth departure into the bundle. Keep a finite straight section
+    # in the compression region so the elastic follows the same tangent.
+    leaving = ramp(u, .51, .937)[:, :, None]
+    target = knot[:, None, :] - (1-u[:, :, None])*47*DOWN
+    path += leaving*(target-path)
+    margin = (layer + .54*rise)*ramp(u, .04, .41)*ramp(u, .97, .66)
+    project(path[:, 1:-2], np.maximum(.44, margin[:, 1:-2]))
+    return path, across, along
+
+
+def ponytail(rng, across, along):
+    # The tail continues the exact endpoints of the collected strands.
+    # Work in the moving cross-section of a falling, slightly twisted lock.
+    u = np.linspace(0, 1, 31)[None, :]
+    phase = np.arctan2(across, along)
+    # Stagger the finer locks in two directions to avoid a parting at
+    # the end when the elastic releases the tension in the outer strands.
+    wave = .77*across+.42*along
+    group = .56*np.sin(7*phase+.41*along)+.44*np.cos(wave)
+    length = np.clip(120+13*group+rng.normal(0, 12.6, across.shape), 71, 158)
+    s = u*length
+    t = s/132
+    spread = 1+1.126*ramp(t, .02, .48)-1.17*ramp(t, .588, 1.23)
+    twist = .24*np.sin(5.8*t)*ramp(t, 0, .32)
+    width = np.hypot(across, along)*spread
+    loose = (rng.random(across.shape) < .039)
+    scatter = rng.normal(0, 1, across.shape)
+    width += ramp(t, .03, .37)*(1.8*group+loose*7.9+1.06*scatter)
+    curl = np.sin(12*t+phase*6)+.62*np.cos(17*t+along)
+    width += 1.65*curl*ramp(t, .06, .46)
+    radial = width*np.cos(phase+twist)
+    side = width*np.sin(phase+twist)
+    bend = ramp(t, .018, .47)
+    release = ramp(t, .23, .95)
+    x = TIE[0]+side-9*ramp(t, .035, .83)+7*ramp(t, .73, 1.23)
+    x += release*(3.46*np.cos(6.7*t+wave)+2.64*group+1.26*scatter)
+    y = TIE[1]+.6*s*(1-bend)+(24+3.52*np.sin(6.34*t))*bend+radial*(.8+.2*bend)
+    y += release*(3.93*np.sin(8*t+2.6*group)+2.15*np.cos(across)+1.4*scatter)
+    z = TIE[2]-(.8+.17*bend)*s+radial*.6*(1-bend)
+    return np.stack((x, y, z), axis=2)
+
+
+def binding():
+    # Three turns of the dark cord, and the finer filaments around it.
+    t = np.linspace(0, 2*pi, 128)
+    cords, widths = [], []
+    for i in (-1, 0, 1):
+        for j in range(37):
+            a = 34*t + 2*pi*j/36
+            k = 1.24 if j else 0
+            d = 2.26*i+.56*np.sin(t+i*.73)+k*np.sin(a)
+            radius = 12.63+.21*np.sin(3*t+i)+k*np.cos(a)
+            path = TIE+np.outer(d, DOWN)+np.outer(radius*np.cos(t), CROSS)
+            path[:, 0] += radius*np.sin(t)
+            cords.append(path)
+            widths.append(.123 if j else 1.29)
+    strands('Elastic', cords, np.array(widths)[:, None], fibre('Cord', (.008, .006, .007), .54))
+
+
+def crown(face, rng):
+    project = clear_back(face)
+    front = measure(face, polar, (.22, -.26), (2.34, 2.22))
+    rear = measure(face, occipital, (-.1, -1.17), (1.45, 1.31))
+    dark = fibre('Espresso', (.0076, .0057, .0047), .313)
+    tails, widths = [], []
     for side in (-1, 1):
-        count = 14400
-        jitter = lambda scale: rng.normal(0, scale, (count, 1))
+        count = 15400
+        def noise(scale):
+            return rng.normal(0, scale, (count, 1))
         v = rng.uniform(0, 1, (count, 1))
-        u = np.linspace(0, 1, 56)[None, :]
-        from_part = np.maximum(0, (.4-v)/.4)
-        t0 = np.maximum(0, (v-.4)/.6)*1.963 + jitter(.038)
-        f0 = (.643+1.57*from_part+.735*(np.abs(t0)/1.94)**1.86
-              +.041*g((t0-1.42)/.23)-.043*g((t0-.58)/.25)+jitter(.057))
-        # A few escaped hairs on each side break the precise hairline.
-        fly = (rng.random((count, 1)) < .031)
-        f0 -= fly*rng.uniform(.022, .094, (count, 1))
-        phase = rng.uniform(0, 2*pi, (count, 1))
-        f = f0 + (2.976-f0)*u + .016*np.sin(7*u+phase)*np.sin(pi*u)
-        curve = 1.09*g((v-.39)/.25) + .28*g((v-.78)/.19)
-        t = t0 + curve*np.sin(pi*u**.881)
-        t -= .18*ramp(f, 1.29, 1.68)*ramp(f, 2.31, 1.98)*ramp(t, 1.45, 1.97)
-        t *= 1-.085*ramp(f, 1.28, 1.63)*ramp(f, 2.26, 1.96)*ramp(t, 1.33, 2.03)
-        t += .018*np.sin(12*u+phase)+.018*np.sin(46*v+8*u)
-        # Thin the centre part towards the crown and vary it strand by strand.
-        line = (.006+.009*np.sin(21*f)+.004*side)*ramp(f, 1.49, .85)
-        t = np.maximum(line+.024*np.sin(phase*7+u*5)-.019*ramp(f, .88, 1.41), t)
-        t += fly*.041*np.sin(10*u+phase)
-        t += .014*np.sin(107*v+side*2+10*u)*np.sin(pi*u)**.5
-        # Comb towards the nape, staying above the ears.
-        t += (1.19+1.32*v-t)*ramp(f, 1.93, 2.96)
-        expansion = ramp(u, 0., .034+.054*ramp(v, .34, .58)+jitter(.004))
-        lift = (5.21+5.12*np.sin(2.82*u)+1.21*np.sin(33*v+3*u+side*.86)+jitter(1.47))
-        lift *= 1-.41*ramp(v, .58, .92)
-        lift += .82*np.sin(94*v+5*u)+.67*np.sin(14*u+phase)
-        lift += fly*(4.7+3.18*np.sin(8*u+phase))
-        lift -= 3.85*ramp(t, 1.46, 1.9)*ramp(f, 1.37, 1.68)*ramp(f, 2.25, 2.07)
-        lift += 4.1*g((v-.68)/.17)*g((u-.22)/.23)
-        lift *= 1-.64*ramp(u, .125, 0.)*ramp(v, .53, .24)
-        radius = surface(f, t) + (lift*expansion-.46)/77.
-        points = origin + ray(f, side*t)*radius[:, :, None]
-        tail = ramp(f, 2.21, 2.98)[:, :, None]
-        anchor = np.hstack((jitter(6.7), 169+jitter(5.1), -22+jitter(7.5)))
-        points = (1-tail)*points + tail*anchor[:, None, :]
-        # Relax the tangent changes at the part and over the helix.
-        blend = (.021+.203*np.maximum(ramp(v, .34, .695), fly))[:, :, None]
-        for _ in range(5):
-            points[:, 1:-1] += blend*(points[:, :-2]+points[:, 2:]-2*points[:, 1:-1])
-        width = np.clip(.047+jitter(.009), .015, .068)*(1-.46*u**3)*(.29+.71*ramp(u, 0, .068))
-        strands('Part '+str(side), points, width, dark)
+        u = np.linspace(0, 1, 38)[None, :]
+        from_part = np.maximum(0, (.458-v)/.458)
+        t0 = np.maximum(0, (v-.458)/.542)*1.906 + noise(.029)
+        f0 = hairline(t0)+1.16*from_part+noise(.048)
+        fly = rng.random(v.shape) < .036
+        f0 -= fly*rng.uniform(.018, .082, v.shape)
+        phase = rng.uniform(0, 2*pi, v.shape)
+        f = f0 + (2.122-f0)*u + .016*np.sin(7*u+phase)*np.sin(pi*u)
+        # Roots leave the part sideways, then turn towards the mastoid.
+        comb = .855*g((v-.43)/.27)+.156*g((v-.78)/.19)
+        t = t0+comb*np.sin(pi*u**.86)
+        t += (1.86*v**.86-.046*g(v/.13)-t)*ramp(u, .31, 1.06)
+        t += .021*np.sin(12*u+phase)+.018*np.sin(51*v+side+8*u)
+        t += fly*.037*np.sin(10*u+phase)
+        part = side*(.006*np.sin(14*f)+.004*np.sin(31*f)+.003)
+        t = np.maximum(part+.029*np.sin(phase*7+u*5)-.064*ramp(f, .707, 1.28), t)
+        # Sweep above the helix, with enough clearance over the entire rim.
+        limit = 1.689+.261*ramp(f, 1.71, 1.27)+.19*ramp(f, 1.85, 2.14)
+        t -= .5*(t-limit+np.hypot(t-limit, .048))
+        expansion = ramp(u, 0, .072+.046*ramp(v, .34, .58))
+        lift = 5.28+3.43*np.sin(2.74*u)+.62*np.sin(41*v+4*u+side*.86)+noise(1.69)
+        lift *= 1-.482*ramp(v, .59, .98)
+        lift += 1.28*ramp(v, .55, .91)*ramp(f, 1.17, 1.65)
+        lift += .55*np.sin(107*v+5*u)+.82*np.sin(14*u+phase)
+        lift += fly*(4.62+3.93*np.sin(8*u+phase))
+        lift *= 1-.45*ramp(u, .13, 0)*ramp(v, .53, .24)
+        lift = np.maximum(1.03, lift)*expansion-.26
+        points = front(f, t, lift)
+        dx, dy, dz = (points[:, -1:, :]-ORIGIN).transpose(2, 0, 1)
+        start = (np.arctan2(dx, dy), np.arctan2(dz, np.hypot(dx, dy)))
+        points[:, :, 0] *= side
+        path, ax, ay = gather(rear, project, rng, side, .626*v, start, lift[:, -1:], phase, False)
+        curves = np.concatenate((points, path[:, 1:]), axis=1)
+        relax(curves, 5)
+        gauge = np.clip(.042+noise(.008), .018, .06)
+        width = gauge*(.36+.64*ramp(np.linspace(0, 1, curves.shape[1]), 0, .046))
+        strands('Part '+str(side), curves, width, dark)
+        tails.append(ponytail(rng, ax, ay))
+        widths.append(gauge)
 
-        # Fine flyaways in front of the ear follow gravity rather than the tie.
-        count = 169
-        u = np.linspace(0, 1, 21)[None, :]
-        f = rng.uniform(1.17, 1.387, (count, 1))
-        t = 1.723 + jitter(.106)
-        start = origin + ray(f, side*t)*surface(f, t)[:, :, None]
-        length = rng.uniform(12., 39., (count, 1))
-        length[:13] += 29.
-        phase = rng.uniform(0, 5, (count, 1))
-        x = start[:, :, 0] + side*(3.1 + .26*length*np.sin(u*pi) +
-                                    2.3*np.sin(phase+u*5)-u*length*.097)
-        y = start[:, :, 1] + u*(jitter(7.)+6.) + 3.2*np.sin(phase+u*5.9) + 1.4*u*np.sin(phase*4+u*11)
-        z = start[:, :, 2] - u*length
-        # A few long wisps fall loosely past the ears. Bring the roots
-        # through the same scalp patch, then allow small bends on descent.
-        n = 17
-        k = phase[:n]
-        drop = 65 + 16*np.cos(k*11) + 20*np.sin(k*7)
-        drift = 6*np.cos(4*k)+4*side*np.sin(8*k)
-        curl = np.sin(u*6+k) + .36*np.sin(13*u+2*k)
-        long_x = side*(73 + (drift+3.1*curl)*np.sin(pi*u) - 13*u**2)
-        long_y = 68 + 7*np.sin(2*k+u*3) + 5.2*curl - 23*u**1.65
-        follow = ramp(u, 0, .34)
-        x[:n] += (long_x-x[:n])*follow
-        y[:n] += (long_y-y[:n])*follow
-        z[:n] = start[:n, :, 2] - u*drop
-        strands('Temple '+str(side), np.stack((x, y, z), axis=2), .037*(1-.92*u**2), dark)
+        # Nape roots run from behind the helix down to the centre of the
+        # neck. Short, lower-density hairs soften this boundary.
+        count = 5600
+        v = rng.uniform(0, 1, (count, 1))
+        phase = rng.uniform(0, 2*pi, v.shape)
+        a = 1.11*(1-v**1.7)+noise(.037)
+        h = -.121-.85*np.sin(1.53*v**.98)+noise(.039)+.012*np.sin(23*v)
+        h = np.maximum(h, -.984+.013*np.sin(27*v)+noise(.013))
+        rise = np.clip(noise(1.08), -2.6, 3.8)
+        path, ax, ay = gather(rear, project, rng, side, .626+.374*v, (a, h), rise, phase, True)
+        relax(path, 3)
+        gauge = np.clip(.039+noise(.007), .018, .059)
+        strands('Nape '+str(side), path, gauge*(.3+.7*ramp(np.linspace(0, 1, 28), 0, .12)), dark)
+        tails.append(ponytail(rng, ax, ay))
+        widths.append(gauge)
+        wisps(face, front, rear, rng, side, dark)
+    u = np.linspace(0, 1, 31)
+    tail = np.concatenate(tails)
+    project(tail[:, 1:], 4.2)
+    relax(tail, 3)
+    project(tail[:, 1:], 2.35)
+    strands('Ponytail', tail, np.vstack(widths)*(1-.96*u**4), dark)
+    binding()
 
-        # Fine fringe lays across the front contour with some shorter strands.
-        count = 1900
-        u = np.linspace(0, 1, 15)[None, :]
-        t0 = rng.uniform(.019, 1.64, (count, 1))
-        f0 = (.627+.735*(np.abs(t0)/1.94)**1.86+.053*g((t0-1.42)/.23)
-              -.047*g((t0-.58)/.25)+jitter(.054))
-        phase = rng.uniform(0, 2*pi, (count, 1))
-        f = f0+u*(.068+jitter(.097))+.034*np.sin(phase+u*3)
-        t = t0+u*(.21+jitter(.125))+.032*np.sin(phase+u*4.5)
-        height = surface(f, t)+(.036+jitter(.016))*np.sin(u*2.7)
-        points = origin + ray(f, side*t)*height[:, :, None]
-        strands('Fringe '+str(side), points, .029*(1-.96*u**2), dark)
 
-    count = 7700
-    u = np.linspace(0, 1, 35)[None, :]
+def float_tips(face, points):
+    # Protect the distal portion of soft hairs which can turn into skin
+    # or hit the helix. Preserve the buried roots.
+    for path in points:
+        for i in range(1, len(path)):
+            hit, near, normal, _ = face.closest_point_on_mesh(path[i], distance=8)
+            if hit:
+                d = normal.dot(path[i]-near)
+                if d < .19:
+                    path[i] += np.array(normal)*(.19-d)
+
+
+def wisps(face, front, rear, rng, side, dark):
+    count = 2010
+    def noise(scale):
+        return rng.normal(0, scale, (count, 1))
+    u = np.linspace(0, 1, 15)[None, :]
+    t0 = rng.uniform(.002, 1.77, (count, 1))
+    f0 = hairline(t0)-.027+noise(.046)
     phase = rng.uniform(0, 2*pi, (count, 1))
-    w = rng.uniform(0, 1, (count, 1))**.45
-    spread = 17 + 13*np.sin(pi*u)**.7 + 4*np.sin(2*pi*u)
-    r = spread*w + 1.36*np.sin(10*u+phase*6) + jitter(1.15)
-    x = r*np.sin(phase+.3*np.sin(4*u)) - 37*ramp(u, .02, .76)
-    y = 159+28*np.sin(pi*u*.89)+r*np.cos(phase)
-    z = 2+jitter(7)-u*(144+jitter(5))
-    strands('Ponytail', np.stack((x, y, z), axis=2), .069*(1-.68*u**3), dark)
+    f = f0+u*(.071+noise(.091))+.028*np.sin(phase+u*3)
+    t = t0+u*(.155+noise(.142))+.026*np.sin(phase+u*4.5)
+    height = (1.57+np.abs(noise(1.24)))*np.sin(u*2.53)-.16
+    points = front(f, t, height)
+    points[:, :, 0] *= side
+    float_tips(face, points)
+    strands('Fringe '+str(side), points, .024*(1-.96*u**2), dark)
+
+    count = 240
+    u = np.linspace(0, 1, 22)[None, :]
+    f0 = rng.uniform(1.265, 1.41, (count, 1))
+    t0 = 1.716 + noise(.093)
+    start = front(f0, t0, -.2)
+    length = rng.uniform(10., 33., (count, 1))
+    length[:22] += rng.uniform(43, 61, (22, 1))
+    phase = rng.uniform(0, 2*pi, (count, 1))
+    curl = np.sin(phase+u*5)-np.sin(phase)
+    x = start[:, :, 0]+(3.42+.18*length)*np.sin(u*2.34)+1.61*curl*u
+    y = start[:, :, 1]+u*(noise(4.)+4.)+2.7*curl+u*1.12*np.sin(phase*4+u*11)
+    z = start[:, :, 2]-u*length
+    points = np.stack((side*x, y, z), axis=2)
+    float_tips(face, points)
+    strands('Temple '+str(side), points, .029*(1-.95*u**2), dark)
+
+    # Fine roots behind the ear and hairs that escape below the nape.
+    count = 790
+    v = rng.uniform(0, 1, (count, 1))
+    a = 1.159*(1-v**1.87)+noise(.044)
+    h = -.162-.823*np.sin(1.54*v**.91)+noise(.044)
+    h = np.maximum(h, -.997+noise(.014))
+    phase = rng.uniform(0, 2*pi, (count, 1))
+    a = a+u*(noise(.076)-.204)+.041*np.sin(phase+u*4)
+    h = np.maximum(-1.013, h+u*(noise(.068)+.131*v-.019)+.015*np.cos(phase+u*4))
+    points = rear(a, h, -.21+(1.13+np.abs(noise(1.46)))*np.sin(2.42*u))
+    points[:, :, 0] *= side
+    float_tips(face, points)
+    strands('Down '+str(side), points, .022*(1-.93*u**1.52), dark)

@@ -14,6 +14,13 @@ VIEWS = {'front': (561, 590, 1168), 'aligned': (397, 590, 1165),
 JAW = [(860, 244, 883), (880, 247, 881), (900, 251, 877), (920, 255, 873),
        (940, 262, 866), (960, 270, 858), (980, 280, 848), (1000, 294, 834),
        (1020, 310, 818)]
+# Manual points at the tonal border under the chin. X and Y in the
+# original unwarped front image. This is separate from row widths.
+MENTON = [(340, 1047), (360, 1063), (380, 1084), (400, 1099), (420, 1107),
+          (440, 1119), (460, 1139), (480, 1150), (500, 1157), (520, 1164),
+          (540, 1168), (560, 1168), (580, 1168), (600, 1166), (620, 1162),
+          (640, 1153), (660, 1144), (680, 1129), (700, 1116), (720, 1106),
+          (740, 1090), (760, 1071), (780, 1055)]
 NECK = [(1100, 325, 800), (1140, 324, 804), (1180, 314, 813), (1220, 289, 832)]
 
 
@@ -84,6 +91,12 @@ def view(name, face, eyes):
     end = {'front': 842, 'aligned': 766, 'left90': 337}[name]
     start = {'front': 280, 'aligned': 295, 'left90': 165}[name]
     under = outline(px, py, (z < -21) & (y < 26+.36*abs(x)), start, end)
+    if name == 'front':
+        lower = {i: y for i, _, y in under}
+        delta = np.array([lower[i]-y for i, y in MENTON])
+        scores['menton'] = dict(mae=round(float(abs(delta).mean()), 3),
+                                reference=MENTON, sample=[(i, lower[i]) for i, _ in MENTON])
+        print('Lower arc MAE', scores['menton']['mae'], 'maximum', abs(delta).max())
     factor = camera.data.lens/camera.data.sensor_width
     anchor = [.4+float(origin)*factor, .5+float(pv.mean())*factor,
               .5+float(v[chin_zone].max())*factor]
@@ -91,22 +104,33 @@ def view(name, face, eyes):
     return dict(anchor=anchor, scores=scores, full=full, under=under)
 
 
-def report(mesh):
+def report(mesh, left, right):
     xyz = positions(mesh)
-    poles = np.array([positions(bpy.data.objects['Globe.'+s].data)[0] for s in 'LR'])
-    return {k: view(k, xyz, poles) for k in VIEWS}
+    poles = np.array([positions(eye)[0] for eye in (left, right)])
+    result = {k: view(k, xyz, poles) for k in VIEWS}
+    x, y, z = xyz.T
+    # In object space, exclude the neck cut from skull height and ears
+    # from the temporal measurement. Same section and masks for both heads.
+    jaw = (y < 22) & (abs(x) < 26)
+    vertex = xyz[z.argmax()]
+    metrics = dict(height=z.max()-z[jaw].min(), vertex_y=vertex[1], vertex_z=vertex[2],
+                   occiput_y=y[z > 0].max(), temple_width=np.ptp(x[abs(z-58) < .6]),
+                   parietal_width=np.ptp(x[abs(z-92) < .6]))
+    result['mm'] = {key: round(float(value), 2) for key, value in metrics.items()}
+    print('Anatomical sections (mm)', result['mm'])
+    return result
 
 
 if __name__ == '__main__':
-    data = {'current': report(bpy.data.objects['Head'].data)}
+    meshes = [bpy.data.objects[name].data for name in ('Head', 'Globe.L', 'Globe.R')]
+    data = {'current': report(*meshes)}
     if '--before' in sys.argv:
         src = Path(sys.argv[sys.argv.index('--before')+1]).resolve()
-        name = bpy.data.objects['Head'].data.name
         with bpy.data.libraries.load(str(src)) as (lib, items):
-            assert name in lib.meshes
-            items.meshes = [name]
+            assert all(mesh.name in lib.meshes for mesh in meshes)
+            items.meshes = [mesh.name for mesh in meshes]
         print('Previous mesh', src)
-        data['before'] = report(items.meshes[0])
+        data['before'] = report(*items.meshes)
     target = HERE/'preview'/'contours.json'
     target.parent.mkdir(exist_ok=True)
     target.write_text(json.dumps(data), encoding='utf-8')

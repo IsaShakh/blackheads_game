@@ -16,7 +16,9 @@ def main():
     parser.add_argument('--size', type=int, default=1500)
     parser.add_argument('--samples', type=int, default=32)
     parser.add_argument('--preview', action='store_true')
-    parser.add_argument('--portrait', action='store_true', help='Temporary studio appearance')
+    parser.add_argument('--relight', action='store_true', help='Render the previous portrait with current lighting')
+    parser.add_argument('--saved', action='store_true', help='Render the saved portrait without regenerating hair')
+    parser.add_argument('--portrait', action='store_true', help='Build portrait in memory')
     parser.add_argument('--save-portrait', action='store_true', help='Also write local portrait.blend')
     parser.add_argument('views', nargs='*')
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
@@ -24,22 +26,47 @@ def main():
     if args.save_portrait and not args.portrait:
         parser.error('--save-portrait needs --portrait')
     dest = HERE/('preview' if args.preview else 'views')
+    if args.relight or args.saved:
+        if args.portrait or not args.views or 'Portrait lights' not in scene.objects:
+            parser.error('Specify cameras and load an existing portrait for --relight or --saved')
+        if args.relight:
+            from portrait import lighting
+            # The previous scene predates the rear cameras. Reuse the
+            # actual camera objects of this revision, in memory only.
+            missing = [v for v in args.views if v not in scene.objects]
+            if missing:
+                with bpy.data.libraries.load(str(HERE/'portrait.blend')) as (_, incoming):
+                    incoming.objects = missing.copy()  # Blender replaces entries on load.
+                scene.frame_end = len(VIEWS)
+                for name, camera in zip(missing, incoming.objects, strict=True):
+                    assert camera and camera.type == 'CAMERA'
+                    scene.collection.objects.link(camera)
+                    frame = list(VIEWS).index(name)+1
+                    scene.timeline_markers.new(name, frame=frame).camera = camera
+            lighting(scene)
+            dest = HERE/'preview'/'relit'
+        else:
+            dest = dest/'portrait'
     if args.portrait:
         from portrait import dress, save_portrait
         if not bpy.app.background:
             raise RuntimeError('The appearance study is background-only')
         dress(scene)
         for label, (_, _, _, distance) in VIEWS.items():
-            if distance > 600:
+            if distance == 728:
                 camera = bpy.data.objects[label].data
                 camera.lens, camera.shift_y = 102, .04
                 # Allow space for the ears while retaining the same optics.
                 camera.shift_x = {'match': .026, 'aligned': .026, 'right45': -.035}.get(label, 0.)
+        long_lens = bpy.data.objects['portrait31'].data
+        long_lens.lens, long_lens.shift_y, long_lens.shift_x = 124, .04, .023
         if args.save_portrait:
             save_portrait(scene, HERE/'portrait.blend')
         dest = dest/'portrait'
         if not args.views:
-            args.views = ['front', 'match', 'left90', 'near_profile', 'aligned', 'right45', 'eyes', 'lips']
+            args.views = ['front', 'match', 'left90', 'near_profile', 'aligned', 'right45',
+                          'eyes', 'lips', 'cheeks', 'nose00', 'rear', 'rear_left', 'rear_right',
+                          'full_profile', 'overhead', 'tie', 'behind_left', 'behind_right', 'portrait31']
     dest.mkdir(exist_ok=True, parents=True)
     if args.optix:
         prefs = bpy.context.preferences.addons['cycles'].preferences
@@ -53,12 +80,15 @@ def main():
     scene.render.use_persistent_data = True
     def still(label):
         scene.render.filepath = str(dest/(label+'.png'))
-        bpy.ops.render.render(write_still=True)
+        result = bpy.ops.render.render(write_still=True)
+        assert 'FINISHED' in result and Path(scene.render.filepath).is_file(), label
 
-    for name in args.views or VIEWS:
+    for name in args.views or list(VIEWS)[:20] + ['crown']:
         scene.frame_set(list(VIEWS).index(name)+1)
         assert scene.camera.name == name
         w, h = (4, 5) if VIEWS[name][3] > 600 else (1, 1)
+        if name == 'overhead':
+            w, h = 1, 1
         if name == 'eyes':
             w, h = 2, 1
         scene.render.resolution_x = args.size*w//max(w, h)

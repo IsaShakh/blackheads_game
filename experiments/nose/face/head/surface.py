@@ -123,7 +123,9 @@ def skin():
     z += .63*np.sign(x)*ramp(abs(x), 55, 71)*ramp(abs(y-94), 39, 19)*ramp(abs(z-16), 41, 28)
     from contour import proportions
     proportions(verts)
-    return verts.astype('f'), faces
+    verts = verts.astype('f')
+    fair_helix(verts, faces)
+    return verts, faces
 
 
 def relax_ears(verts, faces, ids, nei, count):
@@ -147,7 +149,7 @@ def relax_ears(verts, faces, ids, nei, count):
     a, b, c, e = rev.reshape(-1, 4).T
     a, b, c = np.r_[a, a], np.r_[b, c], np.r_[c, e]
     src, dst, apex = np.r_[a, b, c], np.r_[b, c, a], np.r_[c, a, b]
-    for _ in range(29):
+    for _ in range(42):
         v = local[src]-local[apex]
         u = local[dst]-local[apex]
         cot = np.sum(u*v, axis=1)/np.maximum(np.linalg.norm(np.cross(u, v), axis=1), 1e-10)
@@ -159,3 +161,46 @@ def relax_ears(verts, faces, ids, nei, count):
             co += (.5*w[numbers]/denom)*(np.bincount(src, delta, len(co)) -
                                          np.bincount(dst, delta, len(co)))
     verts[numbers] = local
+
+
+def fair_helix(verts, faces):
+    """Fit a local quadratic in each tangent plane on the auricular rim.
+
+    A fixed neighbourhood in millimetres avoids the sampling-rate changes
+    left by graph smoothing as the rim crosses oblique grid cells.
+    """
+    from mathutils.kdtree import KDTree
+    x, y, z = verts.T
+    mask = ramp(abs(x), 58, 68)*ramp(abs(y-94), 33, 22)*ramp(abs(z-15), 35, 26)
+    ring = faces[(mask[faces] > 0).any(axis=1)]
+    indices, local = np.unique(ring.ravel(), return_inverse=True)
+    pts = verts[indices].astype('d')
+    a, b, c, d = pts[local.reshape(-1, 4)].transpose(1, 0, 2)
+    normals = np.zeros_like(pts)
+    np.add.at(normals, local, np.repeat(np.cross(c-a, d-b), 4, axis=0))
+    normals /= np.maximum(1e-10, np.linalg.norm(normals, axis=1, keepdims=True))
+    tree = KDTree(len(pts))
+    for j, p in enumerate(pts):
+        tree.insert(p, j)
+    tree.balance()
+    targets = np.flatnonzero(mask[indices] > 0)
+    for ids in np.array_split(targets, 1+len(targets)//1024):
+        neighbours = [[j for _, j, _ in tree.find_range(pts[i], 1.56)] for i in ids]
+        # Padding with the central point is harmless with zero weight.
+        wide = max(map(len, neighbours))
+        take = np.broadcast_to(ids[:, None], (len(ids), wide)).copy()
+        for row, seq in zip(take, neighbours):
+            row[:len(seq)] = seq
+        n = normals[ids]
+        tangent = np.cross(n, np.eye(3)[np.argmin(abs(n), axis=1)])
+        tangent /= np.linalg.norm(tangent, axis=1, keepdims=True)
+        basis = np.stack((tangent, np.cross(n, tangent), n), axis=2)
+        delta = pts[take]-pts[ids, None]
+        u, v, h = (delta @ basis).transpose(2, 0, 1)
+        w = np.maximum(0., 1-(u*u+v*v+h*h)/1.56**2)**3
+        w *= (take != ids[:, None])
+        design = np.stack((np.ones_like(u), u, v, u*u, u*v, v*v), axis=2)
+        trans = (design*w[:, :, None]).transpose(0, 2, 1)
+        fit = np.linalg.solve(trans @ design + 1e-6*np.eye(6), trans @ h[:, :, None])
+        shift = .87*mask[indices[ids]]*np.clip(fit[:, 0, 0], -.036, .036)
+        verts[indices[ids]] += shift[:, None]*n

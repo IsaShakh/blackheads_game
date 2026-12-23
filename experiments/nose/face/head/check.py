@@ -74,7 +74,7 @@ def nose(head, tree):
         before, after = [t.ray_cast((x, -40, z), (0, 1, 0))[0] for t in (ref, tree)]
         print(name, tuple(round(v, 7) for v in before), tuple(round(v, 7) for v in after),
               'delta', (after-before).length, flush=True)
-        assert (after-before).length < .001
+        assert (after-before).length == 0
 
     def region(v):
         x, y, z = v.T
@@ -87,7 +87,8 @@ def nose(head, tree):
         domain = region(xyz)
         samples = xyz[ids[domain[ids].all(axis=1)]].mean(axis=1)
         error = compare(target, np.vstack([xyz[domain], samples]), obj.name)
-        assert error < .01, 'Excessive deviation'
+        assert domain.sum()+len(samples) == (325498 if obj == src else 335424)
+        assert error <= .004771, 'Excessive deviation'
     bpy.data.objects.remove(src, do_unlink=True)
 
 
@@ -116,8 +117,8 @@ def audit_portrait(scene):
         values = scene.objects['Head'].data.color_attributes[label].data
         rgba = array(values, 'color', 4, 'f')
         assert np.isfinite(rgba).all() and np.ptp(rgba[:, 0]) > .1
-    expected = {'Brows', 'Lashes', 'Ponytail', 'Vellus'}
-    expected.update(f'{area} {side}' for area in ('Temple', 'Part', 'Fringe') for side in (-1, 1))
+    expected = {'Brows', 'Lashes', 'Ponytail', 'Vellus', 'Elastic'}
+    expected.update(f'{area} {side}' for area in ('Temple', 'Part', 'Fringe', 'Nape', 'Down') for side in (-1, 1))
     hair = [o for o in scene.objects if o.type == 'CURVES']
     assert {o.name for o in hair} == expected
     for obj in hair:
@@ -139,6 +140,45 @@ def audit_portrait(scene):
     print('PASS portrait attributes, lights and strands', sum(len(o.data.curves) for o in hair))
 
 
+def framing(scene):
+    """Measure all control points in the five uncropped diagnostic views."""
+    points = []
+    for obj in scene.objects:
+        if obj.type == 'CURVES':
+            assert obj.matrix_world == Matrix.Identity(4)
+            points.append(array(obj.data.attributes['position'].data, 'vector', 3, 'f'))
+        elif obj.type == 'MESH':
+            points.append(array(obj.data.vertices, 'co', 3, 'f'))
+    points = np.vstack(points)
+    for label in ('rear', 'rear_left', 'rear_right', 'overhead', 'full_profile'):
+        camera = scene.objects[label]
+        transform = np.array(camera.matrix_world.inverted(), 'f')
+        a, b, d = (points @ transform[:3, :3].T + transform[:3, 3]).T
+        assert -d.max() > camera.data.clip_start and -d.min() < camera.data.clip_end
+        aspect = 1. if label == 'overhead' else .8
+        k = camera.data.lens/camera.data.sensor_width
+        assert not camera.data.shift_x and not camera.data.shift_y
+        margin = .5-k*max(np.max(abs(a/d))/aspect, np.max(abs(b/d)))
+        print(label, 'minimum frame margin (%)', round(float(100*margin), 2), flush=True)
+        assert margin > 0, 'Clipped hair or head'
+
+
+def repeat_groom(scene, path):
+    """Rebuild the colour scene in memory and compare to the saved fibres."""
+    sys.path.insert(0, str(HERE.parents[1]))
+    from portrait import dress
+    dress(scene)
+    objects = [o for o in scene.objects if o.type == 'CURVES']
+    with bpy.data.libraries.load(str(path.resolve())) as (_, data):
+        data.objects = [o.name for o in objects]
+    for obj, saved in zip(objects, data.objects, strict=True):
+        assert saved and len(obj.data.curves) == len(saved.data.curves)
+        for key, prop, size in [('position', 'vector', 3), ('radius', 'value', 1)]:
+            a, b = [array(o.data.attributes[key].data, prop, size, 'f') for o in (obj, saved)]
+            assert np.array_equal(a, b), obj.name
+    print('PASS repeated fibre positions and radii', len(objects), flush=True)
+
+
 def main():
     scene = bpy.context.scene
     assert abs(scene.unit_settings.scale_length-.001) < 1e-9
@@ -146,6 +186,7 @@ def main():
     head = scene.objects['Head']
     if '--portrait' in sys.argv:
         audit_portrait(scene)
+        framing(scene)
     tree = audit(head)
     for side in 'LR':
         globe = scene.objects['Globe.'+side]
@@ -153,6 +194,9 @@ def main():
         assert not tree.overlap(other), 'Globe cuts lid'
         print('Minimum globe vertex clearance (mm)',
               min(tree.find_nearest(p.co)[3] for p in globe.data.vertices))
+    if '--portrait' in sys.argv:
+        from clearance import hair_report
+        hair_report(tree)
     nose(head, tree)
     if '--rebuild' in sys.argv:
         sys.path.insert(0, str(HERE.parents[1]))
@@ -163,6 +207,9 @@ def main():
         print('PASS repeated skin generation')
     if '--compare' in sys.argv:
         compare_builds(Path(sys.argv[sys.argv.index('--compare')+1]))
+    if '--repeat-groom' in sys.argv:
+        assert '--portrait' not in sys.argv
+        repeat_groom(scene, Path(sys.argv[sys.argv.index('--repeat-groom')+1]))
     print('RESULT PASS')
 
 

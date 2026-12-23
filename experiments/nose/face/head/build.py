@@ -10,7 +10,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(HERE), str(HERE.parents[1])]
-from forms import EYE_X, EYE_D, EYE_Z, RX, RD, RZ, SLOPE, cornea
+from forms import EYE_X, EYE_D, EYE_Z, RX, RD, RZ, SLOPE, cornea, orbital_shift
 from surface import skin
 from studio import studio
 
@@ -70,7 +70,9 @@ def eyes(mat):
             faces.append((start+j, pole, start+(j+1)%n))
         name = 'Globe.' + ('L' if side > 0 else 'R')
         data = bpy.data.meshes.new(name)
-        data.from_pydata(vertices, [], faces)
+        coords = np.array(vertices)
+        coords[:, 1] -= orbital_shift(*coords.T)
+        data.from_pydata(coords.tolist(), [], faces)
         data.update()
         assert not data.validate()
         obj = bpy.data.objects.new(name, data)

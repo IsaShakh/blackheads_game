@@ -170,7 +170,7 @@ namespace Blackheads.Gestures
             }
         }
 
-        private void Cancel()
+        internal void Cancel()
         {
             if (passiveUi.Count > 0)
             {

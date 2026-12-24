@@ -1,0 +1,55 @@
+{
+  "R": {
+    "triangles": 10271,
+    "beforePartialOrMissing": 927,
+    "fullyCovered": 10271,
+    "overlapCorners": 2493,
+    "correlation": 0.9999753664310032,
+    "p95HeightDifferenceMm": 0.0001831082627603564,
+    "poses": {
+      "sourceR": {
+        "meanError": 0.0,
+        "contrastRatio": 1.0,
+        "correlation": 0.9999999999999998
+      },
+      "beforeR": {
+        "meanError": 3.570812463760376,
+        "contrastRatio": 0.6218510866165161,
+        "correlation": 0.5513302140782346
+      },
+      "gameR": {
+        "meanError": 1.8461651802062988,
+        "contrastRatio": 0.948564887046814,
+        "correlation": 0.8016052953027785
+      }
+    }
+  },
+  "L": {
+    "triangles": 10316,
+    "beforePartialOrMissing": 664,
+    "fullyCovered": 10316,
+    "overlapCorners": 1827,
+    "correlation": 0.9999815464482635,
+    "p95HeightDifferenceMm": 0.00017090104524303262,
+    "poses": {
+      "sourceL": {
+        "meanError": 0.0,
+        "contrastRatio": 1.0,
+        "correlation": 1.0
+      },
+      "beforeL": {
+        "meanError": 1.8795640468597412,
+        "contrastRatio": 0.6418929100036621,
+        "correlation": 0.7250637833105663
+      },
+      "gameL": {
+        "meanError": 0.7982532978057861,
+        "contrastRatio": 0.9727449417114258,
+        "correlation": 0.9202977474379844
+      }
+    }
+  },
+  "noseTriangles": 10075,
+  "foreheadCentral420Ratio": 0.6924408674240112,
+  "chinCentral420Ratio": 0.6058857440948486
+}

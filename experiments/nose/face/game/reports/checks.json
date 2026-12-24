@@ -1,0 +1,41 @@
+{
+  "tests": {
+    "EditMode": [
+      "Blackheads.Tests.FaceScaleTests.AnchorsMatchVisibleSurface",
+      "Blackheads.Tests.FaceScaleTests.MapsMatchSource(\"Albedo\")",
+      "Blackheads.Tests.FaceScaleTests.MapsMatchSource(\"Normal\")",
+      "Blackheads.Tests.FaceScaleTests.MapsMatchSource(\"Surface\")",
+      "Blackheads.Tests.FaceScaleTests.MapsMatchSource(\"Zones\")",
+      "Blackheads.Tests.FaceScaleTests.MapsMatchSource(\"MicroHeight\")",
+      "Blackheads.Tests.FaceScaleTests.ReimportPreservesMesh",
+      "Blackheads.Tests.FaceScaleTests.RestSurfaceMatchesBlender",
+      "Blackheads.Tests.FaceScaleTests.TenMillimetresInImportedModel",
+      "Blackheads.Tests.NoseLayoutTests.BudgetFor424Of430CountsOnlyPlacedPoresAndPickupDoesNotClearAnother",
+      "Blackheads.Tests.NoseLayoutTests.CannotReuseBindingsAfterMeshChanges",
+      "Blackheads.Tests.NoseLayoutTests.EmptyMaskSpendsOnlyTheBudgetAndAddsNoControls",
+      "Blackheads.Tests.NoseLayoutTests.FingerprintMatchesAcceptedImportedNose",
+      "Blackheads.Tests.NoseLayoutTests.InvalidBindingsCannotBecomeExtraTargets",
+      "Blackheads.Tests.NoseLayoutTests.SavedLayoutClearsAndRestartsWithAll430Ids",
+      "Blackheads.Tests.NoseLayoutTests.SavedLayoutRepeatsWithDistinctSpacedBindingsInsideNoseMask"
+    ],
+    "PlayMode": [
+      "Blackheads.Tests.CharacterProfileTests.BorderPoreKeepsOneScoreAndItsOriginalZoneAfterMovingAndChangingTools",
+      "Blackheads.Tests.CharacterProfileTests.ChangedMeshWithSameAssetReferenceIsRejected",
+      "Blackheads.Tests.CharacterProfileTests.DuplicateIdInDifferentZonesIsRejected",
+      "Blackheads.Tests.CharacterProfileTests.EmptyZonesAreSelectableAndDoNotPreventCompletion(False)",
+      "Blackheads.Tests.CharacterProfileTests.EmptyZonesAreSelectableAndDoNotPreventCompletion(True)",
+      "Blackheads.Tests.CharacterProfileTests.PoreOnSharedEdgeCanBePickedFromEitherTriangle",
+      "Blackheads.Tests.CharacterProfileTests.SameVertexOnBothSidesCannotCountAsTwoPores",
+      "Blackheads.Tests.CharacterProfileTests.StaleMaskRevisionIsRejected"
+    ]
+  },
+  "unity": "6000.3.31f1",
+  "hash": "33ad4f602243235a1af35be6fa5ff854b6935e0ec9e688549e1f808a4c612e59",
+  "maps": 13,
+  "sources": 10,
+  "controls": 24,
+  "faces": 208652,
+  "fbx": "54e8ce8bdf76ef63a214d4ea8897b7f73c47178a2b5541974772729228dab145",
+  "eligibility": "0980430099b650c4e931b982f024e9da118882c2ce0c035b3ee4c7e0eb9c8e88",
+  "bindings": "35286522cb8572b8258ba22c5e41f23824ccc2ee5fbc6c906ab080e980ce628a"
+}

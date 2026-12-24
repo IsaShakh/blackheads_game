@@ -34,7 +34,7 @@ namespace Blackheads.Face.Editor
             if (!assetPath.StartsWith(Root, StringComparison.Ordinal)) return;
             string name = Path.GetFileNameWithoutExtension(assetPath);
             bool mask = name is "nose" or "left-cheek" or "right-cheek" or "Exclude";
-            bool height = name is "MicroHeight" or "Central" or "Macro";
+            bool height = name is "MicroHeight" or "Central" or "Macro" or "Edges";
             var m = (TextureImporter)assetImporter;
             m.textureType = name == "Normal" ? TextureImporterType.NormalMap :
                 mask || height ? TextureImporterType.SingleChannel : TextureImporterType.Default;
@@ -105,7 +105,9 @@ namespace Blackheads.Face.Editor
             public float scaleM, maxDeltaM, maxUV, minNormal = 1, minTangent = 1;
             public string[] maps;
             public string[] rejectedRim;
-            public int passSamples, seamPairs;
+            public int passSamples, upperProbes, seamPairs;
+            public float maxRouteStepMm, maxRingStepMm;
+            public int denseEmptyVertices, denseEmptyTriangles, denseEmptyStride, baseStride;
             public float maxSeamGap;
         }
 
@@ -154,7 +156,8 @@ namespace Blackheads.Face.Editor
                 report.minNormal = Mathf.Min(report.minNormal, Vector3.Dot(n[j], Read(reader)));
                 report.maxUV = Mathf.Max(report.maxUV, Vector2.Distance(uv[j], new Vector2(reader.ReadSingle(), reader.ReadSingle())));
                 report.minTangent = Mathf.Min(report.minTangent, Vector3.Dot(tg[j], Read(reader)));
-                Check(Mathf.Abs(tg[j].w) == 1, "Tangent sign");
+                // The XZY permutation reverses the orientation of the Blender tangent frame.
+                Check(tg[j].w == -1, "Unexpected tangent sign " + tg[j].w);
             }
             report.winding = order[0] * 100 + order[1] * 10 + order[2];
             Debug.Log(JsonUtility.ToJson(report));
@@ -173,15 +176,53 @@ namespace Blackheads.Face.Editor
                     .Select(p => p.name).ToArray();
                 var bytes = Load<TextAsset>(Root + "Eligibility.bytes").bytes;
                 Check(bytes.Length == report.triangles * 2, "Eligibility length");
-                foreach (int side in new[] { -1, 1 })
-                foreach (int direction in new[] { -1, 1 })
-                for (int i = 0; i <= 120; i++)
+                for (int i = 0; i < report.triangles; i++)
                 {
-                    float x = side * (19 + direction * (i - 60) * .1f);
-                    var ray = new Ray(new Vector3(x, 8, -65) * .001f, Vector3.forward);
+                    byte owner = bytes[i], exclusion = bytes[i + report.triangles];
+                    Check(owner <= 3 && exclusion <= 3 && (owner == 0) == (exclusion != 0), "Triangle mask");
+                }
+                Check(report.rejectedRim.SequenceEqual(new[] { "AfterL" }), "Changed rim fit");
+                RaycastHit Seat(float x, float y, int side)
+                {
+                    var ray = new Ray(new Vector3(x * side, y, -65) * .001f, Vector3.forward);
                     Check(collider.Raycast(ray, out var hit, .2f), "Path ray");
-                    Check(bytes[hit.triangleIndex] != 0 && rim.Fit(hit.point, rim.Normal(hit)), "Pass at " + x);
-                    report.passSamples++;
+                    int owner = bytes[hit.triangleIndex];
+                    Check((owner == 1 || owner == (side > 0 ? 2 : 3)) &&
+                        rim.Fit(hit.point, rim.Normal(hit)), "Pass at " + x);
+                    return hit;
+                }
+
+                foreach (int side in new[] { -1, 1 })
+                {
+                    Seat(12, 3, side);
+                    Seat(14.7f, 2.2f, side);
+                    Seat(19.7f, 5, side);
+                    report.upperProbes += 3;
+                    var previousRim = new Vector3[rim.Contacts.Length];
+                    foreach (int direction in new[] { -1, 1 })
+                    {
+                        Vector3 previous = default;
+                        int transitions = 0, lastOwner = 0;
+                        for (int i = 0; i <= 120; i++)
+                        {
+                            var hit = Seat(19 + direction * (i - 60) * .1f, 8, side);
+                            int owner = bytes[hit.triangleIndex];
+                            if (i > 0)
+                            {
+                                if (lastOwner != owner) transitions++;
+                                report.maxRouteStepMm = Mathf.Max(report.maxRouteStepMm,
+                                    1000 * Vector3.Distance(hit.point, previous));
+                                for (int j = 0; j < previousRim.Length; j++)
+                                    report.maxRingStepMm = Mathf.Max(report.maxRingStepMm,
+                                        1000 * Vector3.Distance(rim.Contacts[j], previousRim[j]));
+                            }
+                            previous = hit.point;
+                            lastOwner = owner;
+                            rim.Contacts.CopyTo(previousRim, 0);
+                            report.passSamples++;
+                        }
+                        Check(transitions == 1 && report.maxRouteStepMm < .12f, "Discontinuous transition");
+                    }
                 }
                 // Compare positions of the same rest vertex on either side of a UV seam
                 // as the pressure centre moves across it. UV1 cavity data is separate.
@@ -199,6 +240,7 @@ namespace Blackheads.Face.Editor
                         Vector3 Moved(int j)
                         {
                             var d = (v[j] - center) * 1000;
+                            if (d.sqrMagnitude >= 16 || Vector3.Dot(n[i], n[j]) < .7f) return v[j];
                             float r = Vector3.ProjectOnPlane(d, n[i]).magnitude;
                             float e = Mathf.SmoothStep(0, 1, Mathf.InverseLerp(.85f, 1.5f, r)) *
                                 Mathf.SmoothStep(1, 0, Mathf.InverseLerp(3.35f, 4, r));
@@ -258,6 +300,21 @@ namespace Blackheads.Face.Editor
             report.indexFormat = mesh.indexFormat.ToString();
             Check(mesh.isReadable && mesh.subMeshCount == 1 && mesh.vertices.Distinct().Count() == 104328 &&
                 report.triangles == 208652 && report.indexFormat == "UInt32", "Readable indexed rest surface");
+            report.baseStride = mesh.GetVertexBufferStride(0);
+            // Isolate the global cost of Edge() in dense mode, independent of any layout.
+            // Neutral visibility exists only in memory. No lighting asset or profile is baked.
+            var white = Enumerable.Repeat((byte)255, report.hash.Length + 4 * mesh.vertexCount).ToArray();
+            System.Text.Encoding.ASCII.GetBytes(report.hash).CopyTo(white, 0);
+            var refined = ContactSurface.Create(mesh, Array.Empty<PoreMotion>(), white, report.hash, true);
+            try
+            {
+                report.denseEmptyVertices = refined.vertexCount;
+                report.denseEmptyTriangles = (int)refined.GetIndexCount(0) / 3;
+                report.denseEmptyStride = refined.GetVertexBufferStride(0);
+                Check(refined.indexFormat == UnityEngine.Rendering.IndexFormat.UInt32 &&
+                      refined.vertexBufferCount == 1 && mesh.vertexBufferCount == 1, "Memory layout");
+            }
+            finally { Object.DestroyImmediate(refined); }
             var model = Load<GameObject>(Model).transform;
             Vector3 delta = model.Find("ScaleB").position - model.Find("ScaleA").position;
             report.scaleM = delta.magnitude;
@@ -268,12 +325,17 @@ namespace Blackheads.Face.Editor
                 var tex = Load<Texture2D>(Root + name + ".png");
                 var importer = (TextureImporter)AssetImporter.GetAtPath(Root + name + ".png");
                 int h = name is "Surface" or "Film" ? 2048 : 4096;
-                Check(tex.height == h && tex.width == (name == "Macro" ? 8192 : h) &&
+                Check(tex.height == h && tex.width == (name == "Macro" ? 8192 : name == "Edges" ? 2048 : h) &&
                     importer.sRGBTexture == (name == "Albedo"), name);
-                if (name is "Macro" or "Central" or "MicroHeight") Check(tex.format == TextureFormat.R16, name + tex.format);
+                Check(importer.wrapMode == TextureWrapMode.Clamp && !importer.isReadable, name);
+                if (name == "Exclude" || Ids.Contains(name))
+                    Check(tex.mipmapCount == 1 && tex.format == TextureFormat.R8 && tex.filterMode == FilterMode.Point, name);
+                else
+                    Check(tex.mipmapCount > 1 && tex.filterMode == FilterMode.Trilinear, name);
+                if (name is "Macro" or "Central" or "MicroHeight" or "Edges") Check(tex.format == TextureFormat.R16, name + tex.format);
                 return name + " " + tex.format + " " + tex.width + "x" + h + " mips=" + tex.mipmapCount;
             }).ToArray();
-            Check(report.maps.Length == 12, "Texture count");
+            Check(report.maps.Length == 13, "Texture count");
             var src = JsonUtility.FromJson<Source>(Load<TextAsset>(Root + "Anchors.json").text);
             var go = new GameObject("A415 isolated collider") { hideFlags = HideFlags.HideAndDontSave };
             var profile = ScriptableObject.CreateInstance<CharacterProfile>();

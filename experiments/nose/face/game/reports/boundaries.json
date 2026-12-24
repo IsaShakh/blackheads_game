@@ -1,0 +1,8 @@
+{
+  "samples": 625956,
+  "falseAllowedFaces": 566,
+  "rejectedFaces": 585,
+  "wrongOwnerFaces": 70,
+  "acceptedSamples": 91202,
+  "invalidAcceptedSamples": 0
+}

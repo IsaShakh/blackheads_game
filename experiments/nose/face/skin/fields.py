@@ -60,6 +60,7 @@ def evaluate(mesh):
     depth = (.46+.49*zone+.17*pad*(1-zone)-.08*ridge)*strength
     density = (.79+.21*zone)*strength
     micro = (.66+.26*zone+.16*pad*(1-zone)+.08*jaw-.1*neck)*strength
+    micro += (.995-micro)*(.76*malar+.47*orbital+.12*pad)*ordinary
     yield 'Follicle', (size, depth, density, micro)
 
     # Keep the highlight off the philtral columns. Spread the cheek

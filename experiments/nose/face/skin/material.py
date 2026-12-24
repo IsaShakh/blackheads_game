@@ -30,8 +30,8 @@ class Source(Shader):
     def bell(self, x):
         return self.math('EXPONENT', self.product(-1., self.product(x, x)))
 
-    def pore(self, vector, frequency, size, density, patch):
-        # Slice a volume, not a projected grid. A bell with a shallow rolled rim
+    def pore(self, vector, frequency, size, density, patch, grain):
+        # Slice a volume, not a projected grid. A bell with a broken, low rim
         # replaces the hard cone. Size has no effect on follicle positions.
         add, mul = self.add, self.product
         cells = self.node('TexVoronoi', Vector=vector, Scale=frequency)
@@ -40,9 +40,10 @@ class Source(Shader):
         width = mul(size, self.limit(add(.97, mul(jitter, .89), mul(patch, .44)), .63, 1.37))
         radius = self.math('DIVIDE', cells.outputs['Distance'], width)
         hollow = self.bell(radius)
-        rim = self.bell(mul(add(radius, -1.54), 1.84))
         mask = self.limit(add(mul(density, 1.35), mul(patch, 2.45), mul(jitter, 1.57), -.32))
-        return mul(mask, add(hollow, mul(rim, -.237)))
+        rim = self.bell(mul(add(radius, -1.6), 1.65))
+        roll = self.limit(add(.32, mul(grain, 3.28), mul(jitter, .7)))
+        return mul(mask, add(hollow, mul(mul(rim, roll), -.155)))
 
     def build(self):
         add, mul = self.add, self.product
@@ -73,15 +74,16 @@ class Source(Shader):
         grainy = self.field(10.3, 1.5, .15)
         # Mild tangential shear. Frequency is constant across the whole face.
         drift = self.field(.83, 2., .21)
-        vector = self.rgb(add(x, mul(uneven, .24), mul(fine, .026)),
+        vector = self.rgb(add(x, mul(uneven, .24), mul(fine, .046)),
                           add(y, mul(medium, .083), mul(patches, .6)),
                           add(mul(z, .89), mul(drift, .27), mul(medium, .066),
                               mul(self.math('ABSOLUTE', x), -.19)))
         size = mul(scale, diameter)
         active = mul(density, coverage)
-        primary = self.pore(vector, 2.05, mul(.211, size), active, uneven)
-        secondary = self.pore(vector, 3.45, mul(.188, size), active, drift)
-        pits = mul(mul(depth, power), add(mul(primary, -.075), mul(secondary, -.026)))
+        primary = self.pore(vector, 2.05, mul(.211, size), active, uneven, fine)
+        secondary = self.pore(vector, 3.45, mul(.188, size), active, drift, fine)
+        pits = mul(mul(mul(depth, power), self.limit(coverage)), add(mul(primary, -.083), mul(secondary, -.029)))
+        cavity = mul(self.limit(mul(pits, -49.)), self.limit(add(.11, mul(oil, 1.09))))
 
         # Break short meandering lines at different depths and orientations.
         shear = self.rgb(mul(x, .68), mul(y, .85),
@@ -107,7 +109,7 @@ class Source(Shader):
         height = add(pits, relief, special)
 
         variation = add(1., mul(patches, .214), mul(uneven, .32),
-                        mul(ordinary, add(mul(fine, .13), mul(drift, .18))), mul(fissures, -.75))
+                        mul(ordinary, add(mul(fine, .165), mul(drift, .18))), mul(fissures, -.75))
         pigment = self.node('VectorMath')
         pigment.operation = 'MULTIPLY'
         self.attach(pigment, 0, self.attr('Tint'))
@@ -115,17 +117,20 @@ class Source(Shader):
                                          mul(tone, add(variation, mul(warmth, .406))),
                                          mul(tone, add(variation, mul(warmth, .484)))))
         upper = self.limit(add(10.47, mul(z, .34)))
-        roughness = self.limit(add(rough, bias, mul(self.field(.78, 3.2, .31), .154),
+        roughness = self.limit(add(rough, bias, mul(cavity, .087), mul(oil, .018),
+                                   mul(self.field(.78, 3.2, .31), .154),
                                    mul(patches, .154), mul(medium, .061), mul(wet, -.246),
                                    mul(lip, add(-.09, mul(upper, .122))), mul(crease, .038)), .165, .62)
-        film = self.limit(add(mul(narrow, mul(oil, .192)), mul(wet, .35),
+        surface_oil = mul(mul(oil, .175), add(1., mul(cavity, -.94)))
+        film = self.limit(add(mul(narrow, surface_oil), mul(wet, .35),
                               mul(lip, add(.172, mul(upper, -.161)))))
         self.publish('Base color', pigment.outputs[0], 'Color')
         self.publish('Height mm', height)
         self.publish('Roughness', roughness)
-        self.publish('Broad', self.limit(mul(wide, broad)))
+        self.publish('Broad', self.limit(mul(mul(wide, broad), add(1., mul(cavity, -.42)))))
         self.publish('Coat', film)
-        self.publish('Coat roughness', self.limit(add(.246, mul(oil, -.05), mul(fine, .06)), .15, .32))
+        coat_rough = add(.246, mul(oil, -.043), mul(fine, .06), mul(cavity, .12))
+        self.publish('Coat roughness', self.limit(coat_rough, .15, .32))
         self.publish('Scatter mm', mul(scatter, add(1.34, mul(lip, .28), mul(wet, -.52), mul(nose, -.13))))
         self.publish('Pits mm', pits)
         self.publish('Micro mm', relief)

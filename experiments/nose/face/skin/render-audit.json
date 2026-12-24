@@ -1,0 +1,30 @@
+{
+ "profile": "render",
+ "eps": 0.036531,
+ "tol": 0.730625,
+ "gap": 3.653123,
+ "pass": true,
+ "errors": [],
+ "warnings": [],
+ "per_object": {
+  "Head": {
+   "tris": 4210068,
+   "parts": 1,
+   "errors": [],
+   "warnings": []
+  },
+  "Globe.L": {
+   "tris": 35520,
+   "parts": 1,
+   "errors": [],
+   "warnings": []
+  },
+  "Globe.R": {
+   "tris": 35520,
+   "parts": 1,
+   "errors": [],
+   "warnings": []
+  }
+ },
+ "skipped": []
+}

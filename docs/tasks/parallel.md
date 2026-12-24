@@ -66,8 +66,8 @@ IsaShakh ведёт [34 задачи](graphics.md). Только А меняет
 | А2.3 | [Отобразить сотни целей на носу](graphics.md#салфетка-и-плотность-на-носу) | А2.2, Б2.2 | `DONE` | Иса принял [сцену с 430 целями](../../experiments/nose/dense/README.md). На макроплане извлекается только выбранная пробка, прогресс соседей сохраняется. [MR №42](https://github.com/IsaShakh/blackheads_game/pull/42) |
 | А4.1.1 | [Подобрать внешность персонажа](graphics.md#лицо-и-щёки) | Б2.3 | `DONE` | Иса принял вариант №2. Для А4.1.2 переданы [три ракурса и ориентиры](../../experiments/nose/face/concept/README.md) и [сравнение носа](../../experiments/nose/face/concept/nose-reference.png). [MR №46](https://github.com/IsaShakh/blackheads_game/pull/46) |
 | А4.1.2 | [Смоделировать голову в Blender](graphics.md#лицо-и-щёки) | А4.1.1 | `DONE` | Иса принял [голову и портрет варианта №2](../../experiments/nose/face/head/README.md). Нос А0.2 сохранён, повторные сборки совпали. [Правила создания персонажей](../technical/characters.md) · [MR №47](https://github.com/IsaShakh/blackheads_game/pull/47) |
-| А4.1.3 | [Детализировать обе щеки](graphics.md#лицо-и-щёки) | А4.1.2 | `TODO` | — |
-| А4.1.4 | [Подготовить материалы и текстуры кожи лица](graphics.md#лицо-и-щёки) | А4.1.3 | `BLOCKED` | — |
+| А4.1.3 | [Детализировать обе щеки](graphics.md#лицо-и-щёки) | А4.1.2 | `DONE` | Иса принял [обе щеки и стыки с носом](../../experiments/nose/face/cheeks/README.md) при 0°, ±45° и ±60°. На [повороте](../../experiments/nose/face/cheeks/turn.mp4) блик проходит плавно. Геометрия `94bc456` сохранена. [MR №48](https://github.com/IsaShakh/blackheads_game/pull/48) |
+| А4.1.4 | [Подготовить материалы и текстуры кожи лица](graphics.md#лицо-и-щёки) | А4.1.3 | `TODO` | — |
 | А4.1.5 | [Подготовить игровую сетку, маски и экспорт лица](graphics.md#лицо-и-щёки) | А4.1.4 | `BLOCKED` | — |
 | А4.1.6 | [Интегрировать лицо в Unity и проверить переходы к щекам](graphics.md#лицо-и-щёки) | А4.1.5 | `BLOCKED` | — |
 | А4.2 | [Показать лопатку и складку перед краем](graphics.md#щёки-лоб-и-межбровье) | А4.1.6, Б4.2 | `BLOCKED` | — |

@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.dont_write_bytecode = True
 from render import setup, fixed, aim, lighting, still
-from sequences import CLIPS, travel
+from sequences import CLIPS, travel, zoom_camera
 
 
 def pose(cam, label, frame, tip):
@@ -23,12 +23,10 @@ def pose(cam, label, frame, tip):
         cam.rotation_euler = (-axis).to_track_quat('-Z', 'Y').to_euler()
     elif label == 'zoom':
         # Keep the tip plane at a known horizontal field of view throughout.
-        f = t*t*(3-2*t)
-        d = 760*(74/760)**f
-        width = 195*(7.6/195)**f
+        d, width, lift = zoom_camera(frame)
         cam.data.type = 'PERSP'
         cam.data.lens = d*cam.data.sensor_width/width
-        cam.location = tip + Vector((0, -d, 15*(1-f)))
+        cam.location = tip + Vector((0, -d, lift))
         cam.rotation_euler = Vector((0, 1, 0)).to_track_quat('-Z', 'Y').to_euler()
     else:
         side = 1 if label == 'left' else -1

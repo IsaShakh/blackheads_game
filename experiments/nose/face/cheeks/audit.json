@@ -1,0 +1,271 @@
+{
+  "sha256": {
+    "head.blend": "8567ae9a1da77b2bd8167180a4e2d766db632f5277266764826ac6f874033095",
+    "portrait.blend": "1f2c1be2deabaf3d54c60ea7699365b6ae4a1cad8c231edf3c79b89d4ef21d98"
+  },
+  "surface": {
+    "vertex_fans": 218302,
+    "right": {
+      "alar": {
+        "edges": 20407,
+        "degrees_p95_max": [
+          4.48,
+          12.952
+        ],
+        "max_at_mm": [
+          -17.244,
+          -4.284,
+          -3.791
+        ]
+      },
+      "sidewall": {
+        "edges": 11097,
+        "degrees_p95_max": [
+          1.51,
+          2.244
+        ],
+        "max_at_mm": [
+          -10.173,
+          -2.317,
+          19.733
+        ]
+      },
+      "upper_bridge": {
+        "edges": 9169,
+        "degrees_p95_max": [
+          2.954,
+          9.729
+        ],
+        "max_at_mm": [
+          -9.014,
+          -2.929,
+          23.832
+        ]
+      },
+      "cheek": {
+        "edges": 103738,
+        "degrees_p95_max": [
+          0.815,
+          3.399
+        ],
+        "max_at_mm": [
+          -21.653,
+          -3.106,
+          -9.735
+        ]
+      },
+      "lateral": {
+        "edges": 31941,
+        "degrees_p95_max": [
+          0.39,
+          2.367
+        ],
+        "max_at_mm": [
+          -63.591,
+          41.514,
+          14.491
+        ]
+      }
+    },
+    "left": {
+      "alar": {
+        "edges": 20774,
+        "degrees_p95_max": [
+          4.661,
+          14.561
+        ],
+        "max_at_mm": [
+          17.078,
+          -4.5,
+          -5.265
+        ]
+      },
+      "sidewall": {
+        "edges": 9974,
+        "degrees_p95_max": [
+          1.558,
+          2.677
+        ],
+        "max_at_mm": [
+          9.221,
+          -2.46,
+          20.831
+        ]
+      },
+      "upper_bridge": {
+        "edges": 9005,
+        "degrees_p95_max": [
+          3.377,
+          9.696
+        ],
+        "max_at_mm": [
+          9.019,
+          -2.698,
+          24.515
+        ]
+      },
+      "cheek": {
+        "edges": 105391,
+        "degrees_p95_max": [
+          0.827,
+          4.05
+        ],
+        "max_at_mm": [
+          21.384,
+          -3.709,
+          -10.08
+        ]
+      },
+      "lateral": {
+        "edges": 31916,
+        "degrees_p95_max": [
+          0.398,
+          2.669
+        ],
+        "max_at_mm": [
+          63.293,
+          42.509,
+          9.749
+        ]
+      }
+    }
+  },
+  "arch_mae_px": 0.996,
+  "far_cheek_mae_px": 2.098,
+  "motion": {
+    "frames": 241,
+    "depth_mm_right_left": {
+      "20,-8": [
+        3.4495,
+        4.2359
+      ],
+      "28,5": [
+        3.3174,
+        3.6587
+      ],
+      "41,12": [
+        -1.6395,
+        -1.191
+      ],
+      "47,-8": [
+        -11.2728,
+        -10.9588
+      ]
+    },
+    "still_mae": {
+      "right60": 0.483,
+      "right45": 0.502,
+      "front": 0.59,
+      "left45": 0.494,
+      "left60": 0.478
+    },
+    "right": {
+      "alar": {
+        "visible_pairs": 32300,
+        "delta_p95_p99_max": [
+          2.11,
+          3.78,
+          25.33
+        ],
+        "near_0_to_60_p95_p99_max": [
+          1.78,
+          2.89,
+          8.11
+        ],
+        "max_at_mm": [
+          -16.404,
+          -3.676,
+          -10.0
+        ],
+        "max_between_frames": [
+          187,
+          188
+        ],
+        "foreground_pixels_at_max": [
+          1,
+          5
+        ]
+      },
+      "cheek": {
+        "visible_pairs": 91359,
+        "delta_p95_p99_max": [
+          1.33,
+          2.11,
+          27.22
+        ],
+        "near_0_to_60_p95_p99_max": [
+          1.11,
+          1.67,
+          3.67
+        ],
+        "max_at_mm": [
+          -24.178,
+          -2.965,
+          -6.0
+        ],
+        "max_between_frames": [
+          180,
+          181
+        ],
+        "foreground_pixels_at_max": [
+          0,
+          5
+        ]
+      }
+    },
+    "left": {
+      "alar": {
+        "visible_pairs": 31808,
+        "delta_p95_p99_max": [
+          2.11,
+          4.0,
+          36.33
+        ],
+        "near_0_to_60_p95_p99_max": [
+          1.78,
+          3.11,
+          9.33
+        ],
+        "max_at_mm": [
+          19.172,
+          -3.616,
+          -10.0
+        ],
+        "max_between_frames": [
+          48,
+          49
+        ],
+        "foreground_pixels_at_max": [
+          5,
+          0
+        ]
+      },
+      "cheek": {
+        "visible_pairs": 92526,
+        "delta_p95_p99_max": [
+          1.33,
+          2.0,
+          20.78
+        ],
+        "near_0_to_60_p95_p99_max": [
+          1.11,
+          1.78,
+          3.44
+        ],
+        "max_at_mm": [
+          28.0,
+          -2.098,
+          -6.0
+        ],
+        "max_between_frames": [
+          57,
+          58
+        ],
+        "foreground_pixels_at_max": [
+          3,
+          0
+        ]
+      }
+    }
+  }
+}

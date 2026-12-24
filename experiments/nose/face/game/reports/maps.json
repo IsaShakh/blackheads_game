@@ -1,0 +1,124 @@
+{
+  "nose": {
+    "shape": [
+      4096,
+      4096
+    ],
+    "dtype": "uint8",
+    "bytes": 20624,
+    "sha256": "13dc598165d9a6b4175cf1010c01ad7a734ad0a56fa24e53b5a6067f00daaec3"
+  },
+  "left-cheek": {
+    "shape": [
+      4096,
+      4096
+    ],
+    "dtype": "uint8",
+    "bytes": 21968,
+    "sha256": "128ccce3dc2082e62dc89b2dc12bb495c03bbda19e8024b0bfd9be68a3dc4a3b"
+  },
+  "right-cheek": {
+    "shape": [
+      4096,
+      4096
+    ],
+    "dtype": "uint8",
+    "bytes": 21665,
+    "sha256": "fa02c895285c393c7057e588d90e037bcaf42ee8e345dabd062d881e05757c6e"
+  },
+  "Exclude": {
+    "shape": [
+      4096,
+      4096
+    ],
+    "dtype": "uint8",
+    "bytes": 35034,
+    "sha256": "a5c0b5a25d4a07efc833219bbf50363f5ebc66aa8ade81434530471302cd6932"
+  },
+  "Albedo": {
+    "shape": [
+      4096,
+      4096,
+      3
+    ],
+    "dtype": "uint8",
+    "bytes": 11444363,
+    "sha256": "2d5d187da690709f9a43f991c769d234db6af47d4a768d9240b88f09b59691cc"
+  },
+  "Normal": {
+    "shape": [
+      4096,
+      4096,
+      3
+    ],
+    "dtype": "uint8",
+    "bytes": 2076034,
+    "sha256": "e091f93faf8f2db88978cd11504874f6c0afd427c8d57e0a86fa9b615ddda409"
+  },
+  "Surface": {
+    "shape": [
+      2048,
+      2048,
+      3
+    ],
+    "dtype": "uint8",
+    "bytes": 2713914,
+    "sha256": "8ba6054eb53e0a96f60eec4bb6e36e987c83155bd4feddd792b6c7f451f31faa"
+  },
+  "Zones": {
+    "shape": [
+      4096,
+      4096,
+      3
+    ],
+    "dtype": "uint8",
+    "bytes": 1029794,
+    "sha256": "d074810cba0777618df2e3238ab8f08aa48ee5ea8f0f1df4ef8664dbf0acba74"
+  },
+  "Film": {
+    "shape": [
+      2048,
+      2048,
+      4
+    ],
+    "dtype": "uint8",
+    "bytes": 3027763,
+    "sha256": "e9fcc01de28be28e75aae2657b820ccf8659306855eef6489c19c4eda6b1eab8"
+  },
+  "MicroHeight": {
+    "shape": [
+      4096,
+      4096
+    ],
+    "dtype": "uint16",
+    "bytes": 18636626,
+    "sha256": "6aab192029e7198272a7bf974753ecc6b199b7ed3f50d13dd388be0d4d54bfee"
+  },
+  "Macro": {
+    "shape": [
+      4096,
+      8192
+    ],
+    "dtype": "uint16",
+    "bytes": 47266202,
+    "sha256": "e3a44a8bbeb0436c818d2c9e1dfeab1a8ef416f79a62eac12fb3dd1509962de8"
+  },
+  "Central": {
+    "shape": [
+      4096,
+      4096
+    ],
+    "dtype": "uint16",
+    "bytes": 22121844,
+    "sha256": "165c924e40a9d7b372a69e7b81fbdc4f1dce73f58fabbff71929273da92e50f4"
+  },
+  "Edges": {
+    "shape": [
+      4096,
+      2048
+    ],
+    "dtype": "uint16",
+    "bytes": 12239494,
+    "sha256": "4bb6d320267c2fb0f7efc6d1535eb6b3af2ce69020990e841a434847292cab4a"
+  }
+}

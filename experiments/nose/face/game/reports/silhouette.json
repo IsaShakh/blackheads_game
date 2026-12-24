@@ -1,0 +1,27 @@
+{
+  "-90": {
+    "changed": 333,
+    "boundaryMaxPx": 1.0,
+    "importedVsGame": 1
+  },
+  "-45": {
+    "changed": 335,
+    "boundaryMaxPx": 1.0,
+    "importedVsGame": 0
+  },
+  "0": {
+    "changed": 413,
+    "boundaryMaxPx": 1.0,
+    "importedVsGame": 0
+  },
+  "45": {
+    "changed": 354,
+    "boundaryMaxPx": 1.0,
+    "importedVsGame": 0
+  },
+  "90": {
+    "changed": 333,
+    "boundaryMaxPx": 1.0,
+    "importedVsGame": 1
+  }
+}

@@ -1,0 +1,199 @@
+{
+  "poses": {
+    "Bridge": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "Tip": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "WingL": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.2901480257047463,
+      "passesAngularScreen": false
+    },
+    "BeforeL": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.29207918515402215,
+      "passesAngularScreen": false
+    },
+    "FoldL": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.07602162084920906,
+      "passesAngularScreen": false
+    },
+    "AfterL": {
+      "allowed": false,
+      "fit": false,
+      "pressureBoundMm": 0.32,
+      "passesAngularScreen": false
+    },
+    "JoinL": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "MidL": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "CheekL": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "SideL": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "MalarL": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "WingR": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.26193598404514373,
+      "passesAngularScreen": false
+    },
+    "BeforeR": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.2727389656759528,
+      "passesAngularScreen": false
+    },
+    "FoldR": {
+      "allowed": false,
+      "fit": true,
+      "pressureBoundMm": 0.041449007544574513,
+      "passesAngularScreen": false
+    },
+    "AfterR": {
+      "allowed": false,
+      "fit": true,
+      "pressureBoundMm": 0.32,
+      "passesAngularScreen": false
+    },
+    "JoinR": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "MidR": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "CheekR": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "SideR": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "MalarR": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "PassInL": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "PassOutL": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "PassInR": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0069755878308037965,
+      "passesAngularScreen": true
+    },
+    "PassOutR": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "WingHighL": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "BeforeHighL": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "AfterHighL": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "WingHighR": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "BeforeHighR": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    },
+    "AfterHighR": {
+      "allowed": true,
+      "fit": true,
+      "pressureBoundMm": 0.0,
+      "passesAngularScreen": true
+    }
+  },
+  "centroids": {
+    "nose": {
+      "tested": 10075,
+      "review": 4110
+    },
+    "left-cheek": {
+      "tested": 10316,
+      "review": 153
+    },
+    "right-cheek": {
+      "tested": 10271,
+      "review": 150
+    }
+  },
+  "screenMm": 0.02
+}

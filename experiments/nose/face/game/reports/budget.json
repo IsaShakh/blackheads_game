@@ -1,0 +1,167 @@
+{
+  "denseEmptyMiB": 38.770286560058594,
+  "face": {
+    "vertex": 5094576,
+    "indices": 2503824,
+    "vertexAndIndexMiB": 7.24639892578125,
+    "readablePlusGpuMiB": 14.4927978515625,
+    "positionAndIndicesMiB": 3.6024742126464844,
+    "visibilityBytes": 424612
+  },
+  "maps": {
+    "bytes": {
+      "Albedo": {
+        "level0": 50331648,
+        "withMips": 67108863,
+        "widenRGB": 89478484,
+        "astc6KeepScalar": 9961536,
+        "astc6All": 9961536
+      },
+      "Central": {
+        "level0": 33554432,
+        "withMips": 44739242,
+        "widenRGB": 44739242,
+        "astc6KeepScalar": 44739242,
+        "astc6All": 9961536
+      },
+      "Edges": {
+        "level0": 16777216,
+        "withMips": 22369622,
+        "widenRGB": 22369622,
+        "astc6KeepScalar": 22369622,
+        "astc6All": 4988080
+      },
+      "Exclude": {
+        "level0": 16777216,
+        "withMips": 16777216,
+        "widenRGB": 16777216,
+        "astc6KeepScalar": 16777216,
+        "astc6All": 7463824
+      },
+      "Film": {
+        "level0": 16777216,
+        "withMips": 22369620,
+        "widenRGB": 22369620,
+        "astc6KeepScalar": 2497712,
+        "astc6All": 2497712
+      },
+      "Macro": {
+        "level0": 67108864,
+        "withMips": 89478486,
+        "widenRGB": 89478486,
+        "astc6KeepScalar": 89478486,
+        "astc6All": 19915728
+      },
+      "MicroHeight": {
+        "level0": 33554432,
+        "withMips": 44739242,
+        "widenRGB": 44739242,
+        "astc6KeepScalar": 44739242,
+        "astc6All": 9961536
+      },
+      "Normal": {
+        "level0": 67108864,
+        "withMips": 89478484,
+        "widenRGB": 89478484,
+        "astc6KeepScalar": 9961536,
+        "astc6All": 9961536
+      },
+      "Surface": {
+        "level0": 12582912,
+        "withMips": 16777215,
+        "widenRGB": 22369620,
+        "astc6KeepScalar": 2497712,
+        "astc6All": 2497712
+      },
+      "Zones": {
+        "level0": 50331648,
+        "withMips": 67108863,
+        "widenRGB": 89478484,
+        "astc6KeepScalar": 9961536,
+        "astc6All": 9961536
+      },
+      "left-cheek": {
+        "level0": 16777216,
+        "withMips": 16777216,
+        "widenRGB": 16777216,
+        "astc6KeepScalar": 16777216,
+        "astc6All": 7463824
+      },
+      "nose": {
+        "level0": 16777216,
+        "withMips": 16777216,
+        "widenRGB": 16777216,
+        "astc6KeepScalar": 16777216,
+        "astc6All": 7463824
+      },
+      "right-cheek": {
+        "level0": 16777216,
+        "withMips": 16777216,
+        "widenRGB": 16777216,
+        "astc6KeepScalar": 16777216,
+        "astc6All": 7463824
+      }
+    },
+    "MiB": {
+      "level0": 396.0,
+      "withMips": 506.6666612625122,
+      "widenRGB": 554.6666603088379,
+      "astc6KeepScalar": 289.2641906738281,
+      "astc6All": 104.48666381835938
+    }
+  },
+  "noseEstimate": {
+    "vertex": 1187520,
+    "indices": 291828,
+    "vertexAndIndexMiB": 1.4108161926269531,
+    "readablePlusGpuMiB": 2.8216323852539062,
+    "positionAndIndicesMiB": 0.5614356994628906,
+    "visibilityBytes": 99024
+  },
+  "noseMapsEstimate": {
+    "bytes": {
+      "Albedo": {
+        "level0": 12582912,
+        "withMips": 16777215,
+        "widenRGB": 22369620,
+        "astc6KeepScalar": 2497712,
+        "astc6All": 2497712
+      },
+      "Normal": {
+        "level0": 16777216,
+        "withMips": 22369620,
+        "widenRGB": 22369620,
+        "astc6KeepScalar": 2497712,
+        "astc6All": 2497712
+      },
+      "Surface": {
+        "level0": 12582912,
+        "withMips": 16777215,
+        "widenRGB": 22369620,
+        "astc6KeepScalar": 2497712,
+        "astc6All": 2497712
+      },
+      "Zones": {
+        "level0": 12582912,
+        "withMips": 16777215,
+        "widenRGB": 22369620,
+        "astc6KeepScalar": 2497712,
+        "astc6All": 2497712
+      },
+      "MicroHeight": {
+        "level0": 786432,
+        "withMips": 1048575,
+        "widenRGB": 1398100,
+        "astc6KeepScalar": 158432,
+        "astc6All": 158432
+      }
+    },
+    "MiB": {
+      "level0": 52.75,
+      "withMips": 70.33332824707031,
+      "widenRGB": 86.66666030883789,
+      "astc6KeepScalar": 9.679107666015625,
+      "astc6All": 9.679107666015625
+    }
+  }
+}

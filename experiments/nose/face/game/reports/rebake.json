@@ -1,0 +1,196 @@
+{
+  "Albedo": {
+    "raw": [
+      "dd60937b3f80a6bbd4d508b03e51f9e2a13cfa1f9b20c28cb7640df2660d14f4",
+      "5e4808364aea457274eb57d4c1562ce0ec772fe1784ea89ed3994cd5746c1744",
+      "a02dc8fc7e3f4ad03365c74343de8cd48e35b2475671e685a47a3fb6ff0c8661"
+    ],
+    "maxDelta16": 0,
+    "validTexels": 11291371,
+    "minRGB": [
+      2445,
+      565,
+      334
+    ],
+    "maxRGB": [
+      44430,
+      26049,
+      18079
+    ]
+  },
+  "Central": {
+    "raw": [
+      "8ee77fedbb8ae48c7be46b0dd6db54710ee149d566e21cde8e2d0a122809b5b9",
+      "91ddb067b30167e05239f93735466a9ce65b2e1cfdb7afe0fd8a98805f875a8e",
+      "17c6be172887b33147a0e21f46ba440c6755a6d63a2c42c85308992337a670bd"
+    ],
+    "maxDelta16": 0,
+    "validTexels": 15772755,
+    "minRGB": [
+      22689,
+      7990,
+      18119
+    ],
+    "maxRGB": [
+      37790,
+      60685,
+      44987
+    ]
+  },
+  "EdgeL": {
+    "raw": [
+      "2158629bbdf4eca04c372577ceb58eab60d351d59a2055bf5c0864343881ebba",
+      "cb454f7c07f00c2fd7b3fea9bb868302315bc76a7d85aec1a1cc731bb5d8c354",
+      "adda1680e042a50495e4050ac133bb159ef57976e829b458567836cae576c316"
+    ],
+    "maxDelta16": 0,
+    "validTexels": 4194304,
+    "minRGB": [
+      25825,
+      10081,
+      19065
+    ],
+    "maxRGB": [
+      37234,
+      38031,
+      43551
+    ]
+  },
+  "EdgeR": {
+    "raw": [
+      "b843c6b892bdb1de6738dbb044e2aa554e7916dc4408fc0b9020426f05391f60",
+      "2212f33c8fd4c9420b285db7fc81ea8537d9b269aed8a9b7f4daf9b989998f06",
+      "0199dc3d06aa72f1e3cecf30d13362d13546750e098b067021dc009652d52e11"
+    ],
+    "maxDelta16": 0,
+    "validTexels": 4194304,
+    "minRGB": [
+      26558,
+      10330,
+      20454
+    ],
+    "maxRGB": [
+      37085,
+      39771,
+      43128
+    ]
+  },
+  "Film": {
+    "raw": [
+      "5d634fea77499cf9ccab3fc9da6b4079bc0d472811c8e173d267ca569f49f18b",
+      "a1cc38fa941a5cb9b0046f4b6debe56748d33840d530245d1194b95955c8467a",
+      "35a50f1f5dcdb40ec2938aef7c838ec831b22b0a436f3d07215c0104d469422d"
+    ],
+    "maxDelta16": 0,
+    "validTexels": 11291371,
+    "minRGB": [
+      9729,
+      0,
+      12482
+    ],
+    "maxRGB": [
+      63575,
+      22937,
+      20971
+    ]
+  },
+  "Macro": {
+    "raw": [
+      "24d3db71f55a78055c43bbb73807d05396eb934d66668113c79661a351d90ff5",
+      "b259c90f99b300309184f0c75698135707da6340ff0ac711ae838ced8025897a",
+      "6a700058860dfe72a0fb6093911a09da848d89fe965ee7d101fa985852d6d252"
+    ],
+    "maxDelta16": 0,
+    "validTexels": 32465591,
+    "minRGB": [
+      15114,
+      8000,
+      16142
+    ],
+    "maxRGB": [
+      41342,
+      60156,
+      45380
+    ]
+  },
+  "Normal": {
+    "raw": [
+      "140b7e3a4f7d851ef6de19e5185ca43ef220b09c87e836f7d69b81dfa12a202c",
+      "e0de30fe1f4acdeffca06e93d02df18c0595bd42e687d359da7f0bc9751f5d28",
+      "4cede7ce7b95b6f94a5886d15c4db85aa780e214dff31e9a3dfa5c2ca14a7691"
+    ],
+    "maxDelta16": 0,
+    "validTexels": 11291371,
+    "minRGB": [
+      27480,
+      25518,
+      64059
+    ],
+    "maxRGB": [
+      41242,
+      39995,
+      65535
+    ],
+    "lengthRange": [
+      0.9758994579315186,
+      1.0000154972076416
+    ]
+  },
+  "Relief": {
+    "raw": [
+      "0196730e4d236a1e0365f4c0bc9681acf6f29450e76328a12b6fafc6e4cb678a",
+      "476b4032f42439600641227a15082dd4e2e6193d185359342eda6dada54784a3",
+      "33e741ae3e9ce3f6214d94c86b7426caebd92954308f3d1b04c0aae1476004c3"
+    ],
+    "maxDelta16": 0,
+    "validTexels": 11291371,
+    "minRGB": [
+      15208,
+      8268,
+      16381
+    ],
+    "maxRGB": [
+      41254,
+      57080,
+      45046
+    ]
+  },
+  "Surface": {
+    "raw": [
+      "181bd10132de2c2547a27cac78c009db5635a3a5aae991eb6120b0b2077eb5ec",
+      "e8e93bb70d5c619bba122d7174e1076393e3d59d257a52ae87ca0d9f9c72f6f1",
+      "52235bb153ad336fffe277afc376cd5e1b2c7118897b11eb4438acfa4dd1e786"
+    ],
+    "maxDelta16": 0,
+    "validTexels": 11291371,
+    "minRGB": [
+      0,
+      12095,
+      0
+    ],
+    "maxRGB": [
+      65535,
+      40165,
+      65535
+    ]
+  },
+  "Zones": {
+    "raw": [
+      "7d4b7d7e6850ec906c267f1ad3fe94c0f30823987bc22f17a9bec05e17d4c9fe",
+      "86c6e35c20551d3769325253cedbb1589d848100f1d2f40b227dd8af81aa0871",
+      "bfbedad35d3c45adb16f17dc8822b3f548f9a9a89f51124e4d957ce5a6ba4156"
+    ],
+    "maxDelta16": 0,
+    "validTexels": 11291371,
+    "minRGB": [
+      26850,
+      0,
+      0
+    ],
+    "maxRGB": [
+      53081,
+      60292,
+      60283
+    ]
+  }
+}

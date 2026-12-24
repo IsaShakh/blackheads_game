@@ -1,0 +1,12 @@
+{
+  "triangles": 208652,
+  "allowed": {
+    "nose": 10075,
+    "left-cheek": 10316,
+    "right-cheek": 10271
+  },
+  "minClearanceMm": 2.3205360052914505,
+  "lining": 10126,
+  "forbidden": 253947,
+  "excludedTargets": 0
+}

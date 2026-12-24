@@ -1,0 +1,490 @@
+{
+  "lean": {
+    "silhouette": {
+      "0": {
+        "changed": 1216,
+        "maxPx": 1.399999976158142
+      },
+      "45": {
+        "changed": 873,
+        "maxPx": 2.0
+      },
+      "90": {
+        "changed": 978,
+        "maxPx": 1.399999976158142
+      },
+      "-45": {
+        "changed": 849,
+        "maxPx": 1.399999976158142
+      },
+      "-90": {
+        "changed": 978,
+        "maxPx": 1.399999976158142
+      }
+    },
+    "unrefined": {
+      "Bridge": {
+        "peakMm": 0.31966098724530495,
+        "p95SmoothErrorMm": 0.06216426988964452
+      },
+      "Tip": {
+        "peakMm": 0.3186992773008081,
+        "p95SmoothErrorMm": 0.07630769223480006
+      },
+      "WingL": {
+        "peakMm": 0.3199909860225527,
+        "p95SmoothErrorMm": 0.07525112509763668
+      },
+      "BeforeL": {
+        "peakMm": 0.3197489010179442,
+        "p95SmoothErrorMm": 0.05672411002517896
+      },
+      "FoldL": {
+        "peakMm": 0.3199117028447289,
+        "p95SmoothErrorMm": 0.06333442464963154
+      },
+      "AfterL": {
+        "peakMm": 0.31995688684178436,
+        "p95SmoothErrorMm": 0.0899070926367507
+      },
+      "JoinL": {
+        "peakMm": 0.31872338859439686,
+        "p95SmoothErrorMm": 0.08863813734412987
+      },
+      "MidL": {
+        "peakMm": 0.31994627492310546,
+        "p95SmoothErrorMm": 0.11757319845617026
+      },
+      "CheekL": {
+        "peakMm": 0.3197119750913596,
+        "p95SmoothErrorMm": 0.08252582706549169
+      },
+      "SideL": {
+        "peakMm": 0.3198005397780937,
+        "p95SmoothErrorMm": 0.11830599341656345
+      },
+      "MalarL": {
+        "peakMm": 0.31996812057319524,
+        "p95SmoothErrorMm": 0.08530763984452809
+      },
+      "WingR": {
+        "peakMm": 0.3196827283736052,
+        "p95SmoothErrorMm": 0.06760995522130955
+      },
+      "BeforeR": {
+        "peakMm": 0.3198311099346082,
+        "p95SmoothErrorMm": 0.06865277093114
+      },
+      "FoldR": {
+        "peakMm": 0.3198294737834804,
+        "p95SmoothErrorMm": 0.07615962988351795
+      },
+      "AfterR": {
+        "peakMm": 0.31999210691640806,
+        "p95SmoothErrorMm": 0.10268486212449664
+      },
+      "JoinR": {
+        "peakMm": 0.31993823910428015,
+        "p95SmoothErrorMm": 0.11212445845445473
+      },
+      "MidR": {
+        "peakMm": 0.3163064846878994,
+        "p95SmoothErrorMm": 0.10801387494901442
+      },
+      "CheekR": {
+        "peakMm": 0.31668386173732177,
+        "p95SmoothErrorMm": 0.10307066739044539
+      },
+      "SideR": {
+        "peakMm": 0.318681544934891,
+        "p95SmoothErrorMm": 0.0662435359662463
+      },
+      "MalarR": {
+        "peakMm": 0.31892830565418684,
+        "p95SmoothErrorMm": 0.08740273431391701
+      },
+      "PassInL": {
+        "peakMm": 0.3199248734023079,
+        "p95SmoothErrorMm": 0.08807419333885147
+      },
+      "PassOutL": {
+        "peakMm": 0.31999422679702677,
+        "p95SmoothErrorMm": 0.07759550363466254
+      },
+      "PassInR": {
+        "peakMm": 0.31986998726023513,
+        "p95SmoothErrorMm": 0.0585441205265951
+      },
+      "PassOutR": {
+        "peakMm": 0.3194630844970606,
+        "p95SmoothErrorMm": 0.09729815965758247
+      }
+    }
+  },
+  "base": {
+    "silhouette": {
+      "0": {
+        "changed": 606,
+        "maxPx": 1.0
+      },
+      "45": {
+        "changed": 470,
+        "maxPx": 1.0
+      },
+      "90": {
+        "changed": 486,
+        "maxPx": 1.0
+      },
+      "-45": {
+        "changed": 493,
+        "maxPx": 1.0
+      },
+      "-90": {
+        "changed": 486,
+        "maxPx": 1.0
+      }
+    },
+    "unrefined": {
+      "Bridge": {
+        "peakMm": 0.31980394927952405,
+        "p95SmoothErrorMm": 0.03945731519057901
+      },
+      "Tip": {
+        "peakMm": 0.3196209248547092,
+        "p95SmoothErrorMm": 0.04349351146115785
+      },
+      "WingL": {
+        "peakMm": 0.3197276805974315,
+        "p95SmoothErrorMm": 0.04316435253866266
+      },
+      "BeforeL": {
+        "peakMm": 0.3199994732160589,
+        "p95SmoothErrorMm": 0.031618819780429026
+      },
+      "FoldL": {
+        "peakMm": 0.31998263156211465,
+        "p95SmoothErrorMm": 0.044496490455862674
+      },
+      "AfterL": {
+        "peakMm": 0.3198932474361623,
+        "p95SmoothErrorMm": 0.05688523477037666
+      },
+      "JoinL": {
+        "peakMm": 0.31980986291759567,
+        "p95SmoothErrorMm": 0.07309828511536713
+      },
+      "MidL": {
+        "peakMm": 0.31998468301864347,
+        "p95SmoothErrorMm": 0.07492625127104183
+      },
+      "CheekL": {
+        "peakMm": 0.31985715089201366,
+        "p95SmoothErrorMm": 0.053240872281511885
+      },
+      "SideL": {
+        "peakMm": 0.3199824465832171,
+        "p95SmoothErrorMm": 0.04792788118986154
+      },
+      "MalarL": {
+        "peakMm": 0.3190796834071182,
+        "p95SmoothErrorMm": 0.05192549191852138
+      },
+      "WingR": {
+        "peakMm": 0.3187177092739605,
+        "p95SmoothErrorMm": 0.037280375535223766
+      },
+      "BeforeR": {
+        "peakMm": 0.3199498969423589,
+        "p95SmoothErrorMm": 0.0353956512513999
+      },
+      "FoldR": {
+        "peakMm": 0.3197361328320912,
+        "p95SmoothErrorMm": 0.0372939856088676
+      },
+      "AfterR": {
+        "peakMm": 0.31998565824788716,
+        "p95SmoothErrorMm": 0.04362862183174421
+      },
+      "JoinR": {
+        "peakMm": 0.31940001221156833,
+        "p95SmoothErrorMm": 0.060145386756808174
+      },
+      "MidR": {
+        "peakMm": 0.3195746059567905,
+        "p95SmoothErrorMm": 0.0651649485214034
+      },
+      "CheekR": {
+        "peakMm": 0.3199982104533357,
+        "p95SmoothErrorMm": 0.06417644521411388
+      },
+      "SideR": {
+        "peakMm": 0.31993201106510555,
+        "p95SmoothErrorMm": 0.05153234559119932
+      },
+      "MalarR": {
+        "peakMm": 0.3197094783650394,
+        "p95SmoothErrorMm": 0.06086677496918246
+      },
+      "PassInL": {
+        "peakMm": 0.3199589320158714,
+        "p95SmoothErrorMm": 0.04745343062838878
+      },
+      "PassOutL": {
+        "peakMm": 0.31997102125014065,
+        "p95SmoothErrorMm": 0.0698798842865769
+      },
+      "PassInR": {
+        "peakMm": 0.3199330627829355,
+        "p95SmoothErrorMm": 0.043593513197332734
+      },
+      "PassOutR": {
+        "peakMm": 0.3191937415453622,
+        "p95SmoothErrorMm": 0.084119029954895
+      }
+    }
+  },
+  "fine": {
+    "silhouette": {
+      "0": {
+        "changed": 387,
+        "maxPx": 1.0
+      },
+      "45": {
+        "changed": 305,
+        "maxPx": 1.0
+      },
+      "90": {
+        "changed": 294,
+        "maxPx": 1.0
+      },
+      "-45": {
+        "changed": 293,
+        "maxPx": 1.0
+      },
+      "-90": {
+        "changed": 294,
+        "maxPx": 1.0
+      }
+    },
+    "unrefined": {
+      "Bridge": {
+        "peakMm": 0.3199697306035565,
+        "p95SmoothErrorMm": 0.024436657448126235
+      },
+      "Tip": {
+        "peakMm": 0.3199989031734669,
+        "p95SmoothErrorMm": 0.030720369211163702
+      },
+      "WingL": {
+        "peakMm": 0.31999010528497157,
+        "p95SmoothErrorMm": 0.02473718260388061
+      },
+      "BeforeL": {
+        "peakMm": 0.3199501116829294,
+        "p95SmoothErrorMm": 0.029955136949966155
+      },
+      "FoldL": {
+        "peakMm": 0.3199440771438688,
+        "p95SmoothErrorMm": 0.0248241477140377
+      },
+      "AfterL": {
+        "peakMm": 0.31999820244322214,
+        "p95SmoothErrorMm": 0.03387208096215979
+      },
+      "JoinL": {
+        "peakMm": 0.31999869020381816,
+        "p95SmoothErrorMm": 0.04550653055223545
+      },
+      "MidL": {
+        "peakMm": 0.3199567787673277,
+        "p95SmoothErrorMm": 0.04074418111133385
+      },
+      "CheekL": {
+        "peakMm": 0.3199384427317579,
+        "p95SmoothErrorMm": 0.042925115589838234
+      },
+      "SideL": {
+        "peakMm": 0.3199993269454428,
+        "p95SmoothErrorMm": 0.035593924506568834
+      },
+      "MalarL": {
+        "peakMm": 0.3199996521948065,
+        "p95SmoothErrorMm": 0.04002135721469597
+      },
+      "WingR": {
+        "peakMm": 0.31997957722517734,
+        "p95SmoothErrorMm": 0.02397821060573197
+      },
+      "BeforeR": {
+        "peakMm": 0.3199798797888351,
+        "p95SmoothErrorMm": 0.020112132279854512
+      },
+      "FoldR": {
+        "peakMm": 0.31999837402680126,
+        "p95SmoothErrorMm": 0.022615405261622267
+      },
+      "AfterR": {
+        "peakMm": 0.31998671788261707,
+        "p95SmoothErrorMm": 0.03709134433056184
+      },
+      "JoinR": {
+        "peakMm": 0.3199993866121994,
+        "p95SmoothErrorMm": 0.044300663521025366
+      },
+      "MidR": {
+        "peakMm": 0.3198703470163938,
+        "p95SmoothErrorMm": 0.040699872044209405
+      },
+      "CheekR": {
+        "peakMm": 0.3199791729157133,
+        "p95SmoothErrorMm": 0.042963054202739895
+      },
+      "SideR": {
+        "peakMm": 0.319908651350136,
+        "p95SmoothErrorMm": 0.03779329436343475
+      },
+      "MalarR": {
+        "peakMm": 0.3193772204166634,
+        "p95SmoothErrorMm": 0.039768162872104225
+      },
+      "PassInL": {
+        "peakMm": 0.31999391248333575,
+        "p95SmoothErrorMm": 0.026729680632833597
+      },
+      "PassOutL": {
+        "peakMm": 0.31983159885920676,
+        "p95SmoothErrorMm": 0.04021483343505716
+      },
+      "PassInR": {
+        "peakMm": 0.3199688831869555,
+        "p95SmoothErrorMm": 0.024992617252496255
+      },
+      "PassOutR": {
+        "peakMm": 0.31998644390062886,
+        "p95SmoothErrorMm": 0.04014576751863689
+      }
+    }
+  },
+  "final": {
+    "silhouette": {
+      "0": {
+        "changed": 413,
+        "maxPx": 1.0
+      },
+      "45": {
+        "changed": 354,
+        "maxPx": 1.0
+      },
+      "90": {
+        "changed": 333,
+        "maxPx": 1.0
+      },
+      "-45": {
+        "changed": 335,
+        "maxPx": 1.0
+      },
+      "-90": {
+        "changed": 333,
+        "maxPx": 1.0
+      }
+    },
+    "unrefined": {
+      "Bridge": {
+        "peakMm": 0.31974541564399095,
+        "p95SmoothErrorMm": 0.0314371720747896
+      },
+      "Tip": {
+        "peakMm": 0.31999639358359655,
+        "p95SmoothErrorMm": 0.02726668772531636
+      },
+      "WingL": {
+        "peakMm": 0.31998102309409054,
+        "p95SmoothErrorMm": 0.02481002800099417
+      },
+      "BeforeL": {
+        "peakMm": 0.3199999984266963,
+        "p95SmoothErrorMm": 0.017792341573541766
+      },
+      "FoldL": {
+        "peakMm": 0.3199988079649908,
+        "p95SmoothErrorMm": 0.02015923360646255
+      },
+      "AfterL": {
+        "peakMm": 0.3199999467539013,
+        "p95SmoothErrorMm": 0.025702040243390505
+      },
+      "JoinL": {
+        "peakMm": 0.3196950218490084,
+        "p95SmoothErrorMm": 0.038591524368840835
+      },
+      "MidL": {
+        "peakMm": 0.3199544025108052,
+        "p95SmoothErrorMm": 0.039888162448141265
+      },
+      "CheekL": {
+        "peakMm": 0.31944951792790277,
+        "p95SmoothErrorMm": 0.04375651418715093
+      },
+      "SideL": {
+        "peakMm": 0.3198512599575543,
+        "p95SmoothErrorMm": 0.04339251670645347
+      },
+      "MalarL": {
+        "peakMm": 0.31990771696412307,
+        "p95SmoothErrorMm": 0.0345023636992278
+      },
+      "WingR": {
+        "peakMm": 0.3199707585979387,
+        "p95SmoothErrorMm": 0.021706894777501404
+      },
+      "BeforeR": {
+        "peakMm": 0.31999682725143014,
+        "p95SmoothErrorMm": 0.020773113025414087
+      },
+      "FoldR": {
+        "peakMm": 0.31988210941577383,
+        "p95SmoothErrorMm": 0.02590403068326354
+      },
+      "AfterR": {
+        "peakMm": 0.31999966121746637,
+        "p95SmoothErrorMm": 0.026243370806261025
+      },
+      "JoinR": {
+        "peakMm": 0.3199966860431275,
+        "p95SmoothErrorMm": 0.043197483652675346
+      },
+      "MidR": {
+        "peakMm": 0.31995097736869954,
+        "p95SmoothErrorMm": 0.0423257667698121
+      },
+      "CheekR": {
+        "peakMm": 0.31999447665699077,
+        "p95SmoothErrorMm": 0.04011162212371342
+      },
+      "SideR": {
+        "peakMm": 0.3199840902147762,
+        "p95SmoothErrorMm": 0.04158794255504083
+      },
+      "MalarR": {
+        "peakMm": 0.3199558469592075,
+        "p95SmoothErrorMm": 0.03603178201507468
+      },
+      "PassInL": {
+        "peakMm": 0.31997792273268566,
+        "p95SmoothErrorMm": 0.03749238415358772
+      },
+      "PassOutL": {
+        "peakMm": 0.3196256722201349,
+        "p95SmoothErrorMm": 0.034963343008677046
+      },
+      "PassInR": {
+        "peakMm": 0.31973424140543755,
+        "p95SmoothErrorMm": 0.028690890456329967
+      },
+      "PassOutR": {
+        "peakMm": 0.31978171114686194,
+        "p95SmoothErrorMm": 0.03757264526365599
+      }
+    }
+  }
+}

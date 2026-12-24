@@ -1,0 +1,112 @@
+{
+  "nose": {
+    "unit": 0.0010000000474974513,
+    "meshes": {
+      "Nose": [
+        349792,
+        348663
+      ],
+      "Nose_Game": [
+        24613,
+        48638
+      ],
+      "Plug.Bridge": [
+        482,
+        512
+      ],
+      "Plug.Tip": [
+        482,
+        512
+      ],
+      "Plug.Wing": [
+        482,
+        512
+      ]
+    },
+    "curves": 0
+  },
+  "head": {
+    "unit": 0.0010000000474974513,
+    "meshes": {
+      "Head": [
+        2105036,
+        2105034
+      ],
+      "Globe.R": [
+        17762,
+        17920
+      ],
+      "Globe.L": [
+        17762,
+        17920
+      ]
+    },
+    "curves": 0,
+    "sha": "a4bea38f3fb56edaa54a2089a79918a8e17eff8c95952b032a5e18dd829f3726"
+  },
+  "portrait": {
+    "unit": 0.0010000000474974513,
+    "meshes": {
+      "Head": [
+        2105036,
+        2105034
+      ],
+      "Globe.R": [
+        17762,
+        17920
+      ],
+      "Globe.L": [
+        17762,
+        17920
+      ]
+    },
+    "curves": 121849,
+    "sha": "a4bea38f3fb56edaa54a2089a79918a8e17eff8c95952b032a5e18dd829f3726"
+  },
+  "skin": {
+    "unit": 0.0010000000474974513,
+    "meshes": {
+      "Head": [
+        2105036,
+        2105034
+      ],
+      "Globe.R": [
+        17762,
+        17920
+      ],
+      "Globe.L": [
+        17762,
+        17920
+      ]
+    },
+    "curves": 121849,
+    "sha": "a4bea38f3fb56edaa54a2089a79918a8e17eff8c95952b032a5e18dd829f3726",
+    "fields": [
+      "v",
+      "n",
+      "t",
+      "Pigment",
+      "Zones",
+      "Relief",
+      "Margin",
+      "Region",
+      "Lower",
+      "Follicle",
+      "Film",
+      "Tint"
+    ],
+    "sources": [
+      "Base color",
+      "Height mm",
+      "Roughness",
+      "Broad",
+      "Coat",
+      "Coat roughness",
+      "Scatter mm",
+      "Pits mm",
+      "Micro mm",
+      "Oil",
+      "Softness"
+    ]
+  }
+}

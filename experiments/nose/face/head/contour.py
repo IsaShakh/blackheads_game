@@ -71,11 +71,11 @@ def profile(vertices):
     front = ramp(y, 32, 8)
     # Raise the philtral columns, roll the upper lip forward and keep
     # the lower vermilion a little behind it. Preserve the columella.
-    upper = 3.02*g((z+16.83)/6.23)*ramp(z, -11.18, -17.32)
-    upper += 1.64*g((z+14.42)/3.66)*g(u/8.4)
+    upper = 3.69*g((z+16.89)/6.43)
+    upper += 1.73*g((z+14.64)/4.62)*g(u/8.4)
     lower = 1.34*g((z+27.1)/5.1)+1.62*g((z+33.5)/5.22)
     chin = 2.07*g((z+51.1)/8.58)-.13*g((z+43)/4.3)
-    dy = front*ramp(z, -11.2, -14)*((lower-upper)*g(u/12.9)+chin*g((u/16.8)**2))
+    dy = front*ramp(z, -11.2, -16.76)*((lower-upper)*g(u/12.9)+chin*g((u/16.8)**2))
     # Separate the suprahyoid plane from the rising front of the throat.
     throat = ramp(y, 13, 36)*ramp(y, 75, 52)*ramp(z, -44, -62)
     dy += throat*((3.45*g((z+65.5)/4.16)+1.53+.64*ramp(z, -82, -96))*g(u/27))

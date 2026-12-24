@@ -16,6 +16,8 @@ def main():
     parser.add_argument('--size', type=int, default=1500)
     parser.add_argument('--samples', type=int, default=32)
     parser.add_argument('--preview', action='store_true')
+    parser.add_argument('--large', action='store_true', help='Save additional full-resolution portraits')
+    parser.add_argument('--study', type=str, help='Separate subdirectory within preview/')
     parser.add_argument('--relight', action='store_true', help='Render the previous portrait with current lighting')
     parser.add_argument('--saved', action='store_true', help='Render the saved portrait without regenerating hair')
     parser.add_argument('--portrait', action='store_true', help='Build portrait in memory')
@@ -26,6 +28,10 @@ def main():
     if args.save_portrait and not args.portrait:
         parser.error('--save-portrait needs --portrait')
     dest = HERE/('preview' if args.preview else 'views')
+    if args.study:
+        if not args.study.isalnum():
+            parser.error('Use a simple alphanumeric study name')
+        dest = HERE/'preview'/args.study
     if args.relight or args.saved:
         if args.portrait or not args.views or 'Portrait lights' not in scene.objects:
             parser.error('Specify cameras and load an existing portrait for --relight or --saved')
@@ -63,12 +69,16 @@ def main():
         side = bpy.data.objects['side85'].data
         side.lens, side.shift_y = 131, .04
         if args.save_portrait:
-            save_portrait(scene, HERE/'portrait.blend')
+            save_portrait(scene, (dest if args.study else HERE)/'portrait.blend')
         dest = dest/'portrait'
         if not args.views:
             args.views = ['front', 'match', 'left90', 'near_profile', 'aligned', 'right45',
                           'eyes', 'lips', 'cheeks', 'nose00', 'rear', 'rear_left', 'rear_right',
                           'full_profile', 'overhead', 'tie', 'behind_left', 'behind_right', 'portrait31', 'side85']
+    if args.large:
+        if not args.saved:
+            parser.error('--large requires --saved')
+        dest = dest/'large'
     dest.mkdir(exist_ok=True, parents=True)
     if args.optix:
         prefs = bpy.context.preferences.addons['cycles'].preferences
@@ -79,13 +89,19 @@ def main():
             device.use = device.type == 'OPTIX'
         scene.cycles.device = 'GPU'
     scene.cycles.samples = args.samples
+    if args.large:
+        scene.cycles.use_adaptive_sampling = False
+        scene.cycles.denoising_input_passes = 'RGB_ALBEDO_NORMAL'
+    print('Cycles', scene.cycles.device, 'samples', scene.cycles.samples,
+          'adaptive', scene.cycles.use_adaptive_sampling, 'denoise', scene.cycles.use_denoising,
+          'size', args.size, flush=True)
     scene.render.use_persistent_data = True
     def still(label):
         scene.render.filepath = str(dest/(label+'.png'))
         result = bpy.ops.render.render(write_still=True)
         assert 'FINISHED' in result and Path(scene.render.filepath).is_file(), label
 
-    for name in args.views or list(VIEWS)[:20] + ['crown']:
+    for name in args.views or list(VIEWS)[:20] + ['crown', 'rear']:
         scene.frame_set(list(VIEWS).index(name)+1)
         assert scene.camera.name == name
         w, h = (4, 5) if VIEWS[name][3] > 600 else (1, 1)

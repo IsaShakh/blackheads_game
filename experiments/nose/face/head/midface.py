@@ -54,10 +54,10 @@ ROOT = np.array([
     # X    0     4     8    12    16    20    24    28    32
     [   11.6, 10.1,  4.1,   .9, -1.9, -3.5, -4.7, -5.4, -6.3],  # 24
     [    9.39, 8.22, 4.18,   .63, -2.6, -3.8, -4.1, -4.2, -5.0],
-    [    7.33, 5.75, 2.94,   .64, -2.2, -4.1, -3.0, -3.3, -4.0],
-    [    5.24, 3.7,  1.7 ,  -.14, -1.6, -2.5, -2.1, -2.3, -3.2],
-    [    3.55, 2.31,  .91,  -.55, -1.4, -3.2, -2.1, -2.0, -2.4],
-    [    3.18, 2.57,  1.55,   .5,  -.7, -2.5, -3.5, -3.6, -4.9],
+    [    7.18, 5.65, 3.13,   .42, -1.9, -3.6, -3.0, -3.3, -4.0],
+    [    4.86, 3.65, 1.81,   .27, -1.1, -2.5, -2.1, -2.3, -3.2],
+    [    3.29, 2.48, 1.34,   .18, -1.1, -2.8, -2.1, -2.0, -2.4],
+    [    3.14, 2.89,  2.14,   .9,  -.3, -2.3, -3.5, -3.6, -4.9],
     [    4.2,  3.8,  3.52,  3.2,  2.3,   .4, -1.7, -3.2, -4.2],
     [    4.5,  4.6,  4.8,  4.8,  4.4,  3.4,  2.4,   .6, -1.1],
     [    4.6,  4.7,  4.8,  4.7,  4.4,  3.9,  3.0,  1.7,  -.2],
@@ -87,7 +87,7 @@ def fair_radix(x, y, z):
     def mean(sigma):
         k = g((t[:, None]-t)/(sigma*np.sqrt(2)))
         return (k @ values @ k)/np.maximum(k @ (n > 0) @ k, 1e-10)
-    fitted = 1.77*mean(2.4)-.77*mean(3.54)
+    fitted = 1.57*mean(2.74)-.57*mean(4.31)
 
     a = abs(u)
     free = fade(z, 28.32, 32.12)
@@ -98,7 +98,7 @@ def fair_radix(x, y, z):
     weight *= fade(a, 16.7, 9.18)*fade(y, 3.4, 1.6)
     ids = weight > 0
     d = patch((u[ids]-t[0])*4, (v[ids]-t[0])*4, fitted.T)-y[ids]
-    y[ids] += weight[ids]*.47*np.tanh(d/.47)
+    y[ids] += weight[ids]*.84*np.tanh(d/.84)
 
 
 def sculpt(vertices):
@@ -119,18 +119,30 @@ def sculpt(vertices):
     depth += .12*np.tanh(x[mask]/9)*g((b-47)/10)
     weight *= fade(abs(y[mask]+depth), 4.8, 2.2)
     y[mask] -= weight*(y[mask]+depth)
-    y[mask] += .31*g((a-8.91)/3.75)*g((b-30.88)/2.55)*fade(b, 28.28, 32.1)*fade(y[mask], 6, 3)
-
-    # Turn away from the medial canthus gradually below the lid.
-    # This cushion starts beyond the variable-width A0.2 border.
+    # Reconstruct the slope from the outermost protected section to
+    # the canthus. The ridge of the old field migrated laterally near
+    # Z=29, leaving a notch when it met the orbital control net.
     border = 18.8-10*np.clip((b-6)/17, 0, 1)
-    # Reduce the overhang outside the last protected ring below each canthus.
-    slope = fade(a, border-.4, border+2.2)*g((a-10.15)/3.51)*g((b-29.5)/2.91)
-    y[mask] += .27*slope*fade(y[mask], 6, 3)
     lift = .38*fade(a, border, border+9.1)*g((a-16.5)/7.6)*g((b-23)/6.9)
     y[mask] -= lift*fade(b, 17.5, 22)*fade(b, 30, 26)*fade(y[mask], 8, 4)
 
     fair_radix(x, y, z)
+    # Interpolate just the lateral shoulder of the bridge from measured
+    # transverse sections. Fade in beyond the final protected voxel ring.
+    net = np.array([
+        # X       8    10    12    14    16
+        [      4.12, 1.87,  .55, -.62, -1.32],  # Z 22
+        [      4.66, 1.77,  .21, -.98, -2.05],
+        [      5.03, 1.99,  .22, -.92, -2.15],
+        [      5.67, 2.77,  .58, -.83, -2.14],
+        [      5.19, 3.01,  .91, -.76, -1.92],
+        [      3.66, 2.13,  .62, -.56, -1.71],
+        [      2.71, 1.56,  .47, -.46, -1.16],
+        [      2.03, 1.18,  .31, -.33, -1.05]])
+    strength = .97*fade(a, 8.29, 9.84)*fade(a, 15.91, 11.44)
+    strength *= fade(b, 23.1, 25.92)*fade(b, 37., 31.04)*fade(y[mask], 4.1, 2.8)
+    target = patch((a-8)/2, (b-22)/2, net)
+    y[mask] -= strength*(target+y[mask])
 
     mask = (u > 13) & (u < 62) & (z > -34) & (z < 30) & (y < 55)
     a, b = u[mask], z[mask]
@@ -141,12 +153,13 @@ def sculpt(vertices):
     depth = patch((a-15)/5, (b+35)/5, MALAR)
     # Let the outer apex rise laterally rather than cross the whole
     # cheek at constant height. Ease into the plane below the zygoma.
-    depth += .38*g((a-34)/12.6)*g((b-8-.31*(a-35))/10.8)
-    depth -= 2.42*g((a-44)/14.4)*g((b+9-.36*(a-43))/14.9)
-    depth += 1.29*g((a-45.5)/15.88)*g((b-9.04-.37*(a-43))/15.8)
-    depth -= .61*g((a-26)/12.6)*g((b-2)/12.7)
-    depth += .4*g((a-35)/13.6)*g((b-13-.32*(a-34))/11.5)
-    depth += .38*np.sign(x[mask])*g((a-39)/14)*g((b-3)/17)
+    # A single diagonal volume rather than overlapping peaks above
+    # a horizontal trough. Leave the preauricular setback independent.
+    rise = b-.34*(a-38)
+    depth += 1.98*g((a-43.4)/14.3)*g((rise-11.52)/15.94)
+    depth -= 1.36*g((a-45)/17.7)*g((rise+11)/15.1)
+    depth -= .78*g((a-26)/11.9)*g((b-2)/14.7)
+    depth += .32*np.sign(x[mask])*g((a-39)/14)*g((b-3)/17)
     # The posterior wall of each lid has the same X and Z as anterior
     # skin. Exclude it using the distance to the sculpting surface.
     delta = y[mask]+depth
@@ -197,8 +210,8 @@ def lateral_rim(vertices):
     target -= .26*np.sign(x[mask])*g((a-42)/14)*g((b-9)/15)
     y[mask] += .56*weight*(target-y[mask])
     # Fullness rises obliquely as the cheek turns around the zygoma.
-    apex = 2.16*g((a-48.01)/12.1)*g((b-13.7-.33*(a-44))/14.74)
-    apex -= .64*g((a-35.3)/8.95)*g((b-11.94)/11.65)
+    apex = 2.37*g((a-46.39)/11.34)*g((b-14.48-.33*(a-44))/14.74)
+    apex -= .19*g((a-33.8)/8.95)*g((b-11.94)/11.65)
     y[mask] -= apex*fade(radius, 14.91, 22.72)*fade(b, 0, 16.7)*fade(a, 27, 38)*fade(y[mask], 55, 32)
     fair_temple(vertices)
     lower_pad(vertices)
@@ -217,7 +230,7 @@ def lower_pad(vertices):
     r = np.sqrt((u/RX)**2+((b-EYE_Z)/RZ)**2+(axial/RD)**2)
     skin = fade(axial, 1, 5)*fade(r, 1.044, 1.148)
     skin *= fade(t, .025, .24)*fade(t, 1.059, .81)*fade(h, .26, 2.44)*fade(h, 11, 6)
-    y[mask] -= .78*skin*g((h-3.76-.09*u)/3.76)*g((u-2.01)/11.1)
+    y[mask] -= .55*skin*g((h-3.21-.04*u)/3.45)*g((u-2.01)/11.1)
 
 
 def fair_temple(vertices):
@@ -244,13 +257,13 @@ def fair_temple(vertices):
         def filtered(sigma):
             k = g((grid[:, None]-grid)/(np.sqrt(2)*sigma))
             return (k @ field @ k)/np.maximum(k @ occupied @ k, 1.e-10)
-        target = 1.62*filtered(4.72)-.62*filtered(7.5)
+        target = 1.46*filtered(5.45)-.46*filtered(8.9)
         radius = np.hypot(a-EYE_X, (b-EYE_Z)*RX/RZ)
-        w = fade(radius, 14.87, 21.6)*fade(a, 33, 45.7)
-        w *= fade(u, 76, 62)*fade(b, -7, 9)*fade(b, 53, 38)
+        w = fade(radius, 14.61, 20.86)*fade(a, 26, 43.1)
+        w *= fade(u, 77, 60)*fade(b, -17, -1)*fade(b, 55, 41)
         use = w > 0
         delta = patch(p[use], q[use], target)-depth[use]
-        move = w[use]*1.34*np.tanh(delta/1.85)
+        move = w[use]*1.78*np.tanh(delta/2.61)
         x[ids[use]] += side*move
         y[ids[use]] -= move
 
@@ -287,4 +300,4 @@ def soften_arch(vertices):
     rim *= fade(b, 29, 17)*fade(b, -21, -5)
     y[ids] += rim*(.21*g((b-15)/10.8)-1.53*g((b+1)/13.6))
     # Keep the far contour rounded below the infraorbital rim.
-    x[ids] += np.sign(x[ids])*rim*(.53*g(b/10.8)+.39*g((b-22)/8.9))
+    x[ids] += np.sign(x[ids])*rim*(.53*g(b/10.8)+1.11*g((b-22)/10.53))

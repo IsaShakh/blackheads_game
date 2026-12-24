@@ -27,6 +27,11 @@ def studio(scene):
             environment.append(list(color.default_value))
         shot = {
             'environment': environment,
+            'render': [scene.render.engine, scene.cycles.max_bounces, scene.cycles.samples,
+                       scene.cycles.use_denoising, scene.cycles.use_adaptive_sampling,
+                       scene.cycles.adaptive_threshold, scene.cycles.seed,
+                       scene.cycles.denoising_input_passes, scene.cycles.denoiser,
+                       scene.render.resolution_percentage, scene.render.filter_size],
             'camera': [cam.name, lens.type, lens.lens, lens.sensor_width, lens.sensor_height,
                        lens.sensor_fit, lens.shift_x, lens.shift_y, lens.dof.use_dof,
                        *[list(row) for row in cam.matrix_world]],

@@ -42,6 +42,8 @@ def curvature(mesh, xyz, edge_ids):
         print('Dihedral p99/max (deg)', name, np.percentile(a, 99).round(3),
               round(float(a.max()), 3), 'at', mid[mask][a.argmax()].round(2),
               'over 90', int((a > 90).sum()), flush=True)
+    if angles.max() >= 90:
+        print('Fold positions (mm)', mid[angles >= 90][:20].round(3), flush=True)
     assert angles.max() < 90., 'Fold in the continuous head surface'
 
 
@@ -106,6 +108,21 @@ def nose(head, tree):
         x, y, z = v.T
         return (y < 6) & (z >= -11) & (z <= 28) & (
             abs(x) <= 18-10*np.clip((z-6)/17, 0, 1))
+
+    if '--baseline' in sys.argv:
+        path = Path(sys.argv[sys.argv.index('--baseline')+1]).resolve()
+        with bpy.data.libraries.load(str(path), link=False) as (_, data):
+            data.meshes = [head.data.name]
+
+        def ordered(mesh):
+            xyz = array(mesh.vertices, 'co', 3, 'f')
+            points = xyz[region(xyz)]
+            return points[np.lexsort(points.T)]
+
+        before, current = ordered(data.meshes[0]), ordered(head.data)
+        assert np.array_equal(before, current), 'Changed nasal patch'
+        print('PASS identical protected vertices', len(current), path, flush=True)
+        bpy.data.meshes.remove(data.meshes[0])
 
     for obj, target in [(src, tree), (head, ref)]:
         xyz, _ = geometry(obj.data)
@@ -205,10 +222,55 @@ def repeat_groom(scene, path):
     print('PASS repeated fibre positions and radii', len(objects), flush=True)
 
 
+def eye_fit(skin, globe, side):
+    """Sweep vertical sections through the visible opening and the lid returns."""
+    sys.path.insert(0, str(HERE.parents[1]))
+    from forms import EYE_X, EYE_Z
+    heights, clearances, span = [], [], []
+    for dx in np.linspace(-14, 15, 59):
+        x = side*(EYE_X+dx)
+        exposed = []
+        for dz in np.linspace(-10, 9, 191):
+            origin = (x, -40, EYE_Z+dz)
+            lens = globe.ray_cast(origin, (0, 1, 0))[0]
+            head = skin.ray_cast(origin, (0, 1, 0))[0]
+            assert head is not None, 'Open socket'
+            exposed.append(lens is not None and lens.y < head.y)
+        rim = np.flatnonzero(np.diff(exposed))
+        if abs(dx) > 9 and not len(rim):
+            assert not any(exposed)
+            continue
+        assert not exposed[0] and not exposed[-1] and len(rim) == 2, (x, rim)
+        span.append(dx)
+        if abs(dx) > 9:
+            continue
+        heights.append(.1*(rim[1]-rim[0]))
+        # Measure the interface on the inner surface, behind the rolled
+        # edge. Never force surfaces to intersect to fake direct contact.
+        for edge, sign in zip(rim, (-1, 1)):
+            samples = []
+            for t in (1., 1.5, 2., 2.5):
+                z = EYE_Z-10+.1*(edge+.5)+t*sign
+                p = globe.ray_cast((x, -40, z), (0, 1, 0))[0]
+                if p is not None:
+                    samples.append(skin.find_nearest(p)[3])
+            assert samples
+            clearances.append(min(samples))
+    print('Visible canthi limits (mm)', side, span[0], span[-1])
+    assert np.all(np.diff(span) == .5) and span[0] < -9 and span[-1] > 9
+    print('Eye sections', side, len(heights), 'opening min/max, inner gaps min/max (mm)',
+          np.round([min(heights), max(heights), min(clearances), max(clearances)], 4))
+    assert 0 < min(clearances) and max(clearances) < .35, 'Lid does not follow globe'
+
+
 def main():
     scene = bpy.context.scene
     assert abs(scene.unit_settings.scale_length-.001) < 1e-9
     assert {o.name for o in scene.objects if o.type == 'MESH'} == {'Head', 'Globe.L', 'Globe.R'}
+    missing = [p for p in bpy.utils.blend_paths(absolute=True, packed=False)
+               if p and not Path(p).exists()]
+    assert not missing and not bpy.data.libraries, ('Missing files or linked data', missing)
+    print('PASS self-contained scene', flush=True)
     head = scene.objects['Head']
     if '--portrait' in sys.argv:
         audit_portrait(scene)
@@ -218,6 +280,10 @@ def main():
         globe = scene.objects['Globe.'+side]
         other = audit(globe)
         assert not tree.overlap(other), 'Globe cuts lid'
+        eye_fit(tree, other, 1 if side == 'L' else -1)
+        if '--portrait' in sys.argv:
+            from clearance import check_globe
+            check_globe(other, globe)
         print('Minimum globe vertex clearance (mm)',
               min(tree.find_nearest(p.co)[3] for p in globe.data.vertices))
     if '--portrait' in sys.argv:

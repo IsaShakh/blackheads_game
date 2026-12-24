@@ -91,7 +91,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--output', type=Path, default=HERE/'head.blend')
     args = parser.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
-    if (not bpy.app.background or args.output.resolve().parent != HERE or
+    if (not bpy.app.background or (args.output.resolve().parent != HERE and
+            not args.output.resolve().is_relative_to((HERE/'preview').resolve())) or
             args.output.suffix != '.blend'):
         raise RuntimeError('Background build in the head directory only')
     bpy.ops.wm.read_factory_settings(use_empty=True)

@@ -112,7 +112,7 @@ def skin():
     # Limit the support in depth to the anterior wall of the tear lake.
     x, d, z = verts.T
     corner = ramp(abs(abs(x)-17.7), 3.4, 1.23)*ramp(abs(z-29.1), 3.55, 1.33)*ramp(abs(d+5), 3.2, 1.51)
-    relax_patch(verts, ids, nei, count, corner, 6)
+    relax_patch(verts, ids, nei, count, corner, 10)
     relax_ears(verts, faces, ids, nei, count)
     verts[:, 1] *= -1
     fit_bridge(verts)
@@ -132,6 +132,10 @@ def skin():
     fair_helix(verts, faces)
     from midface import soften_arch
     soften_arch(verts)
+    # Distribute residual compression at the fork of the antihelix.
+    x, y, z = verts.T
+    branch = ramp(abs(x), 58, 71)*ramp(abs(y-96), 22, 12)*ramp(abs(z-24), 19, 9)
+    relax_patch(verts, ids, nei, count, branch, 7)
     return verts, faces
 
 

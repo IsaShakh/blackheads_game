@@ -468,7 +468,7 @@ $lateralLight = Join-Path $PSScriptRoot 'preview/raking'
 if ((Test-Path (Join-Path $lateralLight 'before/aligned.png')) -and
     (Test-Path (Join-Path $lateralLight 'after/aligned.png'))) {
     New-ReviewPage 'Форма скул и переносицы при боковом свете' 1275
-    $canvas.DrawString('До доработки    /    2bde1f0',$label,$ink,36,117)
+    $canvas.DrawString('До доработки    /    77a6c56',$label,$ink,36,117)
     $canvas.DrawString('После доработки',$label,$ink,734,117)
     $i = 0
     foreach ($version in 'before','after') {
@@ -671,7 +671,7 @@ if (Test-Path -LiteralPath $fitFile) {
         foreach ($version in 'before','current') {
             $left = 40+698*$i
             $pen = @($oldPen,$newPen)[$i]
-            $text = @('До правки    /    ec5cd65','После правки')[$i]
+            $text = @('До правки    /    77a6c56','После правки')[$i]
             $canvas.DrawLine($rimPen,$left,790,$left+48,790)
             $canvas.DrawLine($pen,$left,790,$left+48,790)
             $canvas.DrawString($text,$label,$ink,($left+60),775)
@@ -694,7 +694,7 @@ if (Test-Path -LiteralPath $fitFile) {
         foreach ($version in 'before','current') {
             $left = 40+698*$i
             $pen = @($oldPen,$newPen)[$i]
-            $text = @('До правки    /    ec5cd65','После правки')[$i]
+            $text = @('До правки    /    77a6c56','После правки')[$i]
             $canvas.DrawLine($rimPen,$left,133,$left+48,133)
             $canvas.DrawLine($pen,$left,133,$left+48,133)
             $canvas.DrawString($text,$label,$ink,($left+60),117)
@@ -715,4 +715,5 @@ if (Test-Path -LiteralPath $fitFile) {
         foreach ($pen in $oldPen,$newPen,$rimPen) { $pen.Dispose() }
     }
 }
+. (Join-Path $PSScriptRoot 'review.ps1')
 foreach ($resource in $ink,$rust,$line,$caption,$label,$heading) { $resource.Dispose() }

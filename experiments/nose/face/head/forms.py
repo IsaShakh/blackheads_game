@@ -20,7 +20,7 @@ def orbital_shift(x, y, z):
     medial = ramp(u, nasal, nasal+17.1)
     # The lateral canthus wraps back toward the temple. Keep the optical
     # centre rigid and move the canthus and socket with the sclera.
-    recess = 2.71*ramp(u, 32.2, 46.5)
+    recess = 2.77*ramp(u, 32.18, 46.62)
     support = ramp(u, 62, 44)*ramp(abs(z-EYE_Z), 29.6, 8.4)
     # Blend the glabella outside A0.2. The same field is evaluated at
     # every point of the globe so the ocular clearance is preserved.
@@ -52,12 +52,17 @@ def spline(t, knots):
 def lip_lines(x):
     # The upper tubercle sits slightly to one side of the mental cleft.
     u = np.hypot(x-.36, 1.05)
-    t = u/23.45
-    part = -29.9 - .21*g((x-.74)/3.73) + .18*g((u-7.3)/4.3) - 1.68*g((u-18)/6.45)
-    part += .013*x + .18*g((x+12)/3) - .13*g((x-9)/1.8)
-    edge = (9.08 + 1.49*g((u-5.59)/5.27) - .69*g(u/3.61)) * np.maximum(.11, 1-t*t)
-    bottom = (12.37+.37*g((x+6)/4.3))*np.maximum(.08, 1-t**2.27)
-    return part, edge, bottom
+    # Transverse sections through the closed commissures, in mm.
+    # The seam flattens before the corners. The peaks and the lower
+    # vermilion are independent of the seam curvature.
+    part = spline(u, [(0, -30.46), (2, -30.36), (6.2, -30.07),
+                      (12, -30.33), (17.7, -30.82), (22.5, -30.99), (25, -30.69)])
+    part += .009*x + .17*g((x+12)/3.6) - .08*g((x-8)/2.6)
+    edge = spline(u, [(0, 8.31), (2, 8.58), (5.8, 9.44), (9, 8.31),
+                      (14, 5.79), (19.8, 2.49), (23.3, .56)])
+    bottom = spline(u, [(0, 12.52), (6.8, 11.96), (12, 9.81), (17, 5.84),
+                        (20.6, 2.67), (23.5, .47)])
+    return part, edge+.21*g((x+6)/3.11), bottom+.17*g((x+7)/4.3)
 
 
 def mouth(x, z):
@@ -67,14 +72,14 @@ def mouth(x, z):
     gate = ramp(u, 24.5, 18)
     upper = 4.67 + 1.33*g((x-.33)/5.4) + 1.52*g((u-9.7)/6.35)
     lower = 3.44 + 2.27*g((u-7.43)/6.86)
-    arch = g((u/22.4)**2)
+    arch = g((u/21.6)**2)
     top = upper*g((h-.61*edge)/(.82*edge+1.98))*ramp(h-edge, 5.19, -4.13)
-    top += .54*g((h-3.37)/3.39)*g((x-.66)/4.6)
+    top += .76*g((h-3.59)/3.58)*g((x-.53)/4.93)
     base = lower*g((h+.44*bottom)/(.69*bottom+.71))*ramp(h+bottom, -4.1, 2.25)
     base += .28*g((h+1.67)/1.42)*g((u-9.2)/5.7)
     lip = mix(base, top, ramp(h, -.65, .56))
-    lip -= (1.65+.78*g((u-7.6)/4.4))*g(h/(.44+.14*g(u/9))) + .56*g(h/1.74)
-    lip += .27*g((h-edge)/1.3) + .16*g((h+bottom)/1.63)
+    lip -= (1.18+.59*g((u-7.6)/4.4))*g(h/(.44+.14*g(u/9))) + .56*g(h/1.74)
+    lip += .17*g((h-edge)/1.72) + .16*g((h+bottom)/1.63)
     # Short oblique compression lines converge towards the mouth opening.
     folds = 0.
     for cx, slope, width, reach in [
@@ -88,10 +93,10 @@ def mouth(x, z):
     for i, cx in enumerate((-14, -10.6, -8, -5.9, -3.1, -.53, 2.2, 4.97, 8.25, 10.1, 13)):
         q = x-cx-.018*h*cx-.16*np.sin(1.4*h+i)
         furrows -= (.088+.025*np.cos(i*4))*g(q/.44)*g((h-3.1)/(2.3+.67*np.sin(i)))
-    lip += 2.79*folds + 2.03*furrows
+    lip += 1.96*folds + 1.74*furrows
     # Philtral columns diverge towards the Cupid's bow.
     philtrum = (.64*g((u-3.1+.235*(z+13))/2.07) - .37*g(u/2.49))*g((z+17)/6)
-    modiolus = -1.88*g((u-22.11)/3.93)*g((h+.21)/2.85)
+    modiolus = -1.83*g((u-21.56)/3.63)*g((h+.17)/2.55)
     modiolus -= .79*g((u-21.7+.23*h)/4.45)*g((h+3.1)/4)
     modiolus += .18*g((u-24.8+.42*h)/3.7)*g((h+2.7)/4.9)
     return arch*gate*lip + philtrum + modiolus - 1.1*g((z+44)/3.14)*g(u/14)
@@ -177,37 +182,28 @@ def cornea(a, b):
 def margins(x, bridge=False):
     u = np.abs(x)
     a = u-EYE_X
-    # Aperture, measured along a slightly rising canthal axis.
     if bridge:
+        # Legacy field only in the A0.2 blend zone.
         t = (u-15.67)/27.63
-    else:
-        t = (u-15.84)/26.95
-    line = -5.09 + 4.46*t + .18*np.sign(x)*g(a/11)
-    bulge = 4*t*(1-t)
-    if bridge:
+        line = -5.09 + 4.46*t + .18*np.sign(x)*g(a/11)
+        bulge = 4*t*(1-t)
         top = line + 5.39*bulge*(1.282-.456*t) + .127*np.sign(x)*g(a/9)
         top -= .369*g((t-.788)/.154) + .4*g((t-.123)/.1)
-    else:
-        top = line + 5.29*bulge*(1.28-.47*t) + .127*np.sign(x)*g(a/9)
-        top -= .097*g((t-.788)/.174) + .28*g((t-.123)/.1)
-    low = line - 2.61*bulge*(.545+.7*t) - .24*g((t-.12)/.068)
-    if bridge:
+        low = line - 2.61*bulge*(.545+.7*t) - .24*g((t-.12)/.068)
         low += .56*g((t-.22)/.126) + .28*g((t-.62)/.161) - .16*g((t-.802)/.142)
-    else:
-        low += .17*g((t-.22)/.146) - .69*g((t-.54)/.259) + .13*g((t-.812)/.125)
-        # The upper fold sweeps down over the medial end of the wet
-        # line. Keep the globe centres fixed.
-        top += .93*g((t-.375)/.24) - .38*g((t-.43)/.211)*ramp(t, .14, .3) - 1.16*g((t-.014)/.128)
-        low += .88*g((t-.338)/.268) + .43*g((t-.54)/.222)*ramp(t, .14, .3) - 1.03*g((t-.007)/.124)
-        # The upper margin turns down before meeting the lower one.
-        fall = (.63+.07*np.sign(x))*ramp(t, .65, .983)
-        top -= fall+.19*g((t-.895)/.095) - .21*g((t-.676)/.129)
-        low -= fall+.19*g((t-.665)/.152)-.27*g((t-.862)/.085)
-        # Round the lower margin below the pupil and bring the two
-        # margins together gradually at the temporal end of the sclera.
-        low += .53*g((t-.815)/.131)-.56*g((t-.443)/.182)
-        top -= .39*g((t-.865)/.123)-.13*g((t-.53)/.177)
-    low += .13*np.sign(x)*g((t-.27)/.125)
+        low += .13*np.sign(x)*g((t-.27)/.125)
+        return t, top, low
+    # Trace the wet margins independently. Extend across each canthus so
+    # the cut closes cleanly. The flat apex is temporal to the pupil.
+    t = (u-15.84)/26.95
+    top = spline(t, [(-.12, -11), (0, -5.71), (.10, -2.29), (.24, 1.08),
+                     (.39, 2.66), (.54, 2.96), (.68, 2.57), (.81, 1.71),
+                     (.941, .17), (1, -.48), (1.11, -1.72)])
+    low = spline(t, [(-.12, -3.1), (0, -5.24), (.105, -4.78), (.19, -4.71),
+                     (.33, -4.94), (.48, -4.96), (.64, -4.33), (.77, -3.39),
+                     (.923, -1.24), (1, -.15), (1.1, 2.45)])
+    top += np.sign(x)*(.16*g((t-.38)/.3)-.14*g((t-.85)/.21))
+    low += np.sign(x)*(.13*g((t-.24)/.28)-.09*g((t-.69)/.26))
     return t, top, low
 
 
@@ -233,11 +229,11 @@ def lids(f, x, d, z, bridge=False):
         thickness += 1.36*g(roll/2.67)*g((a+1.67)/10.8)
         thickness += .42*g((upper-.95)/1.2)*gate
     else:
-        roll = lower-3.90-.23*np.sign(x)+.044*a+.0052*a*a
-        thickness += 3.03*g(roll/4.15)*g((a+.58)/12.6)
-        thickness += .44*g((lower-1.83)/1.74)*g((a+3.1)/9.6)
-        thickness += .54*g((lower-2.95)/2.87)*g((a-5.86)/5.7)
-        thickness += .46*g((upper-.92)/1.71)*gate
+        roll = lower-3.32-.15*np.sign(x)+.02*a+.0041*a*a
+        thickness += 2.51*g(roll/4.36)*g((a+.58)/12.2)
+        thickness += .26*g((lower-1.83)/1.74)*g((a+3.1)/9.6)
+        thickness += .41*g((lower-2.95)/2.87)*g((a-5.86)/5.7)
+        thickness += .29*g((upper-.92)/1.71)*gate
     thickness += .88*g((upper-2.67)/2.65)*g((a-6)/6.57)
     pad = orbit-thickness+cornea(a, b)*ramp(orbit, .12, 1.35)
     f = join(f, pad, 6.4)
@@ -248,8 +244,8 @@ def lids(f, x, d, z, bridge=False):
         f += .58*g(crease/.77)*front*g((a-3)/9.1)
         f -= 1.32*g((crease-2.08)/3.46)*front*g((a-1.65)/11)
     else:
-        f += .44*g(crease/.89)*front*g((a-3)/9.1)
-        f -= 2.16*g((crease-1.68)/4.21)*front*g((a-1.65)/11)
+        f += .32*g(crease/.82)*front*g((a-2)/9.39)
+        f -= 1.33*g((crease-1.69)/4.48)*front*g((a-1.65)/12.4)
     if bridge:
         f -= .68*g((a+9+.43*b)/2.47)*g((b-.83)/5.62)*front
         f -= .6*g((a+11.5+.32*b)/2.2)*g((b-.6)/5.5)*front
@@ -270,57 +266,66 @@ def lids(f, x, d, z, bridge=False):
         f += 1.15*g((a-14.4)/6.2)*g((b+.29)/1.6)*ramp(y, 1, 6)
         f += .23*g((a-14.1)/3.06)*g((b+.49+.25*(a-14.1))/.62)*ramp(y, 1, 6)
     else:
-        f += .61*g((a-13.84)/4.48)*g((b+1.15)/1.71)*ramp(y, 1, 6)
-        f += .18*g((a-14.18)/3.48)*g((b+1.32+.24*(a-14.1))/.67)*ramp(y, 1, 6)
+        f += .47*g((a-13.84)/4.69)*g((b+.29)/1.59)*ramp(y, 1, 6)
+        f += .18*g((a-14.18)/3.48)*g((b+.46+.24*(a-14.1))/.67)*ramp(y, 1, 6)
     # Transport the opening outwards, rounding the wet line into the globe.
     opening = cut(gap+.12*(orbit-.4)*ramp(b, -2, 1), -y, 1)
+    if not bridge:
+        # Draw the end of the opening across the lateral return, where
+        # an exposed strip of the deeper socket casts a dark wedge.
+        opening += .46*g((a-12.98)/2.27)*ramp(orbit, 2.84, .48)
     void = join(orbit-.19, opening, .62)
     # The lacrimal lake is partially covered by a small medial cushion.
     if bridge:
         cushion = (np.sqrt(((a+11.86)/2.09)**2+((b+4.19)/1.17)**2+
                            ((orbit-.59)/.91)**2)-1)*1.3
     else:
-        cushion = (np.sqrt(((a+10.94)/1.96)**2+((b+4.52)/.96)**2+
+        cushion = (np.sqrt(((a+10.98)/2.1)**2+((b+4.56)/.89)**2+
                            ((orbit-.61)/.82)**2)-1)*1.16
     void = cut(void, -cushion, .92)
     void = join(void, orbit-.185, .36)
-    rounding = .79 if bridge else .79+.43*g((a+11.6)/3.45)*g((b+5.23)/2.85)
+    rounding = .79 if bridge else .78+.43*g((a+11.6)/3.45)*g((b+5.23)/2.85)
     return cut(f, -void, rounding)
 
 
 def pinna(f, u, d, z):
     """Tilted shell. q increases towards the back, v towards the upper helix."""
     v = z-16.5
-    q = -d-93.45-.29*v
-    p = u-66.3-.46*q-.081*v
+    q = (-d-92.7-.255*v)*.962
+    p = u-66.3-.53*q-.092*v
     r = np.sqrt((q/(15.75+.079*v))**2+(v/27.4)**2)
     # Shell with a deep conchal bowl. Roll the outer lip back over the scapha.
     hollow = g((q+4)/8.9)*g((v+2)/11.1)
-    lateral = .46 + 2.69*r**2 - 4.64*hollow
+    lateral = .49 + 2.36*r**2 - 3.73*hollow - .67*g((v-12)/7.6)*g((q+3)/8)
     ear = cut(cut(p-lateral, -p-3.85, 2), 16*(r-1), 3.9)
-    helix = np.hypot((r-.894)*(16+7*(v/27)**2), p-4.48)-2.31
-    ear = join(ear, cut(helix, -q-v*.58-6, 3), 2.45)
-    # Rising antihelix, superior crus and transverse inferior crus.
-    stem = 6.61 - .037*(v+1.4)**2
-    arc = np.hypot(q-stem, p-2.39)-2.35
-    ear = join(ear, cut(arc, abs(v+2)-12, 4), 2.3)
-    for a, b, slope, rad in [(7.23, 8.49, -.55, 2.34), (11.4, 4.98, 1.43, .73)]:
-        limb = np.hypot((v-a-slope*(q-2))*.8, p-1.86)-rad
-        ear = join(ear, cut(limb, abs(q)-b, 4.1), 3.64)
+    helix = np.hypot((r-.894)*(16+7*(v/27)**2), p-4.21+.84*ramp(v, -9, -23))-2.14-.42*g((v-18)/10)
+    ear = join(ear, cut(helix, -q-v*.58-6, 3), 3.28)
+    # Root both branches of the antihelix in the shell. Height is
+    # measured along the tilted local normal. Unioning free tubes here
+    # leaves a tunnel between the superior crus and the triangular fossa.
+    stem = 7.02 - .037*(v+1.4)**2
+    arc = np.hypot(q-stem, p-2.27)-2.36
+    ear = join(ear, cut(arc, abs(v+2)-12, 4), 2.68)
+    inferior = g((v-7.37+.53*(q-2))/3.16)*ramp(abs(q), 11.6, 6.35)
+    superior = g((q-2.64-.46*(v-11.41))/2.91)*ramp(abs(v-12), 9, 4)
+    cartilage = 3.42*inferior + 1.71*superior*(1-inferior)
+    foot = cut(p-lateral-cartilage, -p-3.85, 2)
+    ear = join(ear, cut(foot, 16*(r-1), 3.9), 1.77)
 
     def knob(cx, cy, cz, rx, ry, rz):
         return (np.sqrt(((p-cx)/rx)**2+((q-cy)/ry)**2+((v-cz)/rz)**2)-1)*min(rx, ry, rz)
 
-    ear = join(ear, knob(-.34, -2, -19, 6.25, 10.16, 8.67), 3.9)
+    ear = join(ear, knob(-.75, -2.9, -19.45, 5.69, 10.18, 8.04), 3.71)
     ear = join(ear, knob(3, -10.6, -2, 4.3, 3.3, 5.1), 1.9)
-    ear = join(ear, knob(3.1, -3.2, -12, 3.52, 4.64, 3.13), 2.6)
+    ear = join(ear, knob(3.51, -1.29, -11.42, 3.44, 4.73, 3.23), 3.17)
     ear = join(ear, knob(-4.2, -6.3, .2, 8.14, 8.7, 16), 4.51)
     f = join(f, ear, 4.71)
-    f = cut(f, -knob(2.73, -4.51, -4.37, 4.47, 6.74, 5.16), 2.4)
+    f = cut(f, -knob(3.25, -3.36, -4.37, 5.34, 6.87, 6.46), 3.05)
     # Helical root crosses the concha. The tragus covers the auditory opening.
-    root = np.hypot((v-2.29+.48*(q+5)), p-2.23)-1.71
-    f = join(f, cut(root, abs(q+6.6)-5.41, 3), 2.64)
-    return join(f, knob(4.21, -10.78, -4.38, 2.75, 3.41, 4.02), 2.21)
+    root = np.hypot((v-2.29+.35*(q+5)), p-2.48)-1.37
+    f = join(f, cut(root, abs(q+6.6)-5.41, 3), 2.31)
+    f = join(f, knob(4.09, -9.93, -4.71, 2.89, 3.04, 3.67), 2.51)
+    return cut(f, -knob(5.35, -6.94, -9.7, 3.87, 2.43, 3.06), 2.68)
 
 
 def section(xs, ds, z):
@@ -346,7 +351,7 @@ def section(xs, ds, z):
             stop = 11 + 7*ramp(z, 22, 10)
             region = (abs(xx) < stop+5).ravel()
             old = lids(f[i][region], xx[region], dd, z, bridge=True)
-            weight = ramp(abs(xx[region]), stop+5, stop)*ramp(z, 32, 29)
+            weight = ramp(abs(xx[region]), stop+5, stop)*ramp(z, 32, 29.59)
             field[region] = mix(field[region], old, weight)
         f[i] = field
     if -18 < z < 50:

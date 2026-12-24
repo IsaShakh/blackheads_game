@@ -18,14 +18,14 @@ def fibre(name, color, roughness):
         # and roughness coherent from the root to the end of each lock.
         info = graph.nodes.new('ShaderNodeHairInfo')
         ramp = graph.nodes.new('ShaderNodeValToRGB')
-        ramp.color_ramp.elements[0].color = (.0027, .0017, .0014, 1)
-        ramp.color_ramp.elements[1].color = (.029, .016, .009, 1)
+        ramp.color_ramp.elements[0].color = (.0023, .0015, .0013, 1)
+        ramp.color_ramp.elements[1].color = (.023, .015, .011, 1)
         ramp.color_ramp.elements.new(.84).color = (*color, 1)
         graph.links.new(info.outputs['Random'], ramp.inputs[0])
         graph.links.new(ramp.outputs[0], hair.inputs['Color'])
         rough = graph.nodes.new('ShaderNodeMapRange')
-        rough.inputs['To Min'].default_value = .225
-        rough.inputs['To Max'].default_value = .417
+        rough.inputs['To Min'].default_value = .23
+        rough.inputs['To Max'].default_value = .419
         graph.links.new(info.outputs['Random'], rough.inputs['Value'])
         graph.links.new(rough.outputs[0], hair.inputs['Roughness'])
     graph.links.new(hair.outputs[0], graph.nodes['Material Output'].inputs[0])
@@ -57,46 +57,51 @@ def facial(face, rng):
     for side in (-1, 1):
         for i in range(650):
             t = rng.beta(1.41, 1.37)
-            x = 9.87+41.66*t-1.11*ramp(t, .64, .99)
+            x = 9.42+41.42*t-1.72*ramp(t, .64, .99)
             k = rng.uniform(-1, 1)
             def arch(u):
-                return 45.36 + 5.91*g((u-35.3)/17.7) + 1.36*g((u-23.7)/10.21) + .64*ramp(u, 41., 50.) + side*.33
-            z = arch(x) + k*(3.91-2.11*t**2)+rng.normal(0, .36)
-            dx = rng.normal(6.57, 1.75)*(.37+.63*ramp(t, .003, .34))
-            dz = 1.74-1.51*k+3.76*g(t/.22)-3.83*t*t + rng.normal(0, .92)
-            bend = np.clip(rng.normal(.93, .26), .52, 1.57)
+                return 45.27 + 5.67*g((u-36.5)/18.31) + .99*g((u-23.7)/11.11) + 1.63*ramp(u, 41., 50.) + side*.22
+            z = arch(x) + k*(3.64-1.72*t**2)+rng.normal(0, .36)
+            dx = rng.normal(6.34, 1.94)*(.38+.62*ramp(t, .003, .34))
+            dz = 1.36-1.33*k+3.46*g(t/.22)-3.67*t*t + rng.normal(0, .84)
+            bend = np.clip(rng.normal(.82, .18), .52, 1.57)
             path = []
             for v in np.linspace(0, 1, 8):
                 a = side*(x+dx*v*(.47+.53*v))
                 b = z+v*dz+.73*sin(v*pi)
                 path.append((a, depth(a, b)+.23-bend*sin(v*2.15), b))
             brows.append(path)
-            rb.append(rng.uniform(.023, .054)*(.83-.78*np.linspace(0, 1, 8)**1.72))
+            rb.append(rng.uniform(.022, .051)*(.78-.74*np.linspace(0, 1, 8)**1.72))
         for upper in (True, False):
             for i in range(189 if upper else 64):
                 t = rng.uniform(.116 if upper else .166, .99)
                 x = side*(15.84+26.95*t)
                 _, top, low = margins(x)
-                z = EYE_Z + (top if upper else low) + (1 if upper else -1)*rng.uniform(.34, .87)
+                z = EYE_Z + (top if upper else low) + (1 if upper else -1)*rng.uniform(.38, .82)
                 y = depth(x, z)
                 clump = sin(93*t+2.21*side)+.47*sin(153*t)
-                size = (.17+.83*sin(pi*t*.66)) * max(1.7, rng.normal(7.97 if upper else 3.43, .86))
-                size *= 1+.115*clump
+                size = (.17+.83*sin(pi*t*.66)) * max(1.7, rng.normal(6.94 if upper else 4.59, .93))
+                size *= 1+.139*clump
                 if upper:
-                    size *= 1+.27*g((t-.795)/.176)
+                    size *= 1+.11*g((t-.795)/.176)
                 # Short lower lashes start just beneath the wet margin.
                 # A deep root here can consume the whole visible shaft.
                 root = .51 if upper else .22
                 if not upper:
-                    size = max(1.36, 1.12*size)
-                sweep = (t-.29)*.89-.176*clump+rng.normal(0, .118)
-                lift = rng.normal(.456, .098) if upper else rng.normal(-.43, .14)
+                    size = max(1.32, .85*size*(1-.36*ramp(t, .71, .98))*(1+.141*sin(71*t+side)))
+                sweep = (t-.38)*1.06-.132*clump+rng.normal(0, .163)
+                if not upper:
+                    sweep += .04+.23*sin(49*t+side)
+                lift = rng.normal(.373, .101) if upper else rng.normal(.361, .103)
                 v = np.linspace(0, 1, 8)
-                lashes.append(np.stack((x+side*size*sweep*v,
-                                        y+root-size*v*(1-(.39 if upper else .239)*v),
-                                        z+size*v*(lift*v-.25)), axis=1))
-                rl.append((.05+.021*g((t-.81)/.214) if upper else .034)*rng.uniform(.78, 1.17)*(1-.96*v**1.4))
-    strands('Brows', brows, rb, fibre('Brow', (.0086, .0084, .0093), .38))
+                # Curved shafts collect in loose fans. The lower lash
+                # starts downward and turns away from the lid at the tip.
+                arc = (.084 if upper else .347)*clump*v*(1-v)
+                lashes.append(np.stack((x+side*size*(sweep*v+arc),
+                                        y+root-size*v*(1-(.39 if upper else .121)*v),
+                                        z+size*v*(lift*v-(.236 if upper else .92))), axis=1))
+                rl.append((.043+.017*g((t-.78)/.208) if upper else .021)*rng.uniform(.78, 1.17)*(1-.96*v**1.4))
+    strands('Brows', brows, rb, fibre('Brow', (.0035, .0036, .0048), .354))
     # Bend the tips away from the convex lower roll while leaving
     # every root on its original path through the lid.
     float_tips(face, lashes)
@@ -195,8 +200,8 @@ def measure(face, directions, start, end):
 
 
 def hairline(t):
-    return (.616+.758*(np.abs(t)/1.94)**1.91+.071*g((t-1.49)/.29)
-            -.036*g((t-.58)/.34)+.009*np.sin(10*t))
+    return (.609+.761*(np.abs(t)/1.94)**1.91+.071*g((t-1.49)/.29)
+            -.048*g((t-.58)/.34)+.008*np.sin(10*t)+.004*np.sin(23*t))
 
 
 def relax(paths, passes):
@@ -316,7 +321,7 @@ def crown(face, rng):
     project = clear_back(face)
     front = measure(face, polar, (.22, -.26), (2.34, 2.22))
     rear = measure(face, occipital, (-.1, -1.17), (1.45, 1.31))
-    dark = fibre('Espresso', (.0076, .0057, .0047), .313)
+    dark = fibre('Espresso', (.0064, .0052, .0047), .313)
     tails, widths = [], []
     for side in (-1, 1):
         count = 15400
@@ -327,28 +332,29 @@ def crown(face, rng):
         from_part = np.maximum(0, (.458-v)/.458)
         t0 = np.maximum(0, (v-.458)/.542)*1.906 + noise(.029)
         f0 = hairline(t0)+1.16*from_part+noise(.048)
-        fly = rng.random(v.shape) < .036
+        fly = rng.random(v.shape) < .022
         f0 -= fly*rng.uniform(.018, .082, v.shape)
         phase = rng.uniform(0, 2*pi, v.shape)
         f = f0 + (2.122-f0)*u + .016*np.sin(7*u+phase)*np.sin(pi*u)
         # Roots leave the part sideways, then turn towards the mastoid.
-        comb = .855*g((v-.43)/.27)+.156*g((v-.78)/.19)
+        comb = .81*g((v-.43)/.27)+.156*g((v-.78)/.19)
         t = t0+comb*np.sin(pi*u**.86)
         t += (1.86*v**.86-.046*g(v/.13)-t)*ramp(u, .31, 1.06)
-        t += .021*np.sin(12*u+phase)+.018*np.sin(51*v+side+8*u)
+        t += .016*np.sin(12*u+phase)+.021*np.sin(51*v+side+8*u)
         t += fly*.037*np.sin(10*u+phase)
         part = side*(.006*np.sin(14*f)+.004*np.sin(31*f)+.003)
-        t = np.maximum(part+.029*np.sin(phase*7+u*5)-.064*ramp(f, .707, 1.28), t)
+        t = np.maximum(part+.052*np.sin(phase*7+u*5)-.064*ramp(f, .66, 1.22), t)
         # Sweep above the helix, with enough clearance over the entire rim.
-        limit = 1.689+.214*ramp(f, 1.71, 1.27)+.19*ramp(f, 1.85, 2.14)
-        limit += .083*g((f-1.583)/.176)+.027*g((f-1.773)/.183)
+        limit = 1.663+.195*ramp(f, 1.71, 1.27)+.19*ramp(f, 1.85, 2.14)
+        limit += .047*g((f-1.583)/.176)+.027*g((f-1.773)/.183)
+        limit += (.016*np.sin(phase)+.01*np.sin(72*v+side)+.013)*g((f-1.6)/.215)
         t -= .5*(t-limit+np.hypot(t-limit, .048))
         expansion = ramp(u, 0, .072+.046*ramp(v, .34, .58))
-        lift = 5.28+3.43*np.sin(2.74*u)+.62*np.sin(41*v+4*u+side*.86)+noise(1.69)
+        lift = 4.25+3.17*np.sin(2.74*u)+.73*np.sin(41*v+4*u+side*.86)+noise(1.04)
         lift *= 1-.482*ramp(v, .59, .98)
         lift += 1.28*ramp(v, .55, .91)*ramp(f, 1.17, 1.65)
         lift += .55*np.sin(107*v+5*u)+.82*np.sin(14*u+phase)
-        lift += fly*(4.62+3.93*np.sin(8*u+phase))
+        lift += fly*(3.74+3.28*np.sin(7*u+phase))
         lift *= 1-.45*ramp(u, .13, 0)*ramp(v, .53, .24)
         lift = np.maximum(1.03, lift)*expansion-.26
         points = front(f, t, lift)
@@ -419,21 +425,44 @@ def wisps(face, front, rear, rng, side, dark):
 
     count = 240
     u = np.linspace(0, 1, 22)[None, :]
-    f0 = rng.uniform(1.307, 1.476, (count, 1))
-    t0 = 1.692 + noise(.097)
+    f0 = rng.uniform(1.263, 1.44, (count, 1))
+    t0 = 1.71 + noise(.087)
     start = front(f0, t0, -.2)
     length = rng.uniform(9., 31., (count, 1))
-    length[:22] += rng.uniform(19, 40, (22, 1))
+    length[:22] += rng.uniform(17, 34, (22, 1))
     phase = rng.uniform(0, 2*pi, (count, 1))
     curl = np.sin(phase+u*5)-np.sin(phase)
-    x = start[:, :, 0]+(3.42+.18*length)*np.sin(u*2.34)+1.61*curl*u
+    x = start[:, :, 0]+(3.21+.25*length)*np.sin(u*2.63)+2.57*curl*u
     # Fine temple hairs curve back with the hairline and fall in
     # shorter groups above the ear.
-    y = start[:, :, 1]+u*(noise(4.6)+7.1)+2.4*curl+u*.88*np.sin(phase*4+u*9)
+    turn = ramp(np.sin(phase*3.47), -.46, .71)
+    length *= 1-.27*turn
+    y = start[:, :, 1]+u*(noise(4.22)+2.3+turn*8.15)+2.83*curl*u+u*.88*np.sin(phase*4+u*9)
     z = start[:, :, 2]-u*length
     points = np.stack((side*x, y, z), axis=2)
-    float_tips(face, points)
-    strands('Temple '+str(side), points, .038*(1-.96*u**2), dark)
+    # Keep bowed shafts outboard of the helix, including the turn
+    # between the last control points.
+    points[:, :, 0] += side * 4.26*turn*ramp(u, .52, .94)
+    float_tips(face, points, clearance=.51)
+    # A thin, partially loose layer runs back along the swept edge.
+    # Trace the skull, never a free chord through the upper pinna.
+    rng_edge = np.random.default_rng(4110+side)
+    size = (426, 1)
+    f0 = rng_edge.uniform(1.283, 1.45, size)
+    phase = rng_edge.uniform(0, 2*pi, size)
+    f = f0+u*rng_edge.uniform(.375, .659, size)
+    t = 1.708+.156*ramp(f, 1.72, 1.32)+.031*g((f-1.61)/.18)
+    t += .014*np.sin(phase+u*5)+rng_edge.normal(0, .024, size)
+    lift = (2.12+.81*np.sin(phase+u*7))*np.sin(u*2.7)-.21
+    edge = front(f, t, lift)
+    # Keep a continuous arch above the top of the helix. A nearest
+    # surface lookup alone can jump from the scalp to the outer ear.
+    dz = 42.15+.93*np.sin(phase*3.1)-edge[:, :, 2]
+    edge[:, :, 2] += .5*(dz+np.hypot(dz, 1.86))*ramp(f, 1.46, 1.675)
+    edge[:, :, 0] *= side
+    float_tips(face, edge, clearance=.47)
+    radii = np.repeat([.035, .023], [len(points), len(edge)])[:, None]
+    strands('Temple '+str(side), np.concatenate((points, edge)), radii*(1-.96*u**2), dark)
 
     # Fine roots behind the ear and hairs that escape below the nape.
     count = 790

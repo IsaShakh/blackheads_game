@@ -40,6 +40,25 @@ def signed_distances(tree, points):
         yield dist if normal.dot(p-near) >= 0 else -dist
 
 
+def check_globe(tree, globe):
+    """Test fibres reaching the globe's bounding box, including embedded roots."""
+    bounds = np.array(globe.bound_box)
+    count = 0
+    for obj in bpy.context.scene.objects:
+        if obj.type != 'CURVES':
+            continue
+        co = paths(obj)
+        mask = ((co.min(axis=1) <= bounds.max(axis=0)) &
+                (co.max(axis=1) >= bounds.min(axis=0))).all(axis=1)
+        if not mask.any():
+            continue
+        nearby = co[mask]
+        assert min(signed_distances(tree, nearby[:, 0])) > 0, obj.name
+        assert not len(penetrations(tree, nearby)), obj.name
+        count += len(nearby)
+    print('PASS globe clearance', globe.name, count, 'nearby fibres')
+
+
 def hair_report(tree, strict=True):
     knots = []
     count, total, buried = 0, 0, 0
@@ -51,6 +70,12 @@ def hair_report(tree, strict=True):
         if name == 'Ponytail':
             assert np.array_equal(co[:, 0], np.concatenate(knots))
             print('PASS continuous tie', len(co), flush=True)
+        if name not in {'Elastic', 'Ponytail'}:
+            roots = np.fromiter(signed_distances(tree, co[:, 0]), float)
+            print(name, 'root range (mm)', roots.min(), roots.max(),
+                  'detached (>1 micron)', (roots > .001).sum(), flush=True)
+            if strict:
+                assert roots.max() <= .001, (name, 'detached roots')
         tips = np.fromiter(signed_distances(tree, co[:, -1]), float)
         buried += int((tips < -.001).sum())
         if tips.min() < -.001:

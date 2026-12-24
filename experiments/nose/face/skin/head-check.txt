@@ -1,0 +1,38 @@
+PASS self-contained scene
+Head 2105036 2105034 c674b92ee01f76f5d6857b4909dfce8d986646db7fc28c9e89f0b1e96e8b5954
+Dihedral p99/max (deg) Head 5.999 61.614 at [-17.11   4.93  29.72] over 90 0
+Dihedral p99/max (deg) Pinna 7.634 17.489 at [73.78 89.55 27.93] over 90 0
+Dihedral p99/max (deg) Jaw 2.637 16.524 at [  2.88  -5.37 -45.42] over 90 0
+PASS closed, winding, volume, intersections Head 3429200.1
+PASS closed, winding, volume, intersections Globe.L 9721.13
+PASS globe clearance Globe.L 8426 nearby fibres
+Minimum globe vertex clearance (mm) 0.15379096567630768
+PASS closed, winding, volume, intersections Globe.R 9721.12
+PASS globe clearance Globe.R 8439 nearby fibres
+Minimum globe vertex clearance (mm) 0.15376250445842743
+PASS clearance Part -1
+PASS clearance Nape -1
+PASS clearance Part 1
+PASS clearance Nape 1
+PASS clearance Ponytail
+PASS clearance Elastic
+PASS clearance Down -1
+PASS clearance Down 1
+PASS clearance Temple -1
+PASS clearance Temple 1
+PASS clearance Fringe -1
+PASS clearance Fringe 1
+PASS clearance Brows
+PASS clearance Lashes
+PASS clearance Vellus
+Inward crossings / segments 0 3793771
+Buried fibre ends (>1 micron) 0
+Bridge (0.0, -14.5136414, 16.0) (0.0, -14.5136414, 16.0) delta 0.0
+Tip (0.0, -22.828886, 1.0) (0.0, -22.828886, 1.0) delta 0.0
+Wing+ (12.0, -15.4058533, 0.0) (12.0, -15.4058533, 0.0) delta 0.0
+Wing- (-12.0, -15.0757542, 0.0) (-12.0, -15.0757542, 0.0) delta 0.0
+Columella (0.0, -17.0960464, -8.0) (0.0, -17.0960464, -8.0) delta 0.0
+PASS identical protected vertices 112107 ../head/head.blend
+Nose 325498 mean/p95/max (mm) 2.4151699303114276e-05 3.476025012787352e-05 0.0047708735801279545 at [ 9.055994  -2.5738618 21.040077 ]
+Head 335424 mean/p95/max (mm) 3.2128654933936593e-05 0.00013063606093055517 0.00437086122110486 at [ 9.001601  -2.6278286 21.091963 ]
+RESULT PASS

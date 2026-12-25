@@ -54,7 +54,15 @@ Shader "Blackheads/Skin"
             Varyings o;
             float3 position = v.position.xyz;
             float4 effect;
-            if (_Part > 2.5)
+            if (_Part > 4.5)
+            {
+                float3 tilt;
+                float shade;
+                float press = PressureAt(v.profile.xyz,v.tangent.xyz,tilt,shade);
+                position -= v.tangent.xyz*(.001*press*v.profile.w);
+                effect = 0;
+            }
+            else if (_Part > 2.5)
             {
                 int index = (int)v.profile.w;
                 #if defined(UNITY_INSTANCING_ENABLED)
@@ -69,7 +77,7 @@ Shader "Blackheads/Skin"
             o.clipPos = TransformWorldToHClip(o.world);
             o.normal = TransformObjectToWorldNormal(v.normal);
             o.tangent = half4(TransformObjectToWorldDir(v.tangent.xyz, false), v.tangent.w);
-            o.uv = _Part > 2.5 ? v.position.xy : v.uv;
+            o.uv = _Part > 2.5 && _Part < 4.5 ? v.position.xy : v.uv;
             o.pigment = v.color;
             o.effect = effect;
             return o;
@@ -90,6 +98,29 @@ Shader "Blackheads/Skin"
             float3 fill = normalize(float3(102,50,-70) - i.world*1000);
             float3 rim = normalize(float3(70,80,32) - i.world*1000);
 
+            if (_Part > 4.5)
+            {
+                // Longitudinal brushed steel, polished lips and a satin grip.
+                float3 reflection = reflect(-view,n);
+                float band = dot(reflection,normalize(float3(.32,.88,-.22)));
+                float flags = .16+.35*Bell((band-.58)/.28)+.48*Bell((band+.62)/.18);
+                float grain = SAMPLE_TEXTURE2D(_Micro,sampler_Micro,i.uv*float2(1.7,.015)).r-.5;
+                float bevel = smoothstep(.77,1,abs(i.uv.x))+.52*(1-smoothstep(.04,.31,i.uv.y));
+                float strip = .24*Bell((i.uv.x-.43+band*.32)/.22) - .08*Bell((i.uv.x+.33)/.31);
+                float3 steel = float3(.78,.89,1)*(flags+strip+.06*i.uv.x+.14*bevel+.23*grain);
+                steel += (.26+bevel)*(.75*Spec(n,view,key,42)+.45*Spec(n,view,fill,51));
+                float2 at = i.uv*float2(1.83,1);
+                float shade = 0;
+                [unroll] for (int j=0; j<9; j++)
+                {
+                    float4 load = _Tray[j];
+                    float2 delta = (at-load.xy-float2(.04,-.075))/max(load.zw,.01);
+                    shade = max(shade,step(.01,load.z)*exp(-1.06*dot(delta,delta)));
+                }
+                steel *= 1-.86*shade;
+                float grip = smoothstep(12,12.35,i.uv.y);
+                return half4(lerp(steel,float3(.035,.12,.135)+steel*.19,grip),1);
+            }
             if (_Part > 1.5 && _Part < 2.5)
             {
                 // Reflected strip lights and dark studio flags in polished steel.

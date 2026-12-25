@@ -131,7 +131,7 @@ namespace Blackheads.Face.Editor
         }
 
         // Match every corner, without assuming which corner Unity puts first.
-        static int[] Corners(Mesh mesh, Evidence report)
+        static int[] Corners(Mesh mesh, Evidence report, string corners)
         {
             int[] indices = mesh.triangles;
             var v = mesh.vertices;
@@ -139,7 +139,7 @@ namespace Blackheads.Face.Editor
             var uv = mesh.uv;
             var tg = mesh.tangents;
             int[] order = new int[3];
-            using var file = File.OpenRead(Work + "cache/corners.bin");
+            using var file = File.OpenRead(corners);
             using var reader = new BinaryReader(file);
             Check(file.Length == indices.Length * 44L, "Indices");
             for (int i = 0; i < indices.Length; i++)
@@ -254,10 +254,10 @@ namespace Blackheads.Face.Editor
             finally { Object.DestroyImmediate(rim.Mesh); }
         }
 
-        static string Bind(Source src, Mesh mesh, Evidence report, MeshCollider collider)
+        static string Bind(Source src, Mesh mesh, Evidence report, MeshCollider collider, string corners)
         {
             var geo = new NoseLayout.Surface(mesh);
-            var order = Corners(mesh, report);
+            var order = Corners(mesh, report, corners);
             var table = new Table
             {
                 meshVersion = src.meshVersion, masksVersion = src.masksVersion,
@@ -284,7 +284,10 @@ namespace Blackheads.Face.Editor
             }
         }
 
-        public static void Run()
+        public static void Run() => Validate(false);
+        public static void Recheck() => Validate(true);
+
+        static void Validate(bool verifyOnly)
         {
             Check(Application.isBatchMode && Application.unityVersion == "6000.3.31f1", "Use project editor in batch mode");
             var mesh = Skin();
@@ -345,7 +348,7 @@ namespace Blackheads.Face.Editor
                 var col = go.AddComponent<MeshCollider>();
                 col.sharedMesh = mesh;
                 Physics.SyncTransforms();
-                var json = Bind(src, mesh, report, col);
+                var json = Bind(src, mesh, report, col, verifyOnly ? "Logs/A416/corners.bin" : Work + "cache/corners.bin");
                 Probe(src, mesh, report, col);
                 bindings = new TextAsset(json);
                 var data = new SerializedObject(profile);
@@ -361,6 +364,14 @@ namespace Blackheads.Face.Editor
                 Check(session.IsComplete && session.Loop == null && session.Layout.Count == 0 &&
                     session.Zones.Count == 3 && session.ActiveZoneId == Ids[0], "Empty profile");
                 foreach (string id in Ids) Check(session.SelectZone(id), id);
+                if (verifyOnly)
+                {
+                    Check(File.ReadAllText(Root + "Bindings.json") == json, "Bindings changed");
+                    File.WriteAllText("../experiments/nose/face/unity/reports/import.json",
+                        JsonUtility.ToJson(report, true) + "\n");
+                    Debug.Log("A416 Reimport PASS " + report.hash);
+                    return;
+                }
                 File.WriteAllText(Work + "export/Bindings.json", json);
                 if (!File.Exists(Root + "Bindings.json") || File.ReadAllText(Root + "Bindings.json") != json)
                 {

@@ -11,6 +11,7 @@ CBUFFER_START(UnityPerMaterial)
     float4 _PoreNormals[3]; // normal, Blender phase
     float _DenseSkin, _First;
     float _Part;     // skin, wax, steel
+    float _Feather, _Diagnostic, _Reference;
     float4 _Tissue;  // head-local centre and soft occlusion on the display skin
     float4 _Feet[3], _Caps[3];
 CBUFFER_END
@@ -47,7 +48,13 @@ float PressureAt(float3 p, float3 n, out float3 tilt, out float shade)
     float3 d = (p - _Contact.xyz) * 1000;
     tilt = 0;
     shade = 0;
-    if (dot(d,d) >= 16 || dot(n,_Axis.xyz) < .7) return 0;
+    float distance2 = dot(d,d);
+    float facing = dot(n,_Axis.xyz);
+    if (distance2 >= 16 || (_Feather < .5 && facing < .7)) return 0;
+    // Keep full pressure at every valid rim sample. Ease away across
+    // adjacent facets and at the spherical limit on curved surfaces.
+    float weight = _Feather > .5 ? smoothstep(.22,.7,facing)
+        * (1-smoothstep(10.24,16,distance2)) : 1;
     d -= dot(d,_Axis.xyz) * _Axis.xyz;
     float r = length(d);
     float x = (r - 2.12) / .91;
@@ -57,7 +64,9 @@ float PressureAt(float3 p, float3 n, out float3 tilt, out float shade)
     float slope = .32*_Contact.w*Bell(x)*(6*(h*(1-h)-k*(1-k))/.65 - 2*x*envelope/.91);
     tilt = slope * d / max(r,.001);
     shade = _Axis.w * (.52 * Bell((r-2.12)/.19) + .13 * Bell(x*2));
-    return depression;
+    tilt *= weight;
+    shade *= weight;
+    return depression * weight;
 }
 
 float3 Turn(float4 q, float3 p)
@@ -166,6 +175,10 @@ void Deform(inout float3 p, inout float3 n, float4 tangent, float4 profile, out 
         hollow *= relax;
         lip *= relax;
         p -= z * ((wall.x + hollow - lip) * .001);
+        // A very steep analytic wall has a near-horizontal normal at the
+        // last interior sample. Taper only that normal across the shoulder,
+        // keeping the actual displaced geometry and depth unchanged.
+        if (_Feather > .5) wall.y *= 1-smoothstep(.78,.97,r);
         tilt += gradient * ((wall.y + 2*lip*(r-1.11)/(.24*.24)) / scale
             - 2 * hollow * dist * .965 * shape.w / (width * width));
         if (_DenseSkin > .5)

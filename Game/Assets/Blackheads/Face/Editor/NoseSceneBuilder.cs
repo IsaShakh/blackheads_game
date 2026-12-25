@@ -104,9 +104,14 @@ namespace Blackheads.Face.Editor
             const string file = "Studio.bytes";
             var head = nose.transform;
             var binding = FaceBinding.Load(head, Load<TextAsset>("Anchors.json").text, Load<TextAsset>("Bindings.json").text);
+            return BakeVisibility(head, collider, binding.MeshHash, file);
+        }
+
+        internal static TextAsset BakeVisibility(Transform head, MeshCollider collider, string hash, string file)
+        {
             var v = collider.sharedMesh.vertices;
-            var bytes = new byte[binding.MeshHash.Length + v.Length * 4];
-            System.Text.Encoding.ASCII.GetBytes(binding.MeshHash).CopyTo(bytes, 0);
+            var bytes = new byte[hash.Length + v.Length * 4];
+            System.Text.Encoding.ASCII.GetBytes(hash).CopyTo(bytes, 0);
             Physics.SyncTransforms();
             Disk(0, new Vector3(-82,105,-70), 42);
             Disk(1, new Vector3(102,50,-70), 44);
@@ -136,7 +141,7 @@ namespace Blackheads.Face.Editor
                         var d = p - from;
                         if (!collider.Raycast(new Ray(from,d), out _, d.magnitude - .00005f)) visible++;
                     }
-                    bytes[binding.MeshHash.Length + i * 4 + channel] = (byte)(255 * visible / samples);
+                    bytes[hash.Length + i * 4 + channel] = (byte)(255 * visible / samples);
                 }
             }
         }

@@ -36,6 +36,7 @@ namespace Blackheads.Face
             skin.SetFloat("_DenseSkin",1);
             material = new Material(material);
             material.SetTexture("_Micro",skin.GetTexture("_Micro"));
+            material.SetFloat("_Feather",skin.GetFloat("_Feather"));
             caps = new Batch(template,material,state,head,true,Combined);
             bodies = new Batch(template,material,state,head,false,Combined);
             LoopView.Free(material);

@@ -48,12 +48,48 @@ namespace Blackheads.Face
                     normals[indices[k+2]] * w.z).normalized;
         }
 
+        // Tilt the wire towards the steepest sector before it loses support.
+        // Never translate its centre or weaken the 96-ray acceptance criterion.
+        internal bool Seat(Vector3 center, ref Vector3 axis)
+        {
+            var original = axis;
+            for (int step=0; step<3; step++)
+            {
+                if (!Sample(center,axis,out var worst,out float cosine,true)) break;
+                if (cosine >= .765f || step==2)
+                {
+                    if (cosine < .7f) break;
+                    Upload();
+                    return true;
+                }
+                var next = (axis + worst * (1.1f * (.765f-cosine))).normalized;
+                if (Vector3.Dot(next,original) < .94f) break;
+                axis = next;
+            }
+            axis = original;
+            if (!Sample(center,axis,out _,out float fallback,true) || fallback < .7f) return false;
+            Upload();
+            return true;
+        }
+
         public bool Fit(Vector3 center, Vector3 axis)
         {
+            if (!Sample(center,axis,out _,out float cosine) || cosine < .7f) return false;
+            Upload();
+            return true;
+        }
+
+        bool Sample(Vector3 center, Vector3 axis, out Vector3 worst, out float cosine, bool adaptive = false)
+        {
+            worst = axis;
+            cosine = 1;
             var head = skin.transform;
             var right = Vector3.Cross(axis, Vector3.up).normalized;
             var down = Vector3.Cross(axis, right);
-            var handle = (down + right * .46f).normalized;
+            // Approach from the outside of either wing. An inward handle
+            // would pivot over the steepest sector at the right crease.
+            float bias = adaptive ? Mathf.SmoothStep(-.46f,.46f,(center.x+.010f)/.020f) : .46f;
+            var handle = (down + right * bias).normalized;
             var across = Vector3.Cross(axis, handle);
             Vector3 foot = default, footNormal = default;
             for (int i = 0; i < Samples; i++)
@@ -64,7 +100,8 @@ namespace Blackheads.Face
                 var ray = new Ray(head.TransformPoint(from), head.TransformVector(-axis));
                 if (!skin.Raycast(ray, out var hit, head.TransformVector(axis * .006f).magnitude)) return false;
                 var n = Normal(hit);
-                if (Vector3.Dot(n, axis) < .7f) return false;
+                float dot = Vector3.Dot(n,axis);
+                if (dot < cosine) { worst = n; cosine = dot; }
                 var p = Contacts[i] = head.InverseTransformPoint(hit.point);
                 if (i == 0) { foot = p; footNormal = n; }
                 var side = Vector3.ProjectOnPlane(radial, n).normalized;
@@ -79,16 +116,20 @@ namespace Blackheads.Face
             Neck(4, 3.2f, .4f);
             Neck(5, 3.35f, .55f);
             Neck(6, 48, .55f);
-            Mesh.vertices = vertices;
-            Mesh.normals = shading;
-            Mesh.tangents = directions;
-            Mesh.SetUVs(1, anchors);
-            Mesh.RecalculateBounds();
             return true;
 
             void Neck(int i, float lengthMm, float widthMm) =>
                 Section(Samples + i, foot + footNormal * Wire + stem * (.001f * lengthMm),
                     -across, outward, .001f * widthMm, foot, footNormal);
+        }
+
+        void Upload()
+        {
+            Mesh.vertices = vertices;
+            Mesh.normals = shading;
+            Mesh.tangents = directions;
+            Mesh.SetUVs(1, anchors);
+            Mesh.RecalculateBounds();
         }
 
         void Section(int i, Vector3 p, Vector3 x, Vector3 y, float radius, Vector3 anchor, Vector3 normal)

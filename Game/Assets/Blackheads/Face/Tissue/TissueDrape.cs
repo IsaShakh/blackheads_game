@@ -40,7 +40,7 @@ namespace Blackheads.Face
         public float pressure, lift, peel, frame;
         public float2 velocity;
         public float3x3 rotation;
-        public float3 origin;
+        public float3 origin, approach;
         public bool refresh, free;
 
         public void Execute()
@@ -48,7 +48,7 @@ namespace Blackheads.Face
             if (refresh) Project();
             for (int i = 0; i < samples.Length; i++)
             {
-                float3 p = free ? Airborne(i) : Contact(samples[i]);
+                float3 p = free ? Airborne(i) : Contact(samples[i])+approach;
                 output[i] = new Vertex { position = p };
             }
 

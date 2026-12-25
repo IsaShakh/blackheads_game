@@ -25,7 +25,7 @@ namespace Blackheads.Face
         Vector3 centre;
         Quaternion orientation;
         Vector2 drift;
-        float interruption;
+        float interruption, arrival;
         float contactTime, releaseTime, pressure, lift, releasePressure, releaseHeight, nearClip;
         bool touching, inspecting, marker;
         public bool Visible => cloth && cloth.enabled;
@@ -44,6 +44,7 @@ namespace Blackheads.Face
         internal void Initialize(float radiusMeters = Radius)
         {
             if (Sheet != null || loop.Session == null) return;
+            if (loop.Character != null) surface = loop.Rest;
             tissue = input.GetComponentInChildren<TissueInput>(true);
             if (!tissue) tissue = TissueInput.Attach(input,loop.Session,loop.transform,surface,loop.Camera,radiusMeters);
             Sheet = new TissueSheet(sheet,surface.sharedMesh,loop.Count);
@@ -134,6 +135,8 @@ namespace Blackheads.Face
             // upwards. This keeps both lips of the fold below the free edges.
             var outward = new Vector3(Mathf.Clamp(next.x*48,-.72f,.72f),.37f*side,-1).normalized;
             Vector3 axis = Vector3.Slerp(outward,normal,.46f*(1-side));
+            if (loop.Character != null) axis = Vector3.Slerp(normal,
+                -transform.InverseTransformDirection(loop.Camera.transform.forward),.35f);
             var target = Quaternion.LookRotation(-axis,transform.InverseTransformDirection(loop.Camera.transform.up));
             bool first = !touching;
             if (first)
@@ -142,7 +145,7 @@ namespace Blackheads.Face
                 nearClip = loop.Camera.nearClipPlane;
                 loop.Camera.nearClipPlane = Mathf.Min(.001f,nearClip);
                 cloth.enabled = touching = true;
-                contactTime = 0;
+                contactTime = arrival = 0;
                 centre = next;
                 orientation = target;
             }
@@ -156,6 +159,7 @@ namespace Blackheads.Face
             if (!refresh && !first && !rotate && !moved && drift == Vector2.zero && contactTime >= .38f) return;
             if (rotate) orientation = Quaternion.Slerp(orientation,target,blend);
             centre = Vector3.MoveTowards(centre,next,.052f*dt);
+            arrival += dt;
             contactTime += dt;
             // A fast swipe needs the pad down sooner than a stationary press.
             if (moved) contactTime += dt*drift.magnitude*2;
@@ -164,7 +168,8 @@ namespace Blackheads.Face
             if (Transfer.InFlightNear(centre)) contactTime = Mathf.Min(contactTime,.029f);
             lift = 4.5f*(1-Ease(0,.12f,contactTime));
             pressure = Ease(.12f,.38f,contactTime);
-            if (!first) Transfer.Approach(dt,centre,pressure);
+            if (!first && (loop.Character == null || arrival >= .18f))
+                Transfer.Approach(dt,centre,pressure);
             Draw(first || moved || rotate,0,0);
         }
 
@@ -178,12 +183,13 @@ namespace Blackheads.Face
                 releaseHeight = lift;
             }
             // Source timeline, 24 fps. Release begins at frame 48.
+            arrival += dt;
             float f = 48 + (releaseTime += dt)*24;
             if (f >= 184 || (releasePressure == 0 && Transfer.Count == 0 && f >= 73)) { Hide(); return; }
             drift *= Mathf.Exp(-dt/.065f);
             pressure = releasePressure*(1-Ease(48,64,f));
             lift = Mathf.Lerp(releaseHeight,4.5f,Ease(55,73,f));
-            if (f < 145)
+            if (f < 145 || (loop.Character != null && f >= 158))
                 Draw(false,releasePressure*Ease(48,58,f)*(1-Ease(58,73,f)),f);
             if (f < 70) return;
             inspecting = true;
@@ -191,10 +197,16 @@ namespace Blackheads.Face
             float detail = Transfer.Count == 0 ? 0 : Ease(108,142,f)*(1-Ease(169,182,f));
             var focus = SheetOrigin;
             if (detail > 0) focus = Vector3.Lerp(focus,Transfer.Focus(),detail);
+            if (loop.Character != null) focus -= ExitOffset(f);
             bool fit = loop.Layout != null;
             float wide = fit ? Mathf.Clamp(.075f*loop.Camera.aspect,.034f,.038f) : .043f;
             loop.InspectTissue(focus,blend,Mathf.Lerp(wide,Transfer.Count == 1 ? .009f : .017f,detail),fit);
         }
+
+        // At macro scale the pad is wider than the viewport. Carry the whole
+        // sheet and its attached plugs out of shot before hiding the renderer.
+        Vector3 ExitOffset(float f) =>
+            transform.InverseTransformDirection(loop.Camera.transform.right) * (.048f*Ease(158,183,f));
 
         void Draw(bool refresh, float peel, float f)
         {
@@ -209,7 +221,11 @@ namespace Blackheads.Face
             job.lift = lift;
             job.refresh = refresh;
             job.free = f >= 73;
-            job.origin = job.centre;
+            // Enter from the side above the skin. Use the same offset for
+            // every layer, bound plug and bounds until the sheet is seated.
+            float enter = loop.Character == null ? 0 : 1-Ease(0,.18f,arrival);
+            job.approach = enter*(36*job.right+18*job.axis);
+            job.origin = job.centre+job.approach;
             if (job.free)
             {
                 // A2.0.4 Bend keys are in the sheet's own axes. Direct the
@@ -223,11 +239,18 @@ namespace Blackheads.Face
                 job.rotation = new float3x3(rotation*Vector3.right,rotation*Vector3.back,rotation*Vector3.up);
                 job.origin += height*job.axis + (1.6f*Ease(73,88,f)-9.5f*turn+.85f*settle)*job.right
                     + 2.2f*turn*job.up;
+                if (loop.Character != null)
+                {
+                    // Bring the airborne sheet down into the approved cheek
+                    // band before rotating it towards the portrait camera.
+                    job.origin.y -= Mathf.Max(0,job.origin.y-1)*Ease(74,105,f);
+                    job.origin += (float3)(1000*ExitOffset(f));
+                }
                 job.frame = Mathf.Clamp(f-73,0,72);
             }
             Sheet.Upload();
             if (Transfer.Count > 0) Transfer.Show(material);
-            loop.TissueShadow(centre,(1-Ease(0,7,lift))*(1-Ease(73,92,f)));
+            loop.TissueShadow(centre,(1-Ease(0,7,lift))*(1-Ease(73,92,f))*(1-enter));
         }
 
         static float Ease(float from, float to, float t)

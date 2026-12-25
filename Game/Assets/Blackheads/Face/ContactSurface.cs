@@ -8,7 +8,8 @@ namespace Blackheads.Face
     // retain the imported order. The same edge always gets the same midpoint.
     internal static class ContactSurface
     {
-        public static Mesh Create(Mesh source, PoreMotion[] pores, byte[] visibility, string meshHash, bool dense = false)
+        public static Mesh Create(Mesh source, PoreMotion[] pores, byte[] visibility, string meshHash,
+            bool dense = false, bool local = false, bool portrait = false)
         {
             if (visibility.Length != meshHash.Length + source.vertexCount * 4 ||
                 System.Text.Encoding.ASCII.GetString(visibility, 0, meshHash.Length) != meshHash)
@@ -114,8 +115,29 @@ namespace Blackheads.Face
                 var mid = (v[a] + v[b]) * .5f;
                 if (dense)
                 {
-                    if (sq < .000115f*.000115f) return 0;
-                    Nearest(mid,out float nearest);
+                    float minimum = portrait ? .000048f : .000115f;
+                    if (sq < minimum*minimum) return 0;
+                    int slot = Nearest(mid,out float nearest);
+                    // Resolve the steep Hermite wall through its outer lip even
+                    // at 7.6 mm. Use the same pore refinement in both face modes.
+                    if (portrait && nearest < .00068f*.00068f)
+                    {
+                        float lip = minimum+Mathf.Max(0,Mathf.Sqrt(nearest)-.00051f)*.40f;
+                        if (sq > lip*lip) return sq;
+                    }
+                    // In face mode refine the actual contact region, not every edge
+                    // on the back of the head. Depend only on endpoints, including
+                    // at UV splits. The ramps bound the change in edge length.
+                    if (local)
+                    {
+                        float outside = Mathf.Max(Mathf.Abs(mid.x) - .063f,
+                            Mathf.Max(Mathf.Abs(mid.y - .005f) - .023f, mid.z - .037f));
+                        float contact = .00048f + Mathf.Max(0, outside) * .65f;
+                        float opening = slot < 0 ? float.PositiveInfinity :
+                            .000115f + Mathf.Max(0, Mathf.Sqrt(nearest) - .00042f) * .55f;
+                        float length = Mathf.Min(contact, opening);
+                        return sq > length * length ? sq : 0;
+                    }
                     // Continuous falloff prevents alternating splits of a
                     // sliver straddling a sudden change in target edge size.
                     float limit = Mathf.Max(.000115f,.000115f+(Mathf.Sqrt(nearest)-.00042f)*.55f);

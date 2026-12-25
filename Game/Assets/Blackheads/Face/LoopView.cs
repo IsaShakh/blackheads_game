@@ -17,8 +17,8 @@ namespace Blackheads.Face
         [SerializeField] LoopFeedback feedback;
         [SerializeField] Material skin, wax, metal;
 
-        public enum LayoutMode { GameOnLaunch, Dense, Controls }
-        [Tooltip("Game On Launch — dense in Player and when entering Play directly from Nose. Later Editor loads use the three reference pores.")]
+        public enum LayoutMode { GameOnLaunch, Dense, Controls, Face }
+        [Tooltip("Launch with variant 02. Controls and Dense retain the A2.3 surface.")]
         [SerializeField] LayoutMode mode;
         [SerializeField] TextAsset denseBindings;
         [SerializeField] Material denseMaterial;
@@ -41,6 +41,7 @@ namespace Blackheads.Face
         // Explicit opt-in for programmatic Editor loads (e.g. a truncated
         // table for checking the last extraction). Consumed exactly once.
         public static string EditorLayoutForNextLoad { get; set; }
+        public static bool EditorFaceForNextLoad { get; set; }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void MarkLaunchScene()
         {
@@ -52,7 +53,7 @@ namespace Blackheads.Face
         readonly Mesh[] plugs = new Mesh[3];
         readonly Vector4[] feet = new Vector4[3], caps = new Vector4[3];
         float retreat;
-        Vector3 exitAxis, exitSide;
+        Vector3 exitAxis, exitSide, exitStart;
         FaceBinding face;
         LoopRim rim;
         Mesh display;
@@ -91,7 +92,18 @@ namespace Blackheads.Face
             table = EditorLayoutForNextLoad;
             EditorLayoutForNextLoad = null;
 #endif
-            Initialize(dense || table != null,table);
+            bool fullFace = mode == LayoutMode.Face || (mode == LayoutMode.GameOnLaunch && dense);
+#if UNITY_EDITOR
+            fullFace = (fullFace || EditorFaceForNextLoad) && table == null;
+            EditorFaceForNextLoad = false;
+#endif
+            bool reference = false;
+#if UNITY_STANDALONE_WIN && DEVELOPMENT_BUILD && !UNITY_EDITOR
+            if (System.Array.IndexOf(args,"-denseBench") >= 0 ||
+                System.Array.IndexOf(args,"-legacy") >= 0) fullFace = false;
+            reference = System.Array.IndexOf(args,"-reference") >= 0;
+#endif
+            Initialize(dense || table != null,table,useFace:fullFace,reference:reference);
             BindSession();
         }
 
@@ -102,30 +114,62 @@ namespace Blackheads.Face
         }
 
         // Also used on a disposable instance for offline camera captures.
-        internal void Initialize(bool dense = false, string table = null, bool? merge = null)
+        internal void Initialize(bool dense = false, string table = null, bool? merge = null,
+            bool useFace = false, bool reference = false)
         {
             if (rim != null) return;
             face = FaceBinding.Load(transform, anchors.text, bindings.text);
             if (face.MeshHash != PlugFlight.MeshHash)
                 throw new System.IO.InvalidDataException("Recalculate plug landings for this surface.");
+            if (variantSurface)
+            {
+                variantSurface.transform.parent.gameObject.SetActive(useFace);
+                foreach (var renderer in surface.transform.parent.GetComponentsInChildren<MeshRenderer>())
+                    if (renderer.transform != variantSurface.transform && renderer != fibres) renderer.enabled = !useFace;
+            }
+            if (useFace)
+            {
+                surface.enabled = false;
+                surface = variantSurface;
+                skin = variantSkin;
+                studio = variantLight;
+                dense = true;
+                gates = eligibility.bytes;
+                Physics.SyncTransforms();
+                Character = OpenCharacter();
+                Session = Character.Loop;
+                Layout = Character.Layout;
+                width = .023f;
+                Navigate(Control(2).Position, width, true);
+            }
             rim = new LoopRim(surface);
             skin = new Material(skin);
             wax = new Material(wax);
             metal = new Material(metal);
+            if (useFace)
+            {
+                skin.SetFloat("_Reference",reference ? 1 : 0);
+                metal.SetFloat("_Feather",1);
+                hair = new Material(fibres.sharedMaterial);
+                fibres.sharedMaterial = hair;
+            }
             if (dense)
             {
                 // The imported facial patch ends above the bridge. At launch
                 // keep its upper edge off tall portrait displays. Subsequent
                 // zoom and focus use the same bounds as the control scene.
-                width = Mathf.Clamp(.08666667f*view.aspect,.039f,width);
-                Layout = NoseLayout.Load(surface.sharedMesh,face.MeshHash,table ?? denseBindings.text);
-                Layout.TryCreateSession(out var session);
-                Session = session;
+                if (!useFace)
+                {
+                    width = Mathf.Clamp(.08666667f*view.aspect,.039f,width);
+                    Layout = NoseLayout.Load(surface.sharedMesh,face.MeshHash,table ?? denseBindings.text);
+                    Layout.TryCreateSession(out var session);
+                    Session = session;
+                }
                 pores = new PoreMotion[Layout.Count];
                 for (int i = 1; i <= face.Count; i++)
                 {
-                    face.TryGetTarget(i,out var reference);
-                    reference.Plug.GetComponent<MeshRenderer>().enabled = false;
+                    face.TryGetTarget(i,out var marker);
+                    marker.Plug.GetComponent<MeshRenderer>().enabled = false;
                 }
                 face.TryGetTarget(2,out var tip);
                 var template = new WaxTemplate(tip);
@@ -136,9 +180,12 @@ namespace Blackheads.Face
             }
             else InitializeControls();
             for (int i = 0; i < pores.Length; i++) slots.Add(pores[i].Target.Id,i);
-            display = ContactSurface.Create(surface.sharedMesh, pores, studio.bytes, face.MeshHash,dense);
+            display = ContactSurface.Create(surface.sharedMesh, pores, studio.bytes,
+                useFace ? variantHash : face.MeshHash, dense, useFace && !reference, useFace);
             surface.GetComponent<MeshRenderer>().enabled = false;
             AddMesh(display, skin);
+            // The shader owns motion. No CPU writes to this copy after construction.
+            if (useFace && !reference && Application.isPlaying) display.UploadMeshData(true);
             wire = AddMesh(rim.Mesh, metal);
             wire.enabled = false;
             UpdateCamera();
@@ -215,6 +262,7 @@ namespace Blackheads.Face
             Free(skin);
             Free(wax);
             Free(metal);
+            if (hair) Free(hair);
             rim = null;
 
         }
@@ -227,6 +275,12 @@ namespace Blackheads.Face
 
         void Orbit(Vector2 delta)
         {
+            if (Character != null)
+            {
+                float move = width / Mathf.Max(1,view.pixelWidth);
+                Navigate(destination - new Vector3(delta.x,delta.y,0)*move,width);
+                return;
+            }
             float scale = 120f / Mathf.Max(1, view.pixelWidth);
             yaw = Mathf.Clamp(yaw - delta.x * scale, -60, 60);
             pitch = Mathf.Clamp(pitch + delta.y * scale, -45, 45);
@@ -238,6 +292,7 @@ namespace Blackheads.Face
         void Focus(Vector2 screen)
         {
             if (!surface.Raycast(view.ScreenPointToRay(screen), out var hit, view.farClipPlane)) return;
+            if (Character != null) { Navigate(transform.InverseTransformPoint(hit.point),width); return; }
             pivot = transform.InverseTransformPoint(hit.point);
             UpdateCamera();
         }
@@ -258,7 +313,16 @@ namespace Blackheads.Face
             if (blend <= 0) return;
             float span = Mathf.Lerp(width, inspectionWidth, blend);
             float distance = Mathf.Min(.146f, span / .4f);
-            if (fitPatch)
+            if (Character != null)
+            {
+                // The inspected pad sits up to 35 mm in front of the rest
+                // mesh. Budget extra field for the more distant background.
+                float inspection = Mathf.Min(.016f,Mathf.Min(.024f*view.aspect,inspectionWidth));
+                span = Mathf.Lerp(width,inspection,blend);
+                centre.y = Mathf.Min(centre.y,.018f-.72f*inspection/view.aspect);
+                distance = .116f;
+            }
+            else if (fitPatch)
             {
                 // In the inspection pose the sheet is 30 mm closer than the
                 // skin. Reduce perspective on the background and keep the
@@ -281,7 +345,7 @@ namespace Blackheads.Face
         void UpdateCamera()
         {
             lastAspect = view.aspect;
-            float distance = Mathf.Min(.146f, width / .4f);
+            float distance = Character != null ? .116f : Mathf.Min(.146f, width / .4f);
             var rotation = transform.rotation * Quaternion.Euler(pitch, yaw, 0);
             view.transform.SetPositionAndRotation(transform.TransformPoint(pivot) - rotation * Vector3.forward * distance, rotation);
             view.fieldOfView = Camera.FocalLengthToFieldOfView(distance, width / lastAspect);
@@ -293,9 +357,20 @@ namespace Blackheads.Face
             if (phase == Phase.Canceled || phase == Phase.Ended)
             {
                 var pore = selected > 0 ? Pore(selected) : null;
-                bool lift = phase == Phase.Ended && touching && pore != null && pore.Detached && !pore.Landed;
+                bool lift = phase == Phase.Ended && touching;
                 Release();
-                if (lift)
+                if (lift && Character != null)
+                {
+                    // Start at the current wire transform. The release clock
+                    // is independent of when the plug detached or landed.
+                    retreat = .000001f;
+                    exitStart = wire.transform.localPosition;
+                    exitAxis = axis;
+                    float side = point.x < 0 ? -1 : 1;
+                    exitSide = transform.InverseTransformDirection(
+                        (view.transform.right*side-view.transform.up*.55f)*(width+.007f));
+                }
+                else if (lift && pore != null && pore.Detached && !pore.Landed)
                 {
                     retreat = pore.SinceDetach + .000001f;
                     exitAxis = axis;
@@ -310,6 +385,7 @@ namespace Blackheads.Face
             var ray = view.ScreenPointToRay(screen);
             if (!surface.Raycast(ray, out var hit, view.farClipPlane)) { Release(); return; }
 
+            if (Character != null && !Allowed(hit.triangleIndex)) { Release(); return; }
             int id = Layout == null ? face.Pick(surface,ray,PickRadius)
                 : Layout.TryPick(surface,ray,PickRadius,out var picked) ? picked.Id : 0;
             var next = transform.InverseTransformPoint(hit.point);
@@ -323,13 +399,26 @@ namespace Blackheads.Face
                 next = Vector3.Lerp(next, target.Position, alignment);
                 normal = Vector3.Slerp(normal, target.Normal, alignment);
             }
-            if (!rim.Fit(next, normal)) { Release(); return; }
+            bool adapt = Character != null;
+#if UNITY_EDITOR
+            adapt &= !OriginalSeat;
+#endif
+            bool seated = adapt ? rim.Seat(next,ref normal) : rim.Fit(next,normal);
+            if (!seated) { Release(); return; }
             if (touching)
             {
-                path += Vector3.Distance(point, next);
+                float travel = Vector3.Distance(point, next);
+                path += travel;
+                // When a ray crosses a silhouette, its first intersection can
+                // jump to another layer. Rebuild pressure at the new support
+                // instead of teleporting a fully pressed dent across the gap.
+                if (Character != null && travel > .0005f && Mathf.Abs(point.z-next.z) > .9f*travel)
+                    Pressure *= 1-Mathf.SmoothStep(0,1,(travel-.0005f)/.0007f);
                 // Preserve intermediate target changes even between two frames.
                 if (selected != id) Session.Step(id, Session.LastStep.Pressure, 0, false);
             }
+            if (Character != null && !touching && (point-next).sqrMagnitude > .0005f*.0005f)
+                Pressure = 0;
             selected = id;
             retreat = 0;
             touching = wire.enabled = true;
@@ -373,7 +462,8 @@ namespace Blackheads.Face
 
         internal void Tick(float seconds)
         {
-            if (zoom != 1 || lastAspect != view.aspect)
+            if (Character != null) MoveCamera(seconds);
+            else if (zoom != 1 || lastAspect != view.aspect)
             {
                 width = Mathf.Clamp(width / zoom, CloseWidth, .064f);
                 zoom = 1;
@@ -428,7 +518,15 @@ namespace Blackheads.Face
                 Free(previous.gameObject);
             }
             Session.Stepped -= Apply;
-            Session = Session.CreateRestarted();
+            if (Character != null)
+            {
+                var zone = Character.ActiveZoneId;
+                Character = OpenCharacter();
+                Character.SelectZone(zone);
+                Session = Character.Loop;
+                Layout = Character.Layout;
+            }
+            else Session = Session.CreateRestarted();
             if (isActiveAndEnabled || !Application.isPlaying) Session.Stepped += Apply;
             foreach (var p in pores) p.Reset();
             Pressure = retreat = path = held = 0;
@@ -491,8 +589,10 @@ namespace Blackheads.Face
             {
                 float rise = Mathf.SmoothStep(0,1,retreat*60/7);
                 float slide = Mathf.SmoothStep(0,1,(retreat*60-4)/9);
-                wire.transform.localPosition = exitAxis*(.004f*rise+.002f*slide)+exitSide*slide;
-                wire.enabled = retreat < 13f/60 && input.Router.Mode == GestureMode.Tool &&
+                wire.transform.localPosition = Character == null
+                    ? exitAxis*(.004f*rise+.002f*slide)+exitSide*slide
+                    : exitStart+exitAxis*(.004f*rise)+exitSide*Mathf.SmoothStep(0,1,(retreat-.04f)/.26f);
+                wire.enabled = retreat < (Character == null ? 13f/60 : .30f) && input.Router.Mode == GestureMode.Tool &&
                     input.Router.SelectedTool == ToolKind.Loop;
                 if (!wire.enabled) retreat = 0;
             }
@@ -502,6 +602,7 @@ namespace Blackheads.Face
             SetContact(skin);
             SetContact(wax);
             SetContact(metal);
+            if (hair) SetContact(hair);
             void SetContact(Material material)
             {
                 material.SetVector("_Contact", contact);

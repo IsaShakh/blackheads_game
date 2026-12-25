@@ -5,13 +5,14 @@ using System.Numerics;
 
 namespace Blackheads.Session
 {
-    public enum PlugState { InPore, PartiallyExtracted, Loose, OnTissue }
+    public enum PlugState { InPore, PartiallyExtracted, Loose, OnTissue, OnSpatula }
 
     // Only the selected pore advances. All contacts share one score and feedback path.
     public sealed class LoopSession
     {
         private readonly Dictionary<int, LoopState> pores = new();
         private readonly TissueSweep tissue = new();
+        private readonly HashSet<int> onSpatula = new();
         private readonly List<SessionEvent> journal = new();
         private readonly Stopwatch clock = new();
         private LoopState active;
@@ -44,7 +45,7 @@ namespace Blackheads.Session
         public int? LayoutSeed { get; }
         public int RemainingCount => InitialCount - Score;
         public int LooseCount => Score - CollectedCount;
-        public int CollectedCount => tissue.CollectedCount;
+        public int CollectedCount => tissue.CollectedCount + onSpatula.Count;
         public int LastDetachedId { get; private set; }
         public int LastCollectedId { get; private set; }
         public long ElapsedMilliseconds => clock.ElapsedMilliseconds;
@@ -84,6 +85,7 @@ namespace Blackheads.Session
             if (!pores.TryGetValue(poreId, out var pore)) return null;
             if (pore.Detached == null)
                 return pore.Progress > 0 ? PlugState.PartiallyExtracted : PlugState.InPore;
+            if (onSpatula.Contains(poreId)) return PlugState.OnSpatula;
             return tissue.IsCollected(poreId) ? PlugState.OnTissue : PlugState.Loose;
         }
 
@@ -91,7 +93,7 @@ namespace Blackheads.Session
         public bool TryTrackPlug(int poreId, Vector3 position)
         {
             if (!pores.TryGetValue(poreId, out var pore) || pore.Detached == null) return false;
-            return tissue.TryTrack(pore.Detached, position);
+            return !onSpatula.Contains(poreId) && tissue.TryTrack(pore.Detached, position);
         }
 
         // Visibility must use the latest landing point, not the original pore anchor.
@@ -111,6 +113,34 @@ namespace Blackheads.Session
             return hits;
         }
 
+        // The blade extracts and holds the plug in the same contact. No flight or loose pickup.
+        public bool TryScrape(int poreId)
+        {
+            if (!pores.TryGetValue(poreId, out var pore) || pore.IsCleared) return false;
+            pore.Detach();
+            CreditDetachment(poreId);
+            onSpatula.Add(poreId);
+            LastCollectedId = poreId;
+            Record(SessionEventKind.Collected, poreId);
+            RequestFeedback();
+            if (IsComplete) Completed?.Invoke(poreId);
+            return true;
+        }
+
+        private void CreditDetachment(int poreId)
+        {
+            Score++;
+            LastDetachedId = poreId;
+            Record(SessionEventKind.Detached, poreId);
+            if (IsComplete) Record(SessionEventKind.Completed, poreId);
+        }
+
+        private void RequestFeedback()
+        {
+            if (SoundEnabled) SoundRequested?.Invoke();
+            if (HapticsEnabled) HapticRequested?.Invoke();
+        }
+
         public LoopResult Step(int poreId, float pressure, float seconds, bool cancelled, float alignment = 1)
         {
             // A miss goes through LoopState's normal miss path, including skin pressure.
@@ -124,13 +154,9 @@ namespace Blackheads.Session
             bool completedThisStep = false;
             if (result.DetachedThisStep)
             {
-                Score++;
+                CreditDetachment(result.PoreId);
                 completedThisStep = IsComplete;
-                LastDetachedId = result.PoreId;
-                Record(SessionEventKind.Detached, result.PoreId);
-                if (completedThisStep) Record(SessionEventKind.Completed, result.PoreId);
-                if (SoundEnabled) SoundRequested?.Invoke();
-                if (HapticsEnabled) HapticRequested?.Invoke();
+                RequestFeedback();
             }
             Stepped?.Invoke(result);
             // Completion is a notification. The last loose plug can still land and be collected.

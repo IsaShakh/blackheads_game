@@ -104,6 +104,7 @@ namespace Blackheads.Gestures
 
         private const float MinNormalDot = .7f;
         private readonly Mesh rest;
+        internal Mesh RestMesh => rest;
         private readonly int? seed;
         private readonly Target[] targets;
         public int Count => targets.Length;

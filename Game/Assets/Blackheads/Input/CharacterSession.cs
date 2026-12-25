@@ -92,7 +92,8 @@ namespace Blackheads.Gestures
                 switch (Loop.GetPlugState(id))
                 {
                     case PlugState.Loose: loose++; break;
-                    case PlugState.OnTissue: collected++; break;
+                    case PlugState.OnTissue:
+                    case PlugState.OnSpatula: collected++; break;
                 }
             }
             return new ZoneProgress(ids.Length, loose + collected, collected);

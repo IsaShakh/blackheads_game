@@ -36,7 +36,7 @@ namespace Blackheads.Face
             for (int i = 0; i < loop.Count; ++i)
             {
                 var pore = loop.At(i);
-                if (pore.Detached && !pore.Landed && (pore.Target.Position-point).sqrMagnitude < .015f*.015f)
+                if (pore.Detached && !pore.Carried && !pore.Landed && (pore.Target.Position-point).sqrMagnitude < .015f*.015f)
                     return true;
             }
             return false;

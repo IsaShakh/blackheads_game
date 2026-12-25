@@ -131,6 +131,15 @@ namespace Blackheads.Face
             progress = result.Progress;
         }
 
+        // The same mesh moves directly onto the blade. No loose flight or
+        // landing is registered with the tissue, even after a partial press.
+        internal void Scrape()
+        {
+            Detached = Carried = Changed = true;
+            Phase = progress = 1;
+            Show(false);
+        }
+
         internal void Advance(float dt, float force)
         {
             if (!Detached)

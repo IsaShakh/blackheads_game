@@ -47,6 +47,7 @@ namespace Blackheads.Face
             if (loop.Character != null) surface = loop.Rest;
             tissue = input.GetComponentInChildren<TissueInput>(true);
             if (!tissue) tissue = TissueInput.Attach(input,loop.Session,loop.transform,surface,loop.Camera,radiusMeters);
+            loop.AttachBlade();
             Sheet = new TissueSheet(sheet,surface.sharedMesh,loop.Count);
             Transfer = new TissueTransfer(loop,Sheet,surface,tissue);
             var obj = new GameObject(Sheet.Mesh.name);
@@ -69,6 +70,7 @@ namespace Blackheads.Face
         void LateUpdate()
         {
             Tick(Time.deltaTime);
+            loop.Blade?.Draw(Time.deltaTime);
             loop.Submit();
         }
 

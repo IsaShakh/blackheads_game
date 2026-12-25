@@ -155,6 +155,17 @@ namespace Blackheads.Gestures
             RefreshButtons();
         }
 
+        internal void RemoveToolChoice(ToolKind tool)
+        {
+            foreach (var entry in toolChoices)
+            {
+                if (entry.Value != tool) continue;
+                toolChoices.Remove(entry.Key);
+                if (entry.Key) Destroy(entry.Key.gameObject);
+                break;
+            }
+        }
+
         internal void RemoveToolChoices()
         {
             foreach (var button in toolChoices.Keys)

@@ -74,6 +74,12 @@ namespace Blackheads.Session
 
         internal void ResetResistance() => preload = 0;
 
+        internal void Detach()
+        {
+            Progress = 1;
+            Detached = new DetachedPlug(PoreId, lengthMeters);
+        }
+
         public LoopResult Step(int poreId, float pressure, float deltaSeconds, bool cancelled)
         {
             // Zero means skin outside the pore. It still receives pressure.
@@ -100,7 +106,7 @@ namespace Blackheads.Session
             // Preserve partial extraction on release. The last part slides out faster.
             travel = Math.Min(1, travel + effort / travelSeconds);
             Progress = (float)(travel * (0.7 + 0.3 * travel));
-            if (IsCleared) Detached = new DetachedPlug(PoreId, lengthMeters);
+            if (IsCleared) Detach();
             return new LoopResult(PoreId, pressure, Progress, IsCleared);
         }
     }

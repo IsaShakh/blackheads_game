@@ -1,0 +1,429 @@
+{
+  "platform": "EditMode",
+  "unity": "6000.3.31f1",
+  "passed": 105,
+  "result": "Passed",
+  "seconds": 4.1996333,
+  "cases": {
+    "Blackheads.Tests.FaceBindingTests.ForcedReimportPreservesEveryBinding": {
+      "result": "Passed",
+      "seconds": 0.377599
+    },
+    "Blackheads.Tests.FaceBindingTests.PicksVisibleIdsAfterMovingHeadAndReorderingChildren(0)": {
+      "result": "Passed",
+      "seconds": 0.131037
+    },
+    "Blackheads.Tests.FaceBindingTests.PicksVisibleIdsAfterMovingHeadAndReorderingChildren(45)": {
+      "result": "Passed",
+      "seconds": 0.077558
+    },
+    "Blackheads.Tests.FaceBindingTests.PicksVisibleIdsAfterMovingHeadAndReorderingChildren(60)": {
+      "result": "Passed",
+      "seconds": 0.029918
+    },
+    "Blackheads.Tests.FaceBindingTests.RebuildFindsNewTriangleNumbersForAllThreeControlHits": {
+      "result": "Passed",
+      "seconds": 0.100485
+    },
+    "Blackheads.Tests.FaceBindingTests.ReferenceHasSavedBindings": {
+      "result": "Passed",
+      "seconds": 0.084209
+    },
+    "Blackheads.Tests.FaceBindingTests.RejectsChangedUnityMeshEvenAwayFromTargets(\"indices\")": {
+      "result": "Passed",
+      "seconds": 0.072459
+    },
+    "Blackheads.Tests.FaceBindingTests.RejectsChangedUnityMeshEvenAwayFromTargets(\"position\")": {
+      "result": "Passed",
+      "seconds": 0.021876
+    },
+    "Blackheads.Tests.FaceBindingTests.RejectsChangedUnityMeshEvenAwayFromTargets(\"uv\")": {
+      "result": "Passed",
+      "seconds": 0.018496
+    },
+    "Blackheads.Tests.FaceBindingTests.RejectsChangedUnityMeshEvenAwayFromTargets(\"normal\")": {
+      "result": "Passed",
+      "seconds": 0.018743
+    },
+    "Blackheads.Tests.FaceBindingTests.RejectsDifferentSourceVersion": {
+      "result": "Passed",
+      "seconds": 0.000792
+    },
+    "Blackheads.Tests.FaceBindingTests.RejectsExcludedZonesAndIncorrectControlData": {
+      "result": "Passed",
+      "seconds": 0.035716
+    },
+    "Blackheads.Tests.FaceBindingTests.RejectsOccludedTipEvenWhenFrontSurfaceIsCloseAndParallel": {
+      "result": "Passed",
+      "seconds": 0.0681
+    },
+    "Blackheads.Tests.FaceBindingTests.RejectsWrongNormalsUvAndDuplicateMarkers": {
+      "result": "Passed",
+      "seconds": 0.064707
+    },
+    "Blackheads.Tests.FaceBindingTests.RestoresThreeIndependentTargetsFromImportedCorners": {
+      "result": "Passed",
+      "seconds": 0.036838
+    },
+    "Blackheads.Tests.FaceBindingTests.ReversedTriangleCannotBindThroughTheSkin": {
+      "result": "Passed",
+      "seconds": 0.037784
+    },
+    "Blackheads.Tests.NoseSceneTests.SharedSceneReferencesToolsAndImportedFace": {
+      "result": "Passed",
+      "seconds": 0.026554
+    },
+    "Blackheads.Tests.NoseSceneTests.SkinIncludesContactInAllPasses": {
+      "result": "Passed",
+      "seconds": 0.00359
+    },
+    "Blackheads.Tests.NoseSceneTests.StudioVisibilityMatchesTheImportedMeshAndRejectsOtherVersions": {
+      "result": "Passed",
+      "seconds": 0.022872
+    },
+    "Blackheads.Tests.PlugFlightTests.LandingDataMatchesTheAcceptedNose": {
+      "result": "Passed",
+      "seconds": 0.000384
+    },
+    "Blackheads.Tests.PlugFlightTests.ReferenceSupportAndImpactPivot(1)": {
+      "result": "Passed",
+      "seconds": 0.002875
+    },
+    "Blackheads.Tests.PlugFlightTests.ReferenceSupportAndImpactPivot(2)": {
+      "result": "Passed",
+      "seconds": 0.000239
+    },
+    "Blackheads.Tests.PlugFlightTests.ReferenceSupportAndImpactPivot(3)": {
+      "result": "Passed",
+      "seconds": 0.000231
+    },
+    "Blackheads.Tests.PortraitImportTests.ExclusionsOverrideTextureAtEveryTriangle": {
+      "result": "Passed",
+      "seconds": 0.043168
+    },
+    "Blackheads.Tests.PortraitImportTests.ImportedScaleOrderAndLightMatchCollider": {
+      "result": "Passed",
+      "seconds": 0.107617
+    },
+    "Blackheads.Tests.PortraitImportTests.SkinAndHairHaveNoMissingMapsOrShaderErrors": {
+      "result": "Passed",
+      "seconds": 0.372428
+    },
+    "Blackheads.Tests.TissueAssetTests.RegistrationIsOnWorkingPanelOfOneClosedSheet": {
+      "result": "Passed",
+      "seconds": 0.090233
+    },
+    "Blackheads.Tests.TissueAssetTests.SceneIncludesOneOpaqueFabricMaterialWithLinearRepeatingFibres": {
+      "result": "Passed",
+      "seconds": 0.018997
+    },
+    "Blackheads.Tests.LoopReplayTests.DuplicatePoreIdsAreRejected": {
+      "result": "Passed",
+      "seconds": 0.000527
+    },
+    "Blackheads.Tests.LoopReplayTests.IndependentChannelsOnlyFireOnDetachment(True,True)": {
+      "result": "Passed",
+      "seconds": 0.000564
+    },
+    "Blackheads.Tests.LoopReplayTests.IndependentChannelsOnlyFireOnDetachment(False,True)": {
+      "result": "Passed",
+      "seconds": 3.9e-05
+    },
+    "Blackheads.Tests.LoopReplayTests.IndependentChannelsOnlyFireOnDetachment(True,False)": {
+      "result": "Passed",
+      "seconds": 3e-05
+    },
+    "Blackheads.Tests.LoopReplayTests.IndependentChannelsOnlyFireOnDetachment(False,False)": {
+      "result": "Passed",
+      "seconds": 2.8e-05
+    },
+    "Blackheads.Tests.LoopReplayTests.LeavingAPoreResetsResistanceEvenWithoutAnElapsedFrame(2)": {
+      "result": "Passed",
+      "seconds": 0.000356
+    },
+    "Blackheads.Tests.LoopReplayTests.LeavingAPoreResetsResistanceEvenWithoutAnElapsedFrame(0)": {
+      "result": "Passed",
+      "seconds": 3.8e-05
+    },
+    "Blackheads.Tests.LoopReplayTests.LeavingAPoreResetsResistanceEvenWithoutAnElapsedFrame(99)": {
+      "result": "Passed",
+      "seconds": 2.5e-05
+    },
+    "Blackheads.Tests.LoopReplayTests.RecordedHoldDetachesTipOnceAtBothFrameRates": {
+      "result": "Passed",
+      "seconds": 0.002059
+    },
+    "Blackheads.Tests.LoopReplayTests.ThreePoresKeepTheirOwnProgressAndShareOneScore(30)": {
+      "result": "Passed",
+      "seconds": 0.001362
+    },
+    "Blackheads.Tests.LoopReplayTests.ThreePoresKeepTheirOwnProgressAndShareOneScore(60)": {
+      "result": "Passed",
+      "seconds": 0.000991
+    },
+    "Blackheads.Tests.LoopSessionRestartTests.RestartDropsPartialLooseAndCollectedStateButKeepsPoreSettings": {
+      "result": "Passed",
+      "seconds": 0.004205
+    },
+    "Blackheads.Tests.LoopSessionRestartTests.SinglePoreCompletesAfterStepAndLastPickupDoesNotRepeatIt": {
+      "result": "Passed",
+      "seconds": 0.000852
+    },
+    "Blackheads.Tests.LoopStateTests.CancellationDropsPressureEvenOnPotentialDetachmentFrame": {
+      "result": "Passed",
+      "seconds": 0.00026
+    },
+    "Blackheads.Tests.LoopStateTests.HardnessDelaysStartAndDepthIncreasesTravelTime": {
+      "result": "Passed",
+      "seconds": 0.000187
+    },
+    "Blackheads.Tests.LoopStateTests.HoldingAndRepeatingOnClearedPoreDetachesOnlyOnce(30)": {
+      "result": "Passed",
+      "seconds": 0.000307
+    },
+    "Blackheads.Tests.LoopStateTests.HoldingAndRepeatingOnClearedPoreDetachesOnlyOnce(60)": {
+      "result": "Passed",
+      "seconds": 0.000212
+    },
+    "Blackheads.Tests.LoopStateTests.MissCanPressSkinButNeverExtracts(0)": {
+      "result": "Passed",
+      "seconds": 0.000166
+    },
+    "Blackheads.Tests.LoopStateTests.MissCanPressSkinButNeverExtracts(3)": {
+      "result": "Passed",
+      "seconds": 3.6e-05
+    },
+    "Blackheads.Tests.LoopStateTests.PressureIsBoundedAndInvalidTimeCannotAdvanceExtraction": {
+      "result": "Passed",
+      "seconds": 0.000163
+    },
+    "Blackheads.Tests.LoopStateTests.ReleasingOrMissingCannotStoreUpInitialResistance(0,1.0f)": {
+      "result": "Passed",
+      "seconds": 0.000184
+    },
+    "Blackheads.Tests.LoopStateTests.ReleasingOrMissingCannotStoreUpInitialResistance(2,0.0f)": {
+      "result": "Passed",
+      "seconds": 3e-05
+    },
+    "Blackheads.Tests.LoopStateTests.SamePressAtThirtyAndSixtyHertzDetachesWithinOneSlowFrame": {
+      "result": "Passed",
+      "seconds": 0.000172
+    },
+    "Blackheads.Tests.PlugLifecycleTests.LatestPositionsAndVisibilityDetermineWhichPlugsMoveToTheTissue": {
+      "result": "Passed",
+      "seconds": 0.000415
+    },
+    "Blackheads.Tests.PlugLifecycleTests.MissesAndUnregisteredIdsCannotPlaceTheActivePlug": {
+      "result": "Passed",
+      "seconds": 0.000217
+    },
+    "Blackheads.Tests.PlugLifecycleTests.OnlyDetachmentScoresAcrossTheWholeLifecycle": {
+      "result": "Passed",
+      "seconds": 0.001035
+    },
+    "Blackheads.Tests.PlugLifecycleTests.SessionsWithTheSamePoreIdCollectIndependently": {
+      "result": "Passed",
+      "seconds": 0.000264
+    },
+    "Blackheads.Tests.PoreLayoutTests.AttemptLimitReturnsJustThePlacedSites": {
+      "result": "Passed",
+      "seconds": 0.001708
+    },
+    "Blackheads.Tests.PoreLayoutTests.CollinearVerticesNeverGenerateSitesRegardlessOfIndexOrder": {
+      "result": "Passed",
+      "seconds": 0.000263
+    },
+    "Blackheads.Tests.PoreLayoutTests.EmptyMaskConsumesOnlyTheGivenBudget": {
+      "result": "Passed",
+      "seconds": 0.000154
+    },
+    "Blackheads.Tests.PoreLayoutTests.HigherDensityKeepsExistingSitesAndChangingSeedMovesThem": {
+      "result": "Passed",
+      "seconds": 0.012305
+    },
+    "Blackheads.Tests.PoreLayoutTests.NoAreaOrNoWorkSkipsTheMask": {
+      "result": "Passed",
+      "seconds": 0.000183
+    },
+    "Blackheads.Tests.PoreLayoutTests.PatchSmallerThanSpacingReturnsOnlyOneSiteAcrossBothFaces": {
+      "result": "Passed",
+      "seconds": 0.000204
+    },
+    "Blackheads.Tests.PoreLayoutTests.RejectsIncompleteFacesBadIndicesAndNonFiniteGeometryBeforeSampling": {
+      "result": "Passed",
+      "seconds": 0.000616
+    },
+    "Blackheads.Tests.PoreLayoutTests.RejectsInvalidLimitsAndMissingMask": {
+      "result": "Passed",
+      "seconds": 0.000816
+    },
+    "Blackheads.Tests.PoreLayoutTests.ReplaysMaskedLayoutWithValidBindingsAndSpacingAcrossFaces(430)": {
+      "result": "Passed",
+      "seconds": 0.008258
+    },
+    "Blackheads.Tests.PoreLayoutTests.ReplaysMaskedLayoutWithValidBindingsAndSpacingAcrossFaces(600)": {
+      "result": "Passed",
+      "seconds": 0.016836
+    },
+    "Blackheads.Tests.PoreLayoutTests.SamplesByThreeDimensionalAreaAndUniformlyInsideEachTriangle": {
+      "result": "Passed",
+      "seconds": 0.002676
+    },
+    "Blackheads.Tests.PoreLayoutTests.SpacingIncludesDepthOnTwoOverlappingProjections": {
+      "result": "Passed",
+      "seconds": 0.001098
+    },
+    "Blackheads.Tests.SessionJournalTests.EventsPreserveOrderAndCountsThroughLastDetachmentAndGroupPickup": {
+      "result": "Passed",
+      "seconds": 0.002545
+    },
+    "Blackheads.Tests.SessionJournalTests.RestartKeepsOnlyActualTargetCountAndStartsItsOwnTimeline": {
+      "result": "Passed",
+      "seconds": 0.000417
+    },
+    "Blackheads.Tests.TissueSweepTests.DiagonalEdgeMatchesSplitStrokeAndRejectsTheNextFloatOutside(0.002f)": {
+      "result": "Passed",
+      "seconds": 0.000463
+    },
+    "Blackheads.Tests.TissueSweepTests.DiagonalEdgeMatchesSplitStrokeAndRejectsTheNextFloatOutside(0.004f)": {
+      "result": "Passed",
+      "seconds": 4.6e-05
+    },
+    "Blackheads.Tests.TissueSweepTests.DiagonalEdgeMatchesSplitStrokeAndRejectsTheNextFloatOutside(0.0045f)": {
+      "result": "Passed",
+      "seconds": 4.5e-05
+    },
+    "Blackheads.Tests.TissueSweepTests.DiagonalStrokeUsesDepthAndSkipsHiddenSideOfFold": {
+      "result": "Passed",
+      "seconds": 0.00034
+    },
+    "Blackheads.Tests.TissueSweepTests.FastStrokeCollectsOnlyTheEdgeHitOnceWithoutAnotherExtraction": {
+      "result": "Passed",
+      "seconds": 0.000942
+    },
+    "Blackheads.Tests.TissueSweepTests.InvalidSamplesDoNotConsumeThePlug": {
+      "result": "Passed",
+      "seconds": 0.000441
+    },
+    "Blackheads.Tests.TissueSweepTests.MovingLoosePlugUpdatesPositionButCannotRestoreCollectedId": {
+      "result": "Passed",
+      "seconds": 0.00019
+    },
+    "Blackheads.Tests.TissueSweepTests.OnlyDetachedPlugsCanBeTracked": {
+      "result": "Passed",
+      "seconds": 0.000204
+    },
+    "Blackheads.Tests.TissueSweepTests.SplittingTheStrokeAcrossFramesKeepsTheSameIds": {
+      "result": "Passed",
+      "seconds": 0.000282
+    },
+    "Blackheads.Tests.TissueSweepTests.StrokeIncludesEndCapsButNotTheExtendedLine": {
+      "result": "Passed",
+      "seconds": 0.000362
+    },
+    "Blackheads.Tests.TissueSweepTests.ZeroRadiusIncludesOnlyPointsOnTheAsymmetricStroke": {
+      "result": "Passed",
+      "seconds": 0.000155
+    },
+    "Blackheads.Tests.FaceScaleTests.AnchorsMatchVisibleSurface": {
+      "result": "Passed",
+      "seconds": 0.010501
+    },
+    "Blackheads.Tests.FaceScaleTests.MapsMatchSource(\"Albedo\")": {
+      "result": "Passed",
+      "seconds": 0.081586
+    },
+    "Blackheads.Tests.FaceScaleTests.MapsMatchSource(\"Normal\")": {
+      "result": "Passed",
+      "seconds": 0.125027
+    },
+    "Blackheads.Tests.FaceScaleTests.MapsMatchSource(\"Surface\")": {
+      "result": "Passed",
+      "seconds": 0.083746
+    },
+    "Blackheads.Tests.FaceScaleTests.MapsMatchSource(\"Zones\")": {
+      "result": "Passed",
+      "seconds": 0.034292
+    },
+    "Blackheads.Tests.FaceScaleTests.MapsMatchSource(\"MicroHeight\")": {
+      "result": "Passed",
+      "seconds": 0.012253
+    },
+    "Blackheads.Tests.FaceScaleTests.ReimportPreservesMesh": {
+      "result": "Passed",
+      "seconds": 0.07842
+    },
+    "Blackheads.Tests.FaceScaleTests.RestSurfaceMatchesBlender": {
+      "result": "Passed",
+      "seconds": 0.007104
+    },
+    "Blackheads.Tests.FaceScaleTests.TenMillimetresInImportedModel": {
+      "result": "Passed",
+      "seconds": 0.000783
+    },
+    "Blackheads.Tests.NoseLayoutTests.BudgetFor424Of430CountsOnlyPlacedPoresAndPickupDoesNotClearAnother": {
+      "result": "Passed",
+      "seconds": 0.744773
+    },
+    "Blackheads.Tests.NoseLayoutTests.CannotReuseBindingsAfterMeshChanges": {
+      "result": "Passed",
+      "seconds": 0.064562
+    },
+    "Blackheads.Tests.NoseLayoutTests.EmptyMaskSpendsOnlyTheBudgetAndAddsNoControls": {
+      "result": "Passed",
+      "seconds": 0.064888
+    },
+    "Blackheads.Tests.NoseLayoutTests.FingerprintMatchesAcceptedImportedNose": {
+      "result": "Passed",
+      "seconds": 0.028346
+    },
+    "Blackheads.Tests.NoseLayoutTests.InvalidBindingsCannotBecomeExtraTargets": {
+      "result": "Passed",
+      "seconds": 0.00382
+    },
+    "Blackheads.Tests.NoseLayoutTests.SavedLayoutClearsAndRestartsWithAll430Ids": {
+      "result": "Passed",
+      "seconds": 0.004208
+    },
+    "Blackheads.Tests.NoseLayoutTests.SavedLayoutRepeatsWithDistinctSpacedBindingsInsideNoseMask": {
+      "result": "Passed",
+      "seconds": 0.782511
+    },
+    "Blackheads.Tests.PerformanceRunTests.FramesExactlyAtTheLimitAreNotLong(30,1200)": {
+      "result": "Passed",
+      "seconds": 0.027735
+    },
+    "Blackheads.Tests.PerformanceRunTests.FramesExactlyAtTheLimitAreNotLong(60,2400)": {
+      "result": "Passed",
+      "seconds": 0.00159
+    },
+    "Blackheads.Tests.PerformanceRunTests.InterruptedRunRestoresLimitAndCannotProduceACompleteFile": {
+      "result": "Passed",
+      "seconds": 0.000374
+    },
+    "Blackheads.Tests.PerformanceRunTests.OrdinaryBuildDoesNotRecordOrChangeFrameRate": {
+      "result": "Passed",
+      "seconds": 0.004563
+    },
+    "Blackheads.Tests.PerformanceRunTests.WindowsUseRealIntervalsNearestRankAndPeakBetweenMinutes": {
+      "result": "Passed",
+      "seconds": 0.002345
+    },
+    "Blackheads.Tests.ProjectSettingsTests.MobileOrientationIsPortrait": {
+      "result": "Passed",
+      "seconds": 0.000423
+    },
+    "Blackheads.Tests.ProjectSettingsTests.MobileRenderersUseUniversalForward": {
+      "result": "Passed",
+      "seconds": 0.000863
+    },
+    "Blackheads.Tests.ToolsPrefabTests.InputTestExercisesTheSharedToolsPrefab": {
+      "result": "Passed",
+      "seconds": 0.028514
+    },
+    "Blackheads.Tests.ToolsPrefabTests.ToolsOwnsInputAndUiWithoutTestSceneObjects": {
+      "result": "Passed",
+      "seconds": 0.001864
+    }
+  }
+}

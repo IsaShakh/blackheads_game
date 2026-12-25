@@ -1,0 +1,13 @@
+{
+  "samples": 625956,
+  "wrongOwner": 82,
+  "unsafePngOnly": 674,
+  "accepted": 91202,
+  "unsafeAccepted": 0,
+  "owners": [
+    177990,
+    10075,
+    10316,
+    10271
+  ]
+}

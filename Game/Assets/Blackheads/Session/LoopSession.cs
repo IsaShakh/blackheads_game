@@ -5,14 +5,14 @@ using System.Numerics;
 
 namespace Blackheads.Session
 {
-    public enum PlugState { InPore, PartiallyExtracted, Loose, OnTissue, OnSpatula }
+    public enum PlugState { InPore, PartiallyExtracted, Loose, OnTissue, OnSpatula, InReservoir }
 
     // Only the selected pore advances. All contacts share one score and feedback path.
     public sealed class LoopSession
     {
         private readonly Dictionary<int, LoopState> pores = new();
         private readonly TissueSweep tissue = new();
-        private readonly HashSet<int> onSpatula = new();
+        private readonly Dictionary<int, PlugState> retained = new();
         private readonly List<SessionEvent> journal = new();
         private readonly Stopwatch clock = new();
         private LoopState active;
@@ -45,7 +45,7 @@ namespace Blackheads.Session
         public int? LayoutSeed { get; }
         public int RemainingCount => InitialCount - Score;
         public int LooseCount => Score - CollectedCount;
-        public int CollectedCount => tissue.CollectedCount + onSpatula.Count;
+        public int CollectedCount => tissue.CollectedCount + retained.Count;
         public int LastDetachedId { get; private set; }
         public int LastCollectedId { get; private set; }
         public long ElapsedMilliseconds => clock.ElapsedMilliseconds;
@@ -85,7 +85,7 @@ namespace Blackheads.Session
             if (!pores.TryGetValue(poreId, out var pore)) return null;
             if (pore.Detached == null)
                 return pore.Progress > 0 ? PlugState.PartiallyExtracted : PlugState.InPore;
-            if (onSpatula.Contains(poreId)) return PlugState.OnSpatula;
+            if (retained.TryGetValue(poreId, out var container)) return container;
             return tissue.IsCollected(poreId) ? PlugState.OnTissue : PlugState.Loose;
         }
 
@@ -93,7 +93,7 @@ namespace Blackheads.Session
         public bool TryTrackPlug(int poreId, Vector3 position)
         {
             if (!pores.TryGetValue(poreId, out var pore) || pore.Detached == null) return false;
-            return !onSpatula.Contains(poreId) && tissue.TryTrack(pore.Detached, position);
+            return !retained.ContainsKey(poreId) && tissue.TryTrack(pore.Detached, position);
         }
 
         // Visibility must use the latest landing point, not the original pore anchor.
@@ -118,13 +118,26 @@ namespace Blackheads.Session
         {
             if (!pores.TryGetValue(poreId, out var pore) || pore.IsCleared) return false;
             pore.Detach();
+            Store(poreId, PlugState.OnSpatula);
+            return true;
+        }
+
+        // Use the same pore resistance as the loop, without emitting a loop flight.
+        public LoopResult StepVacuum(int poreId, float suction, float seconds)
+        {
+            var result = Advance(poreId, suction, seconds, false);
+            if (result.DetachedThisStep) Store(poreId, PlugState.InReservoir);
+            return result;
+        }
+
+        private void Store(int poreId, PlugState container)
+        {
             CreditDetachment(poreId);
-            onSpatula.Add(poreId);
+            retained.Add(poreId, container);
             LastCollectedId = poreId;
             Record(SessionEventKind.Collected, poreId);
             RequestFeedback();
             if (IsComplete) Completed?.Invoke(poreId);
-            return true;
         }
 
         private void CreditDetachment(int poreId)
@@ -141,15 +154,19 @@ namespace Blackheads.Session
             if (HapticsEnabled) HapticRequested?.Invoke();
         }
 
-        public LoopResult Step(int poreId, float pressure, float seconds, bool cancelled, float alignment = 1)
+        private LoopResult Advance(int poreId, float pressure, float seconds, bool cancelled)
         {
-            // A miss goes through LoopState's normal miss path, including skin pressure.
             if (pores.TryGetValue(poreId, out var target) && target != active)
             {
                 active.ResetResistance();
                 active = target;
             }
-            var result = active.Step(poreId, pressure, seconds * Math.Clamp(alignment, 0, 1), cancelled);
+            return active.Step(poreId, pressure, seconds, cancelled);
+        }
+
+        public LoopResult Step(int poreId, float pressure, float seconds, bool cancelled, float alignment = 1)
+        {
+            var result = Advance(poreId, pressure, seconds * Math.Clamp(alignment, 0, 1), cancelled);
             LastStep = result;
             bool completedThisStep = false;
             if (result.DetachedThisStep)

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Blackheads.Session;
 using UnityEngine;
 
@@ -38,14 +37,12 @@ namespace Blackheads.Gestures
         internal const float HalfWidth = .0015f;
         private const float StepMeters = .0001f;
         private const float MaxGap = .00035f;
-        private const float MinCosine = .7f;
+        private const float MinCosine = FaceContact.MinCosine;
         private const int MaxSteps = 1024;
         private readonly CharacterSession character;
-        private readonly MeshCollider collider;
+        private readonly FaceContact face;
         private readonly Transform head;
         private readonly Camera camera;
-        private readonly byte[] gates;
-        private readonly int triangleCount;
         private Vector2 lastScreen;
         private double lastTime;
         private bool tracking;
@@ -56,42 +53,9 @@ namespace Blackheads.Gestures
         internal SpatulaStroke(CharacterSession character, MeshCollider collider, Camera camera, TextAsset eligibility)
         {
             this.character = character;
-            this.collider = collider;
             this.camera = camera;
             head = collider.transform;
-            if (collider.convex || collider.sharedMesh != character.Layout.RestMesh)
-                throw new InvalidDataException("Spatula requires the character's nonconvex rest collider.");
-            var mesh = collider.sharedMesh;
-            for (int i = 0; i < mesh.subMeshCount; i++) triangleCount += (int)mesh.GetIndexCount(i) / 3;
-            gates = eligibility.bytes;
-            if (gates.Length != 2 * triangleCount) throw new InvalidDataException("Eligibility size changed.");
-            for (int i = 0; i < triangleCount; i++)
-            {
-                byte owner = gates[i], reason = gates[i + triangleCount];
-                if (owner > character.Zones.Count || (owner == 0) != (reason != 0))
-                    throw new InvalidDataException($"Invalid eligibility at triangle {i}.");
-            }
-            for (int i = 0; i < character.Layout.Count; i++)
-            {
-                var target = character.Layout[i];
-                if (!Allowed(target.Triangle) || !character.TryGetPoreZone(target.Id, out string owner) ||
-                    character.Zones[gates[target.Triangle] - 1].Id != owner)
-                    throw new InvalidDataException($"Eligibility disagrees with profile at ID {target.Id}.");
-            }
-        }
-
-        private bool Allowed(int triangle) => triangle >= 0 && triangle < triangleCount &&
-            gates[triangle] > 0 && gates[triangle] <= character.Zones.Count && gates[triangle + triangleCount] == 0;
-
-        private bool Hit(Vector2 screen, out Vector3 point, out Vector3 normal)
-        {
-            point = normal = default;
-            if (!camera.pixelRect.Contains(screen)) return false;
-            var ray = camera.ScreenPointToRay(screen);
-            if (!collider.Raycast(ray, out var hit, camera.farClipPlane) || !Allowed(hit.triangleIndex)) return false;
-            point = head.InverseTransformPoint(hit.point);
-            normal = head.localToWorldMatrix.transpose.MultiplyVector(hit.normal).normalized;
-            return Vector3.Dot(normal, -head.InverseTransformVector(ray.direction).normalized) >= MinCosine;
+            face = new FaceContact(character, collider, camera, eligibility);
         }
 
         // Project the whole working edge back onto the first visible surface, including both tips.
@@ -103,7 +67,7 @@ namespace Blackheads.Gestures
                 if (i == 0) continue;
                 var expected = center + side * (HalfWidth * i / 6);
                 var screen = camera.WorldToScreenPoint(head.TransformPoint(expected));
-                if (!Hit(screen, out var support, out var axis) || Vector3.Dot(axis, normal) < MinCosine ||
+                if (!face.Hit(screen, out var support, out var axis) || Vector3.Dot(axis, normal) < MinCosine ||
                     (support - expected).sqrMagnitude > MaxGap * MaxGap) return false;
                 if (i == -6) left = support;
                 if (i == 6) right = support;
@@ -116,7 +80,7 @@ namespace Blackheads.Gestures
             Release();
             lastScreen = screen;
             lastTime = time;
-            tracking = Hit(screen, out lastPoint, out lastNormal);
+            tracking = face.Hit(screen, out lastPoint, out lastNormal);
             if (tracking) Rest();
         }
 
@@ -160,7 +124,7 @@ namespace Blackheads.Gestures
             int count = Mathf.Max(1, Mathf.CeilToInt(length / StepMeters));
             for (int i = 1; i <= count; i++)
             {
-                if (!Hit(Vector2.Lerp(from, screen, (float)i / count), out var point, out var normal))
+                if (!face.Hit(Vector2.Lerp(from, screen, (float)i / count), out var point, out var normal))
                 {
                     Release();
                     continue;
@@ -206,10 +170,10 @@ namespace Blackheads.Gestures
                     Mathf.Abs(Vector3.Dot(side, delta)) > HalfWidth + 1e-8f ||
                     Mathf.Abs(Vector3.Dot(normal, delta)) > MaxGap ||
                     Vector3.Dot(normal, target.Normal) < MinCosine) continue;
-                if (character.Loop.GetPlugState(target.Id) is PlugState.OnSpatula or PlugState.Loose or PlugState.OnTissue)
+                if (character.Loop.GetPlugState(target.Id) is not (PlugState.InPore or PlugState.PartiallyExtracted))
                     continue;
                 var screen = camera.WorldToScreenPoint(head.TransformPoint(target.Position));
-                if (!Hit(screen, out var visible, out _) ||
+                if (!face.Hit(screen, out var visible, out _) ||
                     (visible - target.Position).sqrMagnitude > .00005f * .00005f) continue;
                 if (character.Loop.TryScrape(target.Id)) (hits ??= new List<int>()).Add(target.Id);
             }

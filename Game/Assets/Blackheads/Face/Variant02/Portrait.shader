@@ -1,0 +1,249 @@
+Shader "Blackheads/Portrait"
+{
+    Properties
+    {
+        _Albedo("Pigment",2D) = "white" {}
+        [Normal] _Normal("Sculpt",2D) = "bump" {}
+        _Surface("AO / roughness / curvature",2D) = "white" {}
+        _Film("Specular / coat / coat roughness / scatter",2D) = "gray" {}
+        _Zones("Access / softness / oil",2D) = "black" {}
+        _MicroHeight("Rest height",2D) = "gray" {}
+        _Edges("Cheek strips",2D) = "gray" {}
+        _Macro("Face detail",2D) = "gray" {}
+        _Central("Nose detail",2D) = "gray" {}
+        [HideInInspector] _Micro("Wax grain",2D) = "gray" {}
+        [HideInInspector] _Feather("Face contact", Float) = 1
+        [HideInInspector] _Reference("Full sampling", Float) = 0
+        [HideInInspector] _Diagnostic("Inspect", Float) = 0
+    }
+    SubShader
+    {
+        Tags { "RenderType"="Opaque" "RenderPipeline"="UniversalPipeline" }
+        HLSLINCLUDE
+        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+        #include "../Contact.hlsl"
+        TEXTURE2D(_Albedo); SAMPLER(sampler_Albedo);
+        TEXTURE2D(_Normal);
+        TEXTURE2D(_Film);
+        TEXTURE2D(_Surface);
+        TEXTURE2D(_Zones);
+        TEXTURE2D(_MicroHeight);
+        TEXTURE2D(_Edges);
+        TEXTURE2D(_Macro);
+        TEXTURE2D(_Central);
+
+        struct Input
+        {
+            float4 position : POSITION;
+            float3 normal : NORMAL;
+            float4 tangent : TANGENT;
+            float2 uv : TEXCOORD0;
+            float4 profile : TEXCOORD1;
+            half4 color : COLOR;
+        };
+        struct Varyings
+        {
+            float4 clipPos : SV_POSITION;
+            float3 world : TEXCOORD0;
+            float3 normal : TEXCOORD1;
+            float4 tangent : TEXCOORD2;
+            float2 uv : TEXCOORD3;
+            half4 effect : TEXCOORD4;
+            half4 visibility : TEXCOORD5;
+        };
+        Varyings Vert(Input v)
+        {
+            Varyings o;
+            float3 position = v.position.xyz;
+            float4 effect;
+            if (_Diagnostic < 0) v.profile = 0;
+            Deform(position,v.normal,v.tangent,v.profile,effect);
+            o.world = TransformObjectToWorld(position);
+            o.clipPos = TransformWorldToHClip(o.world);
+            o.normal = TransformObjectToWorldNormal(v.normal);
+            o.tangent = float4(TransformObjectToWorldDir(v.tangent.xyz,false),v.tangent.w*GetOddNegativeScale());
+            o.uv = v.uv;
+            o.effect = effect;
+            o.visibility = v.color;
+            return o;
+        }
+
+        float Window(float2 p, float k)
+        {
+            float2 edge = min(p,1-p);
+            return saturate(k*min(edge.x,edge.y));
+        }
+
+        // Central differences in physical height per unit of *atlas* UV.
+        // Gradients are taken before branching and scaled into each local window.
+        float2 Relief(TEXTURE2D_PARAM(tex,smp),float2 p,float2 size,float2 scale,float2 dx,float2 dy)
+        {
+            float2 sx = dx*scale, sy = dy*scale;
+            float radius = max(.72, .5*max(length(sx*size),length(sy*size)));
+            float2 delta = radius/size;
+            float xp = SAMPLE_TEXTURE2D_GRAD(tex,smp,p+float2(delta.x,0),sx,sy).r;
+            float xm = SAMPLE_TEXTURE2D_GRAD(tex,smp,p-float2(delta.x,0),sx,sy).r;
+            float yp = SAMPLE_TEXTURE2D_GRAD(tex,smp,p+float2(0,delta.y),sx,sy).r;
+            float ym = SAMPLE_TEXTURE2D_GRAD(tex,smp,p-float2(0,delta.y),sx,sy).r;
+            return float2(xp-xm,yp-ym)*(.8*.82)*scale/(2*delta);
+        }
+
+        float2 Gradient(float2 uv,float2 dx,float2 dy)
+        {
+            float side = uv.x > .38 ? 1 : 0;
+            float2 edge = (uv-float2(.06+.56*side,.28))/float2(.07,.28);
+            float2 mid = (uv-float2(.10,.28))/float2(.56,.28);
+            float2 tip = (uv-float2(.30,.375))/.15;
+            float e = Window(edge,16), m = Window(mid,24), c = Window(tip,12);
+            float2 g = 0;
+            UNITY_BRANCH if (_Reference > .5 || (e<1 && m<1 && c<1))
+                g = Relief(TEXTURE2D_ARGS(_MicroHeight,sampler_Albedo),uv,4096,1,dx,dy);
+            UNITY_BRANCH if (_Reference > .5 || (e>0 && m<1 && c<1))
+                g = lerp(g, Relief(TEXTURE2D_ARGS(_Edges,sampler_Albedo),
+                    float2((edge.x+side)*.5,edge.y),float2(2048,4096),1/float2(.14,.28),dx,dy),e);
+            UNITY_BRANCH if (_Reference > .5 || (m>0 && c<1))
+                g = lerp(g, Relief(TEXTURE2D_ARGS(_Macro,sampler_Albedo),mid,float2(8192,4096),1/float2(.56,.28),dx,dy),m);
+            UNITY_BRANCH if (_Reference > .5 || c>0)
+                g = lerp(g, Relief(TEXTURE2D_ARGS(_Central,sampler_Albedo),tip,4096,1/.15,dx,dy),c);
+            return g;
+        }
+
+        float Spec(float3 n,float3 v,float3 l,float power)
+        {
+            return pow(saturate(dot(n,normalize(v+l))),power);
+        }
+
+        half4 Shade(Varyings i) : SV_Target
+        {
+            float2 uv = i.uv;
+            float3 albedo = SAMPLE_TEXTURE2D(_Albedo,sampler_Albedo,uv).rgb;
+            float3 map = UnpackNormal(SAMPLE_TEXTURE2D(_Normal,sampler_Albedo,uv));
+            float3 s = SAMPLE_TEXTURE2D(_Surface,sampler_Albedo,uv).rgb;
+            float4 film = SAMPLE_TEXTURE2D(_Film,sampler_Albedo,uv);
+            float3 zone = SAMPLE_TEXTURE2D(_Zones,sampler_Albedo,uv).rgb;
+            float3 n = normalize(i.normal);
+            float3 t = normalize(i.tangent.xyz-dot(i.tangent.xyz,n)*n);
+            float3 b = cross(n,t)*i.tangent.w;
+            float2 dx = ddx(uv), dy = ddy(uv);
+            float3 px = ddx(i.world)*1000, py = ddy(i.world)*1000;
+            float2 g = Gradient(uv,dx,dy);
+            float3 rx = cross(py,n), ry = cross(n,px);
+            float det = dot(px,rx);
+            float3 slope = (dot(g,dx)*rx+dot(g,dy)*ry)*sign(det)/max(abs(det),1e-10);
+            float detail = 1-smoothstep(0,.075,i.effect.y);
+            float3 sculpt = normalize(n*map.z+t*map.x+b*map.y);
+            float3 fine = normalize(lerp(n,sculpt-slope,detail));
+            float3 v = GetWorldSpaceNormalizeViewDir(i.world);
+            float3 key = normalize(float3(-82,105,-70)-i.world*1000);
+            float3 fill = normalize(float3(102,50,-70)-i.world*1000);
+            float3 rim = normalize(float3(70,80,32)-i.world*1000);
+            float3 low = normalize(float3(0,-65,-66)-i.world*1000);
+            float4 vis = i.visibility;
+            float scatter = saturate(film.a*1.35+.15*zone.g);
+            float side = smoothstep(.60,.97,abs(n.x));
+            float keySide = smoothstep(-.4,.4,n.x);
+            float3 soft = normalize(lerp(n,fine,.74-.15*scatter+.26*side+.14*keySide));
+            float wrap = .06+.105*scatter;
+            float4 lambert = saturate(wrap+(1-wrap)*float4(dot(soft,key),dot(soft,fill),dot(soft,rim),dot(soft,low)));
+            // The broad fill and rim are much closer to the left cheek.
+            float3 mm = i.world * 1000;
+            float lateral = smoothstep(0,55,mm.x);
+            float light = .20 + dot(lambert*vis,float4(1.14,.42+.33*lateral,.66+.53*lateral,.16));
+            light += .10*side + .12*lateral;
+            // Fill light scattered through the nasal wing and adjacent fold.
+            light += .14*zone.b*saturate(dot(n,fill))*vis.g;
+            float ao = lerp(1,s.r,.25);
+            float3 diffuse = albedo*light*float3(.94,1.085,1.225)*ao;
+            diffuse *= lerp(float3(1,.82,.77),1,smoothstep(.15,.83,light));
+            diffuse *= 1 + .09*(s.b-.5)*scatter;
+            float flush = i.effect.x*(1-smoothstep(.65,1.96,i.effect.z));
+            diffuse *= lerp(1,float3(.96,.61,.53),flush);
+            float power = lerp(36,9,s.g);
+            float broad = .139*film.r*(vis.r*Spec(fine,v,key,power)
+                + .47*vis.g*Spec(fine,v,fill,power)+.53*vis.b*Spec(fine,v,rim,power));
+            float coat = film.g*(.54+.38*zone.b)*(vis.r*Spec(fine,v,key,lerp(108,35,film.b))
+                + .54*vis.g*Spec(fine,v,fill,lerp(146,32,film.b)));
+            float3 color = (diffuse+(broad+coat)*detail)*(1-i.effect.w);
+            float3 wall = float3(.44,.135,.078)*(.75+.25*light)/(1+i.effect.y*1.32);
+            // Use the interpolated radius at the mouth, so a partially
+            // submerged facet cannot draw a dark triangle above the lip.
+            float opening = i.effect.x*(1-smoothstep(.89,1.08,i.effect.z));
+            float depth = smoothstep(0,.32,i.effect.y)*(1-smoothstep(.91,1.01,i.effect.z));
+            color = lerp(color,wall,max(opening,depth));
+            if (_Diagnostic==1) color = fine*.5+.5;
+            if (_Diagnostic==2) color = s.rrr;
+            if (_Diagnostic==3) color = vis.rgb;
+            if (_Diagnostic==4) color = broad*4;
+            if (_Diagnostic==5) color = coat*4;
+            if (_Diagnostic==6) color = .4+2*slope;
+            if (_Diagnostic==7) color = zone;
+            if (_Diagnostic==8) color = float3(i.effect.y,i.effect.w,i.effect.x);
+            if (_Diagnostic==9) color = albedo;
+            if (_Diagnostic==10) color = film.rgb;
+            if (_Diagnostic==11) color = s;
+            return half4(color,1);
+        }
+
+        float3 _LightDirection;
+        float4 Shadow(Input v) : SV_POSITION
+        {
+            Varyings o = Vert(v);
+            return ApplyShadowClamping(TransformWorldToHClip(ApplyShadowBias(o.world,o.normal,_LightDirection)));
+        }
+        half4 Depth() : SV_Target { return 0; }
+        half4 Normals(Varyings i) : SV_Target { return half4(normalize(i.normal),0); }
+        ENDHLSL
+
+        Pass
+        {
+            Name "Forward"
+            Tags { "LightMode"="UniversalForward" }
+            HLSLPROGRAM
+            #pragma target 3.5
+
+
+            #pragma vertex Vert
+            #pragma fragment Shade
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode"="DepthOnly" }
+            ColorMask R
+            HLSLPROGRAM
+            #pragma target 3.5
+
+
+            #pragma vertex Vert
+            #pragma fragment Depth
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "DepthNormals"
+            Tags { "LightMode"="DepthNormals" }
+            HLSLPROGRAM
+            #pragma target 3.5
+
+
+            #pragma vertex Vert
+            #pragma fragment Normals
+            ENDHLSL
+        }
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode"="ShadowCaster" }
+            ColorMask 0
+            HLSLPROGRAM
+            #pragma target 3.5
+
+
+            #pragma vertex Shadow
+            #pragma fragment Depth
+            ENDHLSL
+        }
+    }
+}

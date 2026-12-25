@@ -7,6 +7,7 @@ Shader "Blackheads/Skin"
         _Surface("Occlusion / roughness / curvature", 2D) = "white" {}
         _Zones("Zones", 2D) = "black" {}
         _Micro("Micro height", 2D) = "gray" {}
+        [HideInInspector] _Feather("Face contact", Float) = 0
         [Enum(Skin,0,Plug,1,Loop,2)] _Part("Part", Float) = 0
     }
 

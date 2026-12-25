@@ -241,6 +241,27 @@ namespace Blackheads.Face.Editor
             Debug.Log($"A23 {movie} {frame} frames, {loop.Session.Score} detached, {loop.Session.CollectedCount} collected");
         }
 
+        public static void Reference416()
+        {
+            Variant02Check.Recheck();
+            const string dir = "../experiments/nose/face/unity/reference/";
+            Directory.CreateDirectory(dir);
+            foreach (bool dense in new[] { false, true })
+            {
+                using var r = new DenseReview(dense, false, 60, 900, 1600);
+                string name = dense ? "430" : "3";
+                Save("start");
+                r.loop.Frame(r.Pos(dense ? 183 : 2), 0, LoopView.CloseWidth);
+                Save("tip");
+
+                void Save(string key)
+                {
+                    r.Shot("a416-" + name + key);
+                    File.Copy(Dir + "a416-" + name + key + ".png", dir + name + "-" + key + ".png", true);
+                }
+            }
+        }
+
         public static void Views()
         {
             using (var control = new DenseReview(false))

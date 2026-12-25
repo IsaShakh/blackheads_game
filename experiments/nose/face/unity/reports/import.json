@@ -1,0 +1,42 @@
+{
+    "unity": "6000.3.31f1",
+    "hash": "33ad4f602243235a1af35be6fa5ff854b6935e0ec9e688549e1f808a4c612e59",
+    "indexFormat": "UInt32",
+    "vertices": 106137,
+    "triangles": 208652,
+    "controls": 24,
+    "winding": 21,
+    "scaleM": 0.010000000707805157,
+    "maxDeltaM": 0.0,
+    "maxUV": 0.0,
+    "minNormal": 0.9999998211860657,
+    "minTangent": 0.9999997615814209,
+    "maps": [
+        "Albedo RGB24 4096x4096 mips=13",
+        "Central R16 4096x4096 mips=13",
+        "Edges R16 2048x4096 mips=13",
+        "Exclude R8 4096x4096 mips=1",
+        "Film RGBA32 2048x2048 mips=12",
+        "Macro R16 8192x4096 mips=14",
+        "MicroHeight R16 4096x4096 mips=13",
+        "Normal RGBA32 4096x4096 mips=13",
+        "Surface RGB24 2048x2048 mips=12",
+        "Zones RGB24 4096x4096 mips=13",
+        "left-cheek R8 4096x4096 mips=1",
+        "nose R8 4096x4096 mips=1",
+        "right-cheek R8 4096x4096 mips=1"
+    ],
+    "rejectedRim": [
+        "AfterL"
+    ],
+    "passSamples": 484,
+    "upperProbes": 6,
+    "seamPairs": 1809,
+    "maxRouteStepMm": 0.11643791198730469,
+    "maxRingStepMm": 0.1322219967842102,
+    "denseEmptyVertices": 442946,
+    "denseEmptyTriangles": 877772,
+    "denseEmptyStride": 68,
+    "baseStride": 48,
+    "maxSeamGap": 0.0
+}

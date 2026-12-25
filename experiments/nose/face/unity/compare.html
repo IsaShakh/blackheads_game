@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Вариант №2 · Сравнение поверхности</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#171919;color:#faf3e9;font:16px/1.45 system-ui,sans-serif}
+header,section,footer{max-width:1800px;padding:20px 3vw;margin:auto}h1{font-size:clamp(25px,4vw,47px);font-weight:550;margin:.2em 0;letter-spacing:-.04em}
+p,small{color:#c4c6be}p{margin:.5em 0 1.2em}a{color:#f3c8a9;text-decoration-thickness:1px;text-underline-offset:.2em}
+nav{display:flex;flex-wrap:wrap;gap:12px;align-items:center}select,button{color:inherit;background:#26302e;font:inherit;border:1px solid #53605a;border-radius:6px;padding:.5em .9em}button{cursor:pointer}button[aria-pressed=true]{color:#102a23;background:#b8dccc}
+#panels{display:flex;gap:12px;overflow:auto;align-items:flex-start}figure{flex:1;margin:0;min-width:0}figcaption{margin-bottom:10px}img,video{width:100%;height:auto;display:block}
+.original figure{flex:0 0 auto;min-width:auto}.original img,.original video{width:auto}footer{border-top:1px solid #404642}
+@media(max-width:680px){#panels:not(.original){flex-direction:column}figure{width:100%}}
+</style>
+<header><small>BLACKHEADS　 /　А4.1.6　 /　UNITY 6.3</small>
+<h1>Вариант №2 в игровом кадре</h1>
+<p>Откройте оригинал по подписи или включите масштаб 100 % для проверки микрорельефа. В режиме сравнения видео запускаются вместе.</p>
+<nav><select id="group" aria-label="Сравнение"></select><select id="pose" aria-label="Ракурс"></select>
+<button id="scale" aria-pressed="false">100 %</button><button id="play" hidden>С начала</button></nav>
+</header><section><div id="panels"></div><p id="note"></p></section>
+<footer><a href="README.md">Методика</a>　 <a href="reports/quality.json">Измерения</a>　 <a href="debug/targets.png">Цели</a>　 <a href="debug/eligibility.png">Допуск по треугольникам</a></footer>
+<script>
+const $=id=>document.getElementById(id)
+const group=$('group'),pose=$('pose'),panels=$('panels'),scale=$('scale'),play=$('play')
+const pairs={tip:'Кончик',bridge:'Переносица',lining:'Снизу'}
+for(const [k,n] of Object.entries({wing:'Крыло',fold:'Складка',join:'Переход',cheek:'Щека',side:'Боковая поверхность',edge:'Внешний край',malar:'Скула',under:'Под глазом'})){
+ pairs[k+'L']=n+' · слева';pairs[k+'R']=n+' · справа'
+}
+const actions={rest:'Покой',press:'Нажатие',partial:'Частичный выход',pocket:'Полость',loose:'На коже',wipe:'Очистка',cloth:'На салфетке',clean:'После'}
+const data=[
+ ['Blender и Unity',pairs,k=>[['А4.1.4 · Кожа',k.startsWith('edge')?'../game/review/edge/source'+k.at(-1):'../skin/views/'+k],['А4.1.5 · Игровая сетка',k.startsWith('edge')?'../game/review/edge/game'+k.at(-1):'../game/views/'+k],['А4.1.6 · URP','macro/'+k]],'Ортографические кадры без игровых целей. Ширина 7,6 мм, для вида снизу 35 мм. Стороны указаны по персонажу.'],
+ ['Оптимизация',{tip:'Кончик',left:'Левая щека',right:'Правая щека',edgeL:'Левый край',edgeR:'Правый край',rim:'Под петлёй'},k=>[['Полная сетка и выборки','full/'+k],['Локальное уточнение','local/'+k]],'Одинаковые позы и освещение, перспективная камера, поле 7,6 мм.'],
+ ['Извлечение',actions,k=>[['Нос','actions/tip-'+k],['Левая щека','actions/left-'+k],['Правая щека','actions/right-'+k]],'Один сеанс, три цели, счёт от нуля до трёх.'],
+ ['Старый нос',{tip:'Макро',start:'Старт'},k=>[['А2.3 · 3 цели','reference/3-'+k],['А2.3 · 430 целей','reference/430-'+k],['Новая модель','views/'+k]],'Разные модели и стартовые камеры. При сравнении макро ширина поля 7,6 мм. В новом макро скрыты игровые цели.'],
+ ['Образ',{front:'Анфас'},()=>[['Утверждённый образ','../concept/front'],['Детальная модель','../skin/views/front'],['Игровая модель Blender','../game/views/front'],['Область игры Unity','macro/overview']],'Для оценки пропорций. В Unity показана только центральная часть лица.'],
+ ['Видеозаписи',{tour:'Обзор',contact:'Посадка',pass:'Переходы',tools:'Три зоны',pad:'Проход салфеткой'},k=>({tour:[['Исследование','tour']],contact:[['Исходная посадка','hard'],['Исправление','soft']],pass:[['Полный','full'],['Локальный','local']],tools:[['Нос','nose'],['Слева','left'],['Справа','right']],pad:[['Обе стороны','pad']]}[k].map(([n,p])=>[n,'video/'+p])),'Симуляция Unity с шагом 1/30 с. Для покадровой проверки используйте исходные MP4 и CSV.']
+]
+function options(el,items){el.replaceChildren(...Object.entries(items).map(([v,n])=>new Option(n,v)))}
+function render(){
+ const [, ,sources,note]=data[group.value]
+ const video=group.value==='5';play.hidden=!video
+ panels.replaceChildren()
+ for(const [name,path] of sources(pose.value)){
+  const src=path+(video?'.mp4':'.png'),fig=document.createElement('figure')
+  const cap=document.createElement('figcaption'),a=document.createElement('a')
+  a.href=src;a.textContent=name;cap.append(a)
+  const media=document.createElement(video?'video':'img');media.controls=true;media.muted=true;media.src=src;media.alt=name
+  fig.append(cap,media);panels.append(fig)
+ }
+ $('note').textContent=group.value==='0' && /^(malar|under|lining)/.test(pose.value) ?
+  'Разный охват. В Blender под глазом 34 мм, скула и ноздри 38 мм. Unity показывает только рабочий участок 7,6 мм, снизу 35 мм. Исключено из сравнения контраста.' : note
+}
+options(group,data.map(d=>d[0]));group.onchange=()=>{options(pose,data[group.value][1]);render()}
+pose.onchange=render;scale.onclick=()=>scale.setAttribute('aria-pressed',panels.classList.toggle('original'))
+play.onclick=()=>panels.querySelectorAll('video').forEach(v=>{v.currentTime=0;v.play()})
+group.onchange()
+</script></html>

@@ -93,7 +93,8 @@ namespace Blackheads.Gestures
                 {
                     case PlugState.Loose: loose++; break;
                     case PlugState.OnTissue:
-                    case PlugState.OnSpatula: collected++; break;
+                    case PlugState.OnSpatula:
+                    case PlugState.InReservoir: collected++; break;
                 }
             }
             return new ZoneProgress(ids.Length, loose + collected, collected);

@@ -6,7 +6,7 @@ using Phase = UnityEngine.InputSystem.TouchPhase;
 namespace Blackheads.Gestures
 {
     public enum GestureMode { Camera, Tool }
-    public enum ToolKind { Loop, Tissue, Spatula }
+    public enum ToolKind { Loop, Tissue, Spatula, Vacuum }
 
     /// <summary>Routes screen-space input. Time is monotonic, in seconds.</summary>
     public sealed class GestureRouter
@@ -36,9 +36,11 @@ namespace Blackheads.Gestures
         // InputTest uses the common ToolContact handler for both tools.
         internal Action<int, Phase, Vector2> TissueContact { get; set; }
         internal Action<int, Phase, Vector2> SpatulaContact { get; set; }
+        internal Action<int, Phase, Vector2> VacuumContact { get; set; }
         internal double ContactTime { get; private set; }
         private Action<int, Phase, Vector2> Contact => SelectedTool switch
         {
+            ToolKind.Vacuum => VacuumContact,
             ToolKind.Spatula => SpatulaContact,
             ToolKind.Tissue when TissueContact != null => TissueContact,
             _ => ToolContact

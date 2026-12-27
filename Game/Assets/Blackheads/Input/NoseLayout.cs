@@ -50,6 +50,13 @@ namespace Blackheads.Gestures
             private readonly Vector3[] vertices, normals;
             private readonly Vector2[] uv;
             private readonly int[] indices;
+            internal int FaceCount => indices.Length / 3;
+            internal Vector3 Vertex(int corner) => vertices[indices[corner]];
+            internal Vector2 Texel(int corner) => uv[indices[corner]];
+            internal Vector3 Normal(int corner) => normals[indices[corner]];
+
+            internal static bool ValidWeights(Vector3 w) => w.x >= 0 && w.y >= 0 && w.z >= 0 &&
+                Math.Abs((double)w.x + w.y + w.z - 1) < 1e-6;
 
             public Surface(Mesh mesh)
             {
@@ -91,7 +98,7 @@ namespace Blackheads.Gestures
             {
                 var w = binding.weights;
                 if (binding.triangle < 0 || binding.triangle >= indices.Length / 3 ||
-                    !(w.x >= 0 && w.y >= 0 && w.z >= 0 && Mathf.Abs(w.x + w.y + w.z - 1) < 1e-6f))
+                    !ValidWeights(w))
                     throw new InvalidDataException("Invalid dense pore binding.");
                 int k = 3 * binding.triangle;
                 int a = indices[k], b = indices[k + 1], c = indices[k + 2];
@@ -105,6 +112,7 @@ namespace Blackheads.Gestures
         private const float MinNormalDot = .7f;
         private readonly Mesh rest;
         internal Mesh RestMesh => rest;
+        public SurfacePackage Support { get; }
         private readonly int? seed;
         private readonly Target[] targets;
         public int Count => targets.Length;
@@ -119,9 +127,11 @@ namespace Blackheads.Gestures
             return new NoseLayout(mesh, new Surface(mesh), table.entries, table.generatorSeed);
         }
 
-        internal NoseLayout(Mesh mesh, Surface surface, Binding[] entries, string generatorSeed)
+        internal NoseLayout(Mesh mesh, Surface surface, Binding[] entries, string generatorSeed,
+            SurfacePackage support = null)
         {
             rest = mesh;
+            Support = support;
             if (int.TryParse(generatorSeed, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
                 seed = value;
             targets = new Target[entries.Length];

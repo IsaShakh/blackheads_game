@@ -30,12 +30,13 @@ namespace Blackheads.Gestures
             public int Score { get; }
             public int RemainingCount => InitialCount - Score;
             public int CollectedCount { get; }
-            public int LooseCount => Score - CollectedCount;
+            public int LooseCount { get; }
 
-            internal ZoneProgress(int initialCount, int score, int collectedCount)
+            internal ZoneProgress(int initialCount, int score, int looseCount, int collectedCount)
             {
                 InitialCount = initialCount;
                 Score = score;
+                LooseCount = looseCount;
                 CollectedCount = collectedCount;
             }
         }
@@ -69,6 +70,7 @@ namespace Blackheads.Gestures
                 foreach (int id in zone.PoreIds) poreZones.Add(id, zone.Id);
             }
             layout.TryCreateSession(out var loop);
+            loop?.BindOrigins(poreZones);
             Loop = loop;
         }
 
@@ -85,19 +87,10 @@ namespace Blackheads.Gestures
 
         public ZoneProgress GetZoneProgress(string zoneId)
         {
-            var ids = zonesById[zoneId].PoreIds;
-            int loose = 0, collected = 0;
-            foreach (int id in ids)
-            {
-                switch (Loop.GetPlugState(id))
-                {
-                    case PlugState.Loose: loose++; break;
-                    case PlugState.OnTissue:
-                    case PlugState.OnSpatula:
-                    case PlugState.InReservoir: collected++; break;
-                }
-            }
-            return new ZoneProgress(ids.Length, loose + collected, collected);
+            var zone = zonesById[zoneId];
+            if (Loop == null) return default;
+            var counts = Loop.GetZoneCounts(zone.Id);
+            return new ZoneProgress(counts.InitialCount, counts.Score, counts.LooseCount, counts.CollectedCount);
         }
     }
 }

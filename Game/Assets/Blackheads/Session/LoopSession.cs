@@ -5,51 +5,94 @@ using System.Numerics;
 
 namespace Blackheads.Session
 {
-    public enum PlugState { InPore, PartiallyExtracted, Loose, OnTissue, OnSpatula, InReservoir }
+    public enum PlugState { InPore, PartiallyExtracted, Loose, OnTissue, OnSpatula, InReservoir, InJaws, OnStrip }
 
-    // Only the selected pore advances. All contacts share one score and feedback path.
     public sealed class LoopSession
     {
+        // LoopState integrates the legacy 01 gesture only. Ownership and totals live in the ledger.
         private readonly Dictionary<int, LoopState> pores = new();
-        private readonly TissueSweep tissue = new();
-        private readonly Dictionary<int, PlugState> retained = new();
+        private readonly SessionTarget[] targets;
         private readonly List<SessionEvent> journal = new();
-        private readonly Stopwatch clock = new();
+        private readonly Stopwatch clock = Stopwatch.StartNew();
+        private readonly List<(double At, Action Invoke)> pending = new();
+        private readonly HashSet<PartKey> pendingLandings = new();
+        private bool notifying, draining, restarted;
         private LoopState active;
+        private PartLedger ledger;
+        private PartLedger Ledger => ledger ??= new PartLedger(targets);
+        private double Now => Math.Max(Ledger.At, clock.Elapsed.TotalSeconds);
 
         public LoopSession(LoopState pore, params LoopState[] additionalPores)
             : this(pore, additionalPores, null) { }
 
         public LoopSession(LoopState pore, LoopState[] additionalPores, int? layoutSeed)
-            : this(pore, additionalPores, layoutSeed, SessionEventKind.Started) { }
-
-        private LoopSession(LoopState pore, LoopState[] additionalPores, int? layoutSeed, SessionEventKind start)
         {
-            LayoutSeed = layoutSeed;
             active = pore ?? throw new ArgumentNullException(nameof(pore));
-            pores.Add(pore.PoreId, pore);
             if (additionalPores == null) throw new ArgumentNullException(nameof(additionalPores));
+            pores.Add(pore.PoreId, pore);
             foreach (var other in additionalPores)
             {
                 if (other == null) throw new ArgumentNullException(nameof(additionalPores));
                 pores.Add(other.PoreId, other);
             }
+            targets = new SessionTarget[pores.Count];
+            int i = 0;
+            foreach (int id in pores.Keys) targets[i++] = new SessionTarget(id, 1, string.Empty);
+            LayoutSeed = layoutSeed;
             Journal = journal.AsReadOnly();
-            Record(start, 0);
-            clock.Start();
+            journal.Add(new SessionEvent(SessionEventKind.Started, 0, InitialCount));
+        }
+
+        private LoopSession(SessionTarget[] definitions, LoopSession source)
+        {
+            targets = definitions;
+            ledger = new PartLedger(targets);
+            foreach (var target in targets)
+            {
+                if (target.Kind != 1) continue;
+                var state = source == null ? new LoopState(target.Id) : new LoopState(source.pores[target.Id]);
+                pores.Add(target.Id, state);
+                active ??= state;
+            }
+            LayoutSeed = source?.LayoutSeed;
+            Journal = journal.AsReadOnly();
+            journal.Add(new SessionEvent(source == null ? SessionEventKind.Started : SessionEventKind.Restarted,
+                0, InitialCount));
+        }
+
+        public static LoopSession CreateParts(params SessionTarget[] targets)
+        {
+            if (targets == null) throw new ArgumentNullException(nameof(targets));
+            var ordered = (SessionTarget[])targets.Clone();
+            Array.Sort(ordered, (a, b) => a.Id.CompareTo(b.Id));
+            return new LoopSession(ordered, null);
+        }
+
+        // CharacterSession supplies the zones immediately after the diagnostic layout is loaded.
+        public void BindOrigins(IReadOnlyDictionary<int, string> origins)
+        {
+            if (ledger != null) throw new InvalidOperationException("The run already has a layout.");
+            for (int i = 0; i < targets.Length; i++)
+            {
+                int id = targets[i].Id;
+                targets[i] = new SessionTarget(id, 1, origins[id]);
+            }
+            ledger = new PartLedger(targets);
         }
 
         public LoopResult LastStep { get; private set; }
-        public int Score { get; private set; }
-        public int InitialCount => pores.Count;
+        public int Score => Ledger.Score;
+        public int InitialCount => targets.Length;
         public int? LayoutSeed { get; }
         public int RemainingCount => InitialCount - Score;
-        public int LooseCount => Score - CollectedCount;
-        public int CollectedCount => tissue.CollectedCount + retained.Count;
+        public int LooseCount => Ledger.LooseCount;
+        public int CollectedCount => Ledger.CollectedCount;
         public int LastDetachedId { get; private set; }
         public int LastCollectedId { get; private set; }
         public long ElapsedMilliseconds => clock.ElapsedMilliseconds;
         public IReadOnlyList<SessionEvent> Journal { get; }
+        public IReadOnlyList<Transition> Transitions => Ledger.Transitions;
+        public Snapshot Current => Ledger.Current;
         public bool IsComplete => RemainingCount == 0;
         public bool SoundEnabled { get; set; } = true;
         public bool HapticsEnabled { get; set; } = true;
@@ -57,127 +100,278 @@ namespace Blackheads.Session
         public event Action HapticRequested;
         public event Action<LoopResult> Stepped;
         public event Action<int> Completed;
+        public event Action<Snapshot> GroupCommitted;
 
-        // One start, at most one detachment and pickup per pore, and one completion.
-        private void Record(SessionEventKind kind, int id, int pendingPickups = 0)
-        {
-            journal.Add(new SessionEvent(kind, ElapsedMilliseconds, id,
-                InitialCount, Score, CollectedCount - pendingPickups));
-        }
+        public (int InitialCount, int Score, int LooseCount, int CollectedCount) GetZoneCounts(string origin) =>
+            Ledger.ZoneCounts(origin);
 
-        // Keep the same layout and preferences. Views bind to the new run explicitly.
         public LoopSession CreateRestarted()
         {
-            var others = new LoopState[pores.Count - 1];
-            int i = 0;
-            foreach (var pore in pores.Values)
-                if (pore != active) others[i++] = new LoopState(pore);
-            return new LoopSession(new LoopState(active), others, LayoutSeed, SessionEventKind.Restarted)
+            if (notifying)
+            {
+                restarted = true;
+                DiscardPending();
+            }
+            return new LoopSession((SessionTarget[])targets.Clone(), this)
             {
                 SoundEnabled = SoundEnabled,
                 HapticsEnabled = HapticsEnabled
             };
         }
 
-        // A miss has no plug. Releasing pressure does not reset partial extraction.
+        public void CommitGroup(double at, IReadOnlyList<PartChange> changes)
+        {
+            if (changes == null) throw new ArgumentNullException(nameof(changes));
+            if (changes.Count == 0 || !double.IsFinite(at) || at < Ledger.At) return;
+            var batch = new PartChange[changes.Count];
+            for (int i = 0; i < batch.Length; i++) batch[i] = changes[i];
+            Array.Sort(batch, (a, b) =>
+            {
+                int run = a.Before.Key.Run.CompareTo(b.Before.Key.Run);
+                if (run != 0) return run;
+                int id = a.Before.Key.Id.CompareTo(b.Before.Key.Id);
+                return id != 0 ? id : a.Before.Key.Part.CompareTo(b.Before.Key.Part);
+            });
+            if (notifying) Defer(() => ApplyGroup(at, batch), at);
+            else ApplyGroup(at, batch);
+        }
+
+        private void ApplyGroup(double at, PartChange[] batch)
+        {
+            int start = Transitions.Count;
+            for (int i = 0; i < batch.Length; i++)
+            {
+                // An identical replay is harmless. Competing claims cannot pick a winner by arrival order.
+                var change = batch[i];
+                if (Ledger.CurrentIndex(change.Before) < 0) continue;
+                bool conflict = false;
+                while (i + 1 < batch.Length && batch[i + 1].Before.Key.Equals(change.Before.Key))
+                {
+                    var other = batch[++i];
+                    if (Ledger.CurrentIndex(other.Before) < 0) continue;
+                    if (change.After.Owner != other.After.Owner || !Nullable.Equals(change.Mount, other.Mount))
+                        conflict = true;
+                }
+                if (conflict || !Ledger.Apply(at, change, false)) continue;
+                if (change.Before.Linked && pores.TryGetValue(change.Before.Key.Id, out var pore))
+                    pore.Detach();
+            }
+            if (Transitions.Count > start) Publish(start);
+        }
+
+        public bool TryLand(in LandingData landing)
+        {
+            if (notifying)
+            {
+                if (restarted || !Ledger.CanLand(landing) || !pendingLandings.Add(landing.Key)) return false;
+                var copy = landing;
+                Defer(() =>
+                {
+                    pendingLandings.Remove(copy.Key);
+                    TryLand(copy);
+                }, copy.At);
+                return true;
+            }
+            int start = Transitions.Count;
+            if (!Ledger.Land(landing, false)) return false;
+            Publish(start);
+            return true;
+        }
+
+        // Finish the complete group, including its diagnostic events, before invoking any user code.
+        private void Publish(int start, LoopResult? step = null)
+        {
+            int completedId = 0;
+            int end = Transitions.Count;
+            for (int i = start; i < end; i++)
+            {
+                var t = Transitions[i];
+                SessionEventKind kind;
+                switch (t.Event)
+                {
+                    case EventKind.PartReleased: kind = SessionEventKind.PartReleased; break;
+                    case EventKind.Detached: kind = SessionEventKind.Detached; LastDetachedId = t.Key.Id; break;
+                    case EventKind.Completed: kind = SessionEventKind.Completed; completedId = t.Key.Id; break;
+                    case EventKind.Collected: kind = SessionEventKind.Collected; LastCollectedId = t.Key.Id; break;
+                    default: continue; // The original journal has no flight or landing record.
+                }
+                journal.Add(new SessionEvent(kind, ElapsedMilliseconds, InitialCount, t));
+            }
+
+            notifying = true;
+            try
+            {
+                if (end != start) GroupCommitted?.Invoke(Current);
+                for (int i = start; i < end && !restarted; i++)
+                {
+                    if (Transitions[i].Event != EventKind.Detached) continue;
+                    if (SoundEnabled) SoundRequested?.Invoke();
+                    if (!restarted && HapticsEnabled) HapticRequested?.Invoke();
+                }
+                if (!restarted && step.HasValue) Stepped?.Invoke(step.Value);
+                if (!restarted && completedId != 0) Completed?.Invoke(completedId);
+            }
+            catch
+            {
+                DiscardPending();
+                throw;
+            }
+            finally
+            {
+                notifying = false;
+                restarted = false;
+            }
+
+            if (draining || pending.Count == 0) return;
+            draining = true;
+            try
+            {
+                while (pending.Count != 0)
+                {
+                    int last = pending.Count - 1;
+                    var action = pending[last].Invoke;
+                    pending.RemoveAt(last);
+                    action();
+                }
+            }
+            finally
+            {
+                DiscardPending();
+                draining = false;
+            }
+        }
+
+        private void DiscardPending()
+        {
+            pending.Clear();
+            pendingLandings.Clear();
+        }
+
+        private void Defer(Action action, double at = double.PositiveInfinity)
+        {
+            if (restarted) return;
+            // Drain earliest first from the end. Keep FIFO for ties and untimed diagnostic calls.
+            int i = pending.Count;
+            while (i > 0 && pending[i - 1].At <= at) i--;
+            pending.Insert(i, (at, action));
+        }
+
+        // The int API is intentionally limited to single open comedones.
         public PlugState? GetPlugState(int poreId)
         {
-            if (!pores.TryGetValue(poreId, out var pore)) return null;
-            if (pore.Detached == null)
-                return pore.Progress > 0 ? PlugState.PartiallyExtracted : PlugState.InPore;
-            if (retained.TryGetValue(poreId, out var container)) return container;
-            return tissue.IsCollected(poreId) ? PlugState.OnTissue : PlugState.Loose;
+            if (!pores.ContainsKey(poreId)) return null;
+            var part = Ledger.Single(poreId);
+            return part.Owner switch
+            {
+                Owner.Target => part.Volume > 0 ? PlugState.PartiallyExtracted : PlugState.InPore,
+                Owner.Tissue => PlugState.OnTissue,
+                Owner.Tray => PlugState.OnSpatula,
+                Owner.Reservoir => PlugState.InReservoir,
+                Owner.Jaws => PlugState.InJaws,
+                Owner.Strip => PlugState.OnStrip,
+                _ => PlugState.Loose
+            };
         }
 
-        // A detached plug becomes a pickup candidate once its head-local position is known.
         public bool TryTrackPlug(int poreId, Vector3 position)
         {
-            if (!pores.TryGetValue(poreId, out var pore) || pore.Detached == null) return false;
-            return !retained.ContainsKey(poreId) && tissue.TryTrack(pore.Detached, position);
+            if (!pores.ContainsKey(poreId)) return false;
+            var part = Ledger.Single(poreId);
+            if (part.Owner != Owner.InFlight && part.Owner != Owner.Landed) return false;
+            TissueSweep.CheckPoint(position, nameof(position));
+            if (notifying)
+            {
+                Defer(() => TryTrackPlug(poreId, position));
+                return !restarted;
+            }
+            int start = Transitions.Count;
+            var landing = new LandingData(part.Key, Now, -1, default, position, default, default,
+                Array.Empty<Vector3>());
+            if (!Ledger.Land(landing, true)) return false;
+            if (Transitions.Count != start) Publish(start);
+            return true;
         }
 
-        // Visibility must use the latest landing point, not the original pore anchor.
-        public bool TryGetLoosePosition(int poreId, out Vector3 position) =>
-            tissue.TryGetLoosePosition(poreId, out position);
+        public bool TryGetLoosePosition(int poreId, out Vector3 position)
+        {
+            position = default;
+            return pores.ContainsKey(poreId) && Ledger.TryPosition(poreId, out position);
+        }
 
         public IReadOnlyList<int> CollectWithTissue(Vector3 from, Vector3 to, float radius,
             Predicate<int> isVisible = null)
         {
-            var hits = tissue.Collect(from, to, radius, isVisible);
-            // Collect commits the whole batch. Show the intermediate counts in returned order.
-            for (int i = 0; i < hits.Count; i++)
+            if (notifying)
             {
-                LastCollectedId = hits[i];
-                Record(SessionEventKind.Collected, hits[i], hits.Count - i - 1);
+                Defer(() => CollectWithTissue(from, to, radius, isVisible));
+                return Array.Empty<int>();
             }
+            var segment = new TissueSweep.Segment(from, to, radius);
+            List<int> hits = null;
+            foreach (var landing in Ledger.Landings)
+            {
+                int id = landing.Key.Id;
+                if (!pores.ContainsKey(id) || !segment.Touches(landing.PointM)) continue;
+                if (isVisible != null && !isVisible(id)) continue;
+                (hits ??= new List<int>()).Add(id);
+            }
+            if (hits == null) return Array.Empty<int>();
+            int start = Transitions.Count;
+            double at = Now;
+            foreach (int id in hits) TransferPlug(id, Owner.Tissue, at);
+            Publish(start);
             return hits;
         }
 
-        // The blade extracts and holds the plug in the same contact. No flight or loose pickup.
+        // v1 has no carrier mesh binding. Triangle -1 marks its point-only diagnostic mounts.
+        private void TransferPlug(int id, Owner owner, double at)
+        {
+            var part = Ledger.Single(id);
+            Mount? mount = owner == Owner.InFlight ? null : new Mount(part.Key, 0, Vector3.Zero, Quaternion.Identity);
+            Ledger.Apply(at, new PartChange(part, owner, mount), true);
+        }
+
         public bool TryScrape(int poreId)
         {
             if (!pores.TryGetValue(poreId, out var pore) || pore.IsCleared) return false;
+            if (notifying)
+            {
+                Defer(() => TryScrape(poreId));
+                return false;
+            }
+            int start = Transitions.Count;
             pore.Detach();
-            Store(poreId, PlugState.OnSpatula);
+            TransferPlug(poreId, Owner.Tray, Now);
+            Publish(start);
             return true;
         }
 
-        // Use the same pore resistance as the loop, without emitting a loop flight.
-        public LoopResult StepVacuum(int poreId, float suction, float seconds)
-        {
-            var result = Advance(poreId, suction, seconds, false);
-            if (result.DetachedThisStep) Store(poreId, PlugState.InReservoir);
-            return result;
-        }
+        public LoopResult StepVacuum(int poreId, float suction, float seconds) =>
+            Advance(poreId, suction, seconds, false, true);
 
-        private void Store(int poreId, PlugState container)
-        {
-            CreditDetachment(poreId);
-            retained.Add(poreId, container);
-            LastCollectedId = poreId;
-            Record(SessionEventKind.Collected, poreId);
-            RequestFeedback();
-            if (IsComplete) Completed?.Invoke(poreId);
-        }
+        public LoopResult Step(int poreId, float pressure, float seconds, bool cancelled, float alignment = 1) =>
+            Advance(poreId, pressure, seconds * Math.Clamp(alignment, 0, 1), cancelled, false);
 
-        private void CreditDetachment(int poreId)
+        private LoopResult Advance(int poreId, float pressure, float seconds, bool cancelled, bool vacuum)
         {
-            Score++;
-            LastDetachedId = poreId;
-            Record(SessionEventKind.Detached, poreId);
-            if (IsComplete) Record(SessionEventKind.Completed, poreId);
-        }
-
-        private void RequestFeedback()
-        {
-            if (SoundEnabled) SoundRequested?.Invoke();
-            if (HapticsEnabled) HapticRequested?.Invoke();
-        }
-
-        private LoopResult Advance(int poreId, float pressure, float seconds, bool cancelled)
-        {
+            if (notifying)
+            {
+                Defer(() => Advance(poreId, pressure, seconds, cancelled, vacuum));
+                return default;
+            }
             if (pores.TryGetValue(poreId, out var target) && target != active)
             {
                 active.ResetResistance();
                 active = target;
             }
-            return active.Step(poreId, pressure, seconds, cancelled);
-        }
-
-        public LoopResult Step(int poreId, float pressure, float seconds, bool cancelled, float alignment = 1)
-        {
-            var result = Advance(poreId, pressure, seconds * Math.Clamp(alignment, 0, 1), cancelled);
-            LastStep = result;
-            bool completedThisStep = false;
+            var result = active?.Step(poreId, pressure, seconds, cancelled) ?? default;
+            int start = Transitions.Count;
             if (result.DetachedThisStep)
-            {
-                CreditDetachment(result.PoreId);
-                completedThisStep = IsComplete;
-                RequestFeedback();
-            }
-            Stepped?.Invoke(result);
-            // Completion is a notification. The last loose plug can still land and be collected.
-            if (completedThisStep) Completed?.Invoke(result.PoreId);
+                TransferPlug(poreId, vacuum ? Owner.Reservoir : Owner.InFlight, Now);
+            else if (result.PoreId != 0)
+                Ledger.SetVolume(poreId, result.Progress);
+            if (!vacuum) LastStep = result;
+            if (!vacuum || result.DetachedThisStep) Publish(start, vacuum ? null : result);
             return result;
         }
     }

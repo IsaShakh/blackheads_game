@@ -231,6 +231,27 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void TwoTargetIdsCannotShareOneCenter()
+        {
+            WithCopy(dir =>
+            {
+                string path = dir + "Diagnostic.json";
+                string json = File.ReadAllText(path);
+                int start = json.IndexOf("\"targets\"", StringComparison.Ordinal);
+                string Location(int id)
+                {
+                    int target = json.IndexOf($"\"id\": {id},", start, StringComparison.Ordinal);
+                    int triangle = json.IndexOf("\"triangle\"", target, StringComparison.Ordinal);
+                    return json.Substring(triangle, json.IndexOf('}', triangle) - triangle);
+                }
+                // Keep both IDs and copy only the triangle and weights within the nose zone.
+                File.WriteAllText(path, json.Replace(Location(7), Location(6)));
+                var error = Assert.Throws<InvalidDataException>(() => SupportBake.Build(Rest, dir));
+                StringAssert.Contains("7", error.Message);
+            });
+        }
+
+        [Test]
         public void SameTriangleDoesNotGuaranteeTheSameLandmarkPosition()
         {
             WithCopy(dir =>

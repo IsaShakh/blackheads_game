@@ -105,6 +105,7 @@ namespace Blackheads.Face.Editor
         {
             var controls = new Dictionary<int, NoseLayout.Target>();
             var targets = new HashSet<int>();
+            var centers = new HashSet<Vector3>();
             for (int i = 0; i < Zones.Length; i++)
             {
                 var zone = bindings.zones[i];
@@ -125,7 +126,7 @@ namespace Blackheads.Face.Editor
                 {
                     var point = rest.Resolve(binding);
                     int face = point.Triangle;
-                    Require(point.Id >= 4 && point.Id <= 25 && targets.Add(point.Id) &&
+                    Require(point.Id >= 4 && point.Id <= 25 && targets.Add(point.Id) && centers.Add(point.Position) &&
                         gates[face] == i + 1 && gates[gates.Length / 2 + face] == 0 &&
                         maps[i].At(point.UV) && maps[Zones.Length].At(point.UV) && !maps[Zones.Length + 1].At(point.UV) &&
                         !maps[(i + 1) % 3].At(point.UV) && !maps[(i + 2) % 3].At(point.UV),

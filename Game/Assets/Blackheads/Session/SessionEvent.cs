@@ -1,6 +1,6 @@
 namespace Blackheads.Session
 {
-    public enum EventKind { PartReleased, Detached, Completed, Collected, FlightStarted, Landed }
+    public enum EventKind { PartReleased, Detached, Completed, Collected, FlightStarted, Landed, AccessConfirmed }
 
     public readonly struct Transition
     {

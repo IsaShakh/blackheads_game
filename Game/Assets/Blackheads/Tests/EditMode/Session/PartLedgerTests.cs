@@ -366,5 +366,55 @@ namespace Blackheads.Tests
             long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             Assert.That(allocated, Is.Zero);
         }
+
+        [TestCase(7)]
+        [TestCase(8)]
+        [TestCase(10)]
+        public void FlightWithoutLoopOrFingerRouteMustStartInJaws(int kind)
+        {
+            var session = LoopSession.CreateParts(new SessionTarget(5, (byte)kind, "cheek"));
+            var part = session.Current.Parts.Single();
+            session.CommitGroup(1, new[] { new PartChange(part, Owner.InFlight) });
+            Counts(session.Current, 0, 0, 0);
+            Assert.That(session.Transitions, Is.Empty);
+            session.CommitGroup(2, new[] { new PartChange(part, Owner.Jaws) });
+            Counts(session.Current, 1, 0, 0);
+            session.CommitGroup(3, new[] { new PartChange(session.Current.Parts.Single(), Owner.InFlight) });
+            Counts(session.Current, 1, 0, 1);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void StaleTravelCannotShadowACurrentRelease(bool staleFirst)
+        {
+            var session = new LoopSession(new LoopState(1));
+            var stale = new PartChange(session.Current.Parts[0], Owner.InFlight);
+            session.Step(1, 1, .4f, false);
+            var part = session.Current.Parts[0];
+            Assert.That(part.Phase, Is.EqualTo(PhaseKind.Partial));
+            var current = new PartChange(part, Owner.InFlight);
+            session.CommitGroup(1, staleFirst ? new[] { stale, current } : new[] { current, stale });
+            Counts(session.Current, 1, 0, 1);
+            Assert.That(session.Transitions.Count(t => t.Event == EventKind.Detached), Is.EqualTo(1));
+        }
+
+        [Test]
+        public void ReentrantLandingsAreCommittedInTimeOrder()
+        {
+            var session = LoopSession.CreateParts(new SessionTarget(1, 1, "nose"),
+                new SessionTarget(2, 1, "cheek"));
+            var parts = session.Current.Parts;
+            session.Completed += _ =>
+            {
+                Assert.That(session.TryLand(Landing(parts[0].Key, 3)), Is.True);
+                Assert.That(session.TryLand(Landing(parts[1].Key, 2)), Is.True);
+                Assert.That(session.Current.Landings, Is.Empty);
+            };
+            session.CommitGroup(1, new[] { new PartChange(parts[0], Owner.InFlight),
+                new PartChange(parts[1], Owner.InFlight) });
+            Assert.That(session.Current.Landings.Count, Is.EqualTo(2));
+            CollectionAssert.AreEqual(new[] { 2d, 3d }, session.Transitions
+                .Where(t => t.Event == EventKind.Landed).Select(t => t.At));
+        }
     }
 }

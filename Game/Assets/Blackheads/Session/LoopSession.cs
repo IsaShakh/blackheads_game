@@ -14,7 +14,7 @@ namespace Blackheads.Session
         private readonly SessionTarget[] targets;
         private readonly List<SessionEvent> journal = new();
         private readonly Stopwatch clock = Stopwatch.StartNew();
-        private readonly Queue<Action> pending = new();
+        private readonly List<(double At, Action Invoke)> pending = new();
         private readonly HashSet<PartKey> pendingLandings = new();
         private bool notifying, draining, restarted;
         private LoopState active;
@@ -132,7 +132,7 @@ namespace Blackheads.Session
                 int id = a.Before.Key.Id.CompareTo(b.Before.Key.Id);
                 return id != 0 ? id : a.Before.Key.Part.CompareTo(b.Before.Key.Part);
             });
-            if (notifying) Defer(() => ApplyGroup(at, batch));
+            if (notifying) Defer(() => ApplyGroup(at, batch), at);
             else ApplyGroup(at, batch);
         }
 
@@ -143,12 +143,14 @@ namespace Blackheads.Session
             {
                 // An identical replay is harmless. Competing claims cannot pick a winner by arrival order.
                 var change = batch[i];
+                if (Ledger.CurrentIndex(change.Before) < 0) continue;
                 bool conflict = false;
                 while (i + 1 < batch.Length && batch[i + 1].Before.Key.Equals(change.Before.Key))
                 {
                     var other = batch[++i];
-                    if (change.Before.Owner != other.Before.Owner || change.After.Owner != other.After.Owner ||
-                        !Nullable.Equals(change.Mount, other.Mount)) conflict = true;
+                    if (Ledger.CurrentIndex(other.Before) < 0) continue;
+                    if (change.After.Owner != other.After.Owner || !Nullable.Equals(change.Mount, other.Mount))
+                        conflict = true;
                 }
                 if (conflict || !Ledger.Apply(at, change, false)) continue;
                 if (change.Before.Linked && pores.TryGetValue(change.Before.Key.Id, out var pore))
@@ -167,7 +169,7 @@ namespace Blackheads.Session
                 {
                     pendingLandings.Remove(copy.Key);
                     TryLand(copy);
-                });
+                }, copy.At);
                 return true;
             }
             int start = Transitions.Count;
@@ -224,7 +226,13 @@ namespace Blackheads.Session
             draining = true;
             try
             {
-                while (pending.Count != 0) pending.Dequeue()();
+                while (pending.Count != 0)
+                {
+                    int last = pending.Count - 1;
+                    var action = pending[last].Invoke;
+                    pending.RemoveAt(last);
+                    action();
+                }
             }
             finally
             {
@@ -239,9 +247,13 @@ namespace Blackheads.Session
             pendingLandings.Clear();
         }
 
-        private void Defer(Action action)
+        private void Defer(Action action, double at = double.PositiveInfinity)
         {
-            if (!restarted) pending.Enqueue(action);
+            if (restarted) return;
+            // Drain earliest first from the end. Keep FIFO for ties and untimed diagnostic calls.
+            int i = pending.Count;
+            while (i > 0 && pending[i - 1].At <= at) i--;
+            pending.Insert(i, (at, action));
         }
 
         // The int API is intentionally limited to single open comedones.

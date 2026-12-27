@@ -295,14 +295,18 @@ namespace Blackheads.Session
             return true;
         }
 
+        static bool CanExtract(ToolCode tool, byte kind) =>
+            SkinRules.Get(tool, kind) is Role.Direct or Role.Conditional;
+
         static bool ValidTransfer(in PartChange change, bool diagnostic)
         {
             Owner from = change.Before.Owner, to = change.After.Owner;
+            byte kind = change.Before.Kind;
             if (to == Owner.InFlight)
-                return (from == Owner.Target || from == Owner.Jaws) && !change.Mount.HasValue;
+                return !change.Mount.HasValue && (from == Owner.Jaws || (from == Owner.Target &&
+                    (CanExtract(ToolCode.Loop, kind) || CanExtract(ToolCode.Fingers, kind))));
             if (to == Owner.Jaws)
-                return from == Owner.Target && !change.Mount.HasValue &&
-                    SkinRules.Get(ToolCode.Tweezers, change.Before.Kind) is Role.Direct or Role.Conditional;
+                return from == Owner.Target && !change.Mount.HasValue && CanExtract(ToolCode.Tweezers, kind);
 
             if (!IsCollected(to) || from != (to == Owner.Tissue ? Owner.Landed : Owner.Target) ||
                 !change.Mount.HasValue) return false;
@@ -319,16 +323,20 @@ namespace Blackheads.Session
             else if (mount.Triangle != -1) return false;
 
             var tool = to == Owner.Tray ? ToolCode.Spatula : to == Owner.Strip ? ToolCode.Strip : ToolCode.Vacuum;
-            return SkinRules.Get(tool, change.Before.Kind) is Role.Direct or Role.Conditional;
+            return CanExtract(tool, kind);
+        }
+
+        internal int CurrentIndex(in PartState state)
+        {
+            int i = Find(state.Key);
+            return i >= 0 && parts[i].Owner == state.Owner && parts[i].Volume == state.Volume ? i : -1;
         }
 
         internal bool Apply(double at, in PartChange change, bool diagnostic)
         {
-            int i = Find(change.Before.Key);
-            if (i < 0 || !double.IsFinite(at) || at < At) return false;
+            int i = CurrentIndex(change.Before);
+            if (i < 0 || !double.IsFinite(at) || at < At || !ValidTransfer(change, diagnostic)) return false;
             var before = parts[i];
-            if (before.Owner != change.Before.Owner || before.Volume != change.Before.Volume ||
-                !ValidTransfer(change, diagnostic)) return false;
 
             At = at;
             snapshot = null;

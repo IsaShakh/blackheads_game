@@ -13,6 +13,7 @@ namespace Blackheads.Session
         private readonly Dictionary<int, LoopState> pores = new();
         private readonly Dictionary<int, Shape> shapes = new();
         private readonly SessionTarget[] targets;
+        private readonly bool toolsProfile;
         private readonly List<SessionEvent> journal = new();
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly List<(double At, Action Invoke)> pending = new();
@@ -53,8 +54,9 @@ namespace Blackheads.Session
             journal.Add(new SessionEvent(SessionEventKind.Started, 0, InitialCount));
         }
 
-        private LoopSession(SessionTarget[] definitions, LoopSession source)
+        private LoopSession(SessionTarget[] definitions, LoopSession source, bool tools = false, int? seed = null)
         {
+            toolsProfile = source?.toolsProfile ?? tools;
             targets = definitions;
             ledger = new PartLedger(targets);
             foreach (var target in targets)
@@ -69,18 +71,23 @@ namespace Blackheads.Session
                 pores.Add(target.Id, state);
                 active ??= state;
             }
-            LayoutSeed = source?.LayoutSeed;
+            LayoutSeed = source?.LayoutSeed ?? seed;
             Journal = journal.AsReadOnly();
             journal.Add(new SessionEvent(source == null ? SessionEventKind.Started : SessionEventKind.Restarted,
                 0, InitialCount));
         }
 
-        public static LoopSession CreateParts(params SessionTarget[] targets)
+        public static LoopSession CreateParts(params SessionTarget[] targets) => Create(targets, false, null);
+
+        // Only the time-stamped input path may act on a validated profile, even before its first sample.
+        public static LoopSession CreateTools(SessionTarget[] targets, int? seed) => Create(targets, true, seed);
+
+        private static LoopSession Create(SessionTarget[] targets, bool tools, int? seed)
         {
             if (targets == null) throw new ArgumentNullException(nameof(targets));
             var ordered = (SessionTarget[])targets.Clone();
             Array.Sort(ordered, (a, b) => a.Id.CompareTo(b.Id));
-            return new LoopSession(ordered, null);
+            return new LoopSession(ordered, null, tools, seed);
         }
 
         // CharacterSession supplies the zones immediately after the diagnostic layout is loaded.
@@ -310,7 +317,7 @@ namespace Blackheads.Session
 
         public bool TryTrackPlug(int poreId, Vector3 position)
         {
-            if (timeline?.HasHistory == true) return false;
+            if (toolsProfile || timeline?.HasHistory == true) return false;
             if (!pores.ContainsKey(poreId)) return false;
             var part = Ledger.Single(poreId);
             if (part.Owner != Owner.InFlight && part.Owner != Owner.Landed) return false;
@@ -337,7 +344,7 @@ namespace Blackheads.Session
         public IReadOnlyList<int> CollectWithTissue(Vector3 from, Vector3 to, float radius,
             Predicate<int> isVisible = null)
         {
-            if (timeline?.HasHistory == true) return Array.Empty<int>();
+            if (toolsProfile || timeline?.HasHistory == true) return Array.Empty<int>();
             if (notifying)
             {
                 Defer(() => CollectWithTissue(from, to, radius, isVisible));
@@ -370,7 +377,7 @@ namespace Blackheads.Session
 
         public bool TryScrape(int poreId)
         {
-            if (timeline?.HasHistory == true) return false;
+            if (toolsProfile || timeline?.HasHistory == true) return false;
             if (!pores.TryGetValue(poreId, out var pore) || pore.IsCleared) return false;
             if (notifying)
             {
@@ -393,7 +400,7 @@ namespace Blackheads.Session
         private LoopResult Advance(int poreId, float pressure, float seconds, bool cancelled, bool vacuum)
         {
             // A diagnostic render tick must not apply the same recorded load a second time.
-            if (timeline?.HasHistory == true)
+            if (toolsProfile || timeline?.HasHistory == true)
                 return pores.TryGetValue(poreId, out var observed)
                     ? new LoopResult(poreId, 0, observed.Progress, false) : default;
             if (notifying)

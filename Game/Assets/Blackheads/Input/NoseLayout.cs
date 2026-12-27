@@ -114,6 +114,8 @@ namespace Blackheads.Gestures
         internal Mesh RestMesh => rest;
         public SurfacePackage Support { get; }
         private readonly int? seed;
+        private readonly SessionTarget[] definitions;
+        internal bool HasDefinitions => definitions != null;
         private readonly Target[] targets;
         public int Count => targets.Length;
         public Target this[int index] => targets[index];
@@ -128,10 +130,11 @@ namespace Blackheads.Gestures
         }
 
         internal NoseLayout(Mesh mesh, Surface surface, Binding[] entries, string generatorSeed,
-            SurfacePackage support = null)
+            SurfacePackage support = null, SessionTarget[] definitions = null)
         {
             rest = mesh;
             Support = support;
+            this.definitions = definitions;
             if (int.TryParse(generatorSeed, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
                 seed = value;
             targets = new Target[entries.Length];
@@ -139,11 +142,15 @@ namespace Blackheads.Gestures
             for (int i = 0; i < entries.Length; i++)
             {
                 var entry = entries[i];
-                if (entry.id <= 3 || !ids.Add(entry.id))
+                if (entry.id <= (definitions == null ? 3 : 0) || !ids.Add(entry.id))
                     throw new InvalidDataException("Reserved or duplicate dense pore ID.");
                 targets[i] = surface.Resolve(entry);
             }
         }
+
+        internal NoseLayout WithPlacements(Placement[] active, SessionTarget[] approved) =>
+            new NoseLayout(rest, Support.Geometry, Array.ConvertAll(active, site => site.Binding),
+                seed?.ToString(CultureInfo.InvariantCulture), Support, approved);
 
         // Same rules as FaceBinding.Pick. The caller supplies the rest collider and a world ray.
         public bool TryPick(MeshCollider collider, Ray ray, float radiusMeters, out Target target)
@@ -187,6 +194,11 @@ namespace Blackheads.Gestures
 
         public bool TryCreateSession(out LoopSession session)
         {
+            if (definitions != null)
+            {
+                session = LoopSession.CreateTools(definitions, seed);
+                return true;
+            }
             session = null;
             if (Count == 0) return false;
             var others = new LoopState[Count - 1];

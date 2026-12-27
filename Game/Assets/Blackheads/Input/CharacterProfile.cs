@@ -34,13 +34,35 @@ namespace Blackheads.Gestures
             public ZoneBindings[] zones;
         }
 
+        // Validate on isolated runs. The caller keeps the old run (including its gesture) on any refusal.
+        public Validation TryStart(MeshCollider surface, GestureRouter router, Placement[] candidates,
+            ScrapeLimits limits, float gapM, IPathProbe probe, ref CharacterSession current)
+        {
+            if (mode != ProfileMode.ToolsV2 || !support || !eligibility)
+                return new Validation(0, "ToolsV2 requires Support.bytes and Eligibility.bytes.");
+            try
+            {
+                var source = OpenSupported(surface, router, support.bytes, eligibility.bytes);
+                var validator = new RouteValidator(surface, source, limits, gapM);
+                var result = validator.Validate(candidates, probe);
+                if (!result.Valid) return result;
+                current = source.WithPlacements(validator.Active, validator.Targets);
+                return result;
+            }
+            catch (InvalidDataException error)
+            {
+                return new Validation(0, error.Message);
+            }
+        }
+
         public CharacterSession CreateSession(MeshCollider surface, GestureRouter router)
         {
             if (mode == ProfileMode.DiagnosticV1 && !support && !eligibility)
                 return Open(surface, router, false, null, null);
-            if (mode != ProfileMode.ToolsV2 || !support || !eligibility)
-                throw new InvalidDataException("ToolsV2 requires Support.bytes and Eligibility.bytes.");
-            return OpenSupported(surface, router, support.bytes, eligibility.bytes);
+            CharacterSession empty = null;
+            var result = TryStart(surface, router, Array.Empty<Placement>(), default, 0, null, ref empty);
+            if (!result.Valid) throw new InvalidDataException(result.Reason);
+            return empty;
         }
 
         internal CharacterSession OpenSupported(MeshCollider surface, GestureRouter router, byte[] data, byte[] gates)

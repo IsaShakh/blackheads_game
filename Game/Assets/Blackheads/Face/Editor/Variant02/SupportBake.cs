@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
-using System.Text;
 using Blackheads.Gestures;
 using UnityEditor;
 using UnityEngine;
@@ -50,11 +49,13 @@ namespace Blackheads.Face.Editor
             if (!ok) throw new InvalidDataException(error);
         }
 
-        static string Hash(byte[] bytes, int count)
+        static byte[] Hash(byte[] bytes, int count)
         {
             using var sha = SHA256.Create();
-            return BitConverter.ToString(sha.ComputeHash(bytes, 0, count)).Replace("-", "").ToLowerInvariant();
+            return sha.ComputeHash(bytes, 0, count);
         }
+
+        static string Hex(byte[] digest) => BitConverter.ToString(digest).Replace("-", "").ToLowerInvariant();
 
         sealed class Plane
         {
@@ -193,13 +194,13 @@ namespace Blackheads.Face.Editor
                 if (owner > Zones.Length || reason > 3 || (owner == 0) != (reason != 0))
                     throw new InvalidDataException($"Triangle {i}: owner={owner}, reason={reason}");
             }
-            Require(Hash(gates, gates.Length) == GateHash, "Eligibility changed since Face02 export");
+            Require(Hex(Hash(gates, gates.Length)) == GateHash, "Eligibility changed since Face02 export");
             var maps = Zones.Concat(new[] { "Zones", "Exclude" })
                 .Select(id => new Plane(Path.Combine(folder, id + ".png"))).ToArray();
             CheckBindings(surface, source, bindings, diagnostic, gates, maps);
 
-            // K6 wire format: little-endian Int32, BinaryWriter UTF-8 strings (7-bit byte length).
-            // Header, 2N gate bytes, 3N twin slots, owner planes then Zones.R then Exclude.R.
+            // Mirrors K6 SurfacePackage.Encode, without a build dependency on the parallel branch.
+            // Int32 counts precede gates, twins and planes. BinaryWriter UTF-8 strings.
             // Slot 3*f+k starts at corner k, ends at (k+1)%3. Twin / 3 is the adjacent face.
             // Planes are bottom-up, row-major, LSB first, no row padding. Exclude bit 1 vetoes.
             using var stream = new MemoryStream();
@@ -210,24 +211,27 @@ namespace Blackheads.Face.Editor
             writer.Write(source.controlPointsVersion);
             writer.Write(fingerprint);
             writer.Write(bindings.generatorSeed);
-            writer.Write(rest.vertexCount);
-            writer.Write(n);
             writer.Write(Zones.Length);
             foreach (var zone in bindings.zones)
             {
                 writer.Write(zone.id);
                 writer.Write(zone.maskIndex);
             }
+            writer.Write(gates.Length);
+            writer.Write(gates);
+            int[] twins = Twins(rest);
+            writer.Write(twins.Length);
+            foreach (int twin in twins) writer.Write(twin);
+            writer.Write(maps.Length);
             foreach (var map in maps)
             {
                 writer.Write(map.Width);
                 writer.Write(map.Height);
+                writer.Write(map.Bits.Length);
+                writer.Write(map.Bits);
             }
-            writer.Write(gates);
-            foreach (int twin in Twins(rest)) writer.Write(twin);
-            foreach (var map in maps) writer.Write(map.Bits);
-            string supportHash = Hash(stream.GetBuffer(), (int)stream.Length);
-            writer.Write(Encoding.ASCII.GetBytes(supportHash));
+            byte[] supportHash = Hash(stream.GetBuffer(), (int)stream.Length);
+            writer.Write(supportHash);
             return stream.ToArray();
         }
 
@@ -241,7 +245,7 @@ namespace Blackheads.Face.Editor
             byte[] bytes = Build(head.GetComponent<MeshFilter>().sharedMesh, Root);
             File.WriteAllBytes(Root + "Support.bytes", bytes);
             AssetDatabase.ImportAsset(Root + "Support.bytes", ImportAssetOptions.ForceSynchronousImport);
-            Debug.Log($"Face02 support: {bytes.Length} bytes, supportHash={Encoding.ASCII.GetString(bytes, bytes.Length - 64, 64)}");
+            Debug.Log($"Face02 support: {bytes.Length} bytes, supportHash={Hex(bytes[^32..])}");
         }
     }
 }

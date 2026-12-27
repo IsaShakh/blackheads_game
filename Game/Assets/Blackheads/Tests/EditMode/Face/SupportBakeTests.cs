@@ -2,7 +2,6 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
-using System.Text;
 using Blackheads.Face.Editor;
 using Blackheads.Gestures;
 using NUnit.Framework;
@@ -38,27 +37,28 @@ namespace Blackheads.Tests
                 Assert.AreEqual("d2ea9152bfb868bbdadf6a36fb9874f79b71c302a13c4da57da166a3467318be", reader.ReadString());
                 Assert.AreEqual("33ad4f602243235a1af35be6fa5ff854b6935e0ec9e688549e1f808a4c612e59", reader.ReadString());
                 Assert.AreEqual("", reader.ReadString());
-                Assert.AreEqual(106137, reader.ReadInt32());
-                Assert.AreEqual(N, reader.ReadInt32());
                 Assert.AreEqual(3, reader.ReadInt32());
                 for (int i = 0; i < 3; i++)
                 {
                     Assert.AreEqual(Masks[i], reader.ReadString());
                     Assert.AreEqual(i, reader.ReadInt32());
                 }
-                for (int i = 0; i < 5; i++)
+                Assert.AreEqual(2 * N, reader.ReadInt32());
+                Gates = reader.ReadBytes(2 * N);
+                Assert.AreEqual(Twin.Length, reader.ReadInt32());
+                for (int i = 0; i < Twin.Length; i++) Twin[i] = reader.ReadInt32();
+                Assert.AreEqual(5, reader.ReadInt32());
+                for (int i = 0; i < planes.Length; i++)
                 {
                     width[i] = reader.ReadInt32();
                     height[i] = reader.ReadInt32();
+                    int count = (width[i] * height[i] + 7) / 8;
+                    Assert.AreEqual(count, reader.ReadInt32());
+                    planes[i] = reader.ReadBytes(count);
                 }
-                Gates = reader.ReadBytes(2 * N);
-                for (int i = 0; i < Twin.Length; i++) Twin[i] = reader.ReadInt32();
-                for (int i = 0; i < 5; i++)
-                    planes[i] = reader.ReadBytes((width[i] * height[i] + 7) / 8);
-                Assert.AreEqual(bytes.Length - 64, reader.BaseStream.Position);
+                Assert.AreEqual(bytes.Length - 32, reader.BaseStream.Position);
                 using var sha = SHA256.Create();
-                string hash = BitConverter.ToString(sha.ComputeHash(bytes, 0, bytes.Length - 64)).Replace("-", "");
-                Assert.AreEqual(hash.ToLowerInvariant(), Encoding.ASCII.GetString(reader.ReadBytes(64)));
+                CollectionAssert.AreEqual(sha.ComputeHash(bytes, 0, bytes.Length - 32), reader.ReadBytes(32));
             }
 
             public bool Bit(int mask, Vector2 uv)

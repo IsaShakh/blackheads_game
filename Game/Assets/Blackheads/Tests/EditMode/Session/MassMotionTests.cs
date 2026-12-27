@@ -429,5 +429,30 @@ namespace Blackheads.Tests
             var stale = new Drive(Part(Start(1)).Key, ToolCode.Loop, 1);
             Assert.That(TargetMotion.Advance(part, stale, Profile(1), 10).State, Is.EqualTo(part));
         }
+
+        [TestCase(4, .15, 1.20)]
+        [TestCase(4, .20, 1.25)]
+        [TestCase(4, .35, 1.25)]
+        [TestCase(5, .15, 1.20)]
+        [TestCase(5, .20, 1.05)]
+        [TestCase(5, .35, 1.05)]
+        public void FreshRampDropsTensionButKeepsTheOpeningAndPath(int kind, double at, double exit)
+        {
+            var s = Start(kind);
+            var shape = Profile(kind);
+            var before = Part(s);
+            var first = new Drive(before.Key, First(kind), p: 1);
+            var ramp = new Drive(before.Key, First(kind), p: 1, rampSeconds: .4);
+            var start = TargetMotion.Advance(before, first, shape, at).State;
+            var prediction = TargetMotion.Advance(start, ramp, shape, 2);
+            Assert.That(prediction.ConsumedSeconds + at, Is.EqualTo(exit).Within(Eps));
+            s.Timeline.Push(0, first);
+            s.Timeline.Push(at, ramp);
+            s.Timeline.Flush(at + .1);
+            Assert.That(Part(s).Path, Is.EqualTo(start.Path).Within(Eps));
+            if (kind == 4 || at < .2) Assert.That(Part(s).Preload, Is.Zero.Within(Eps));
+            s.Timeline.Flush(2);
+            Assert.That(s.Transitions.First().At, Is.EqualTo(exit));
+        }
     }
 }

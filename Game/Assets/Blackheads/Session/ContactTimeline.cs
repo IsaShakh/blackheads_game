@@ -106,8 +106,7 @@ namespace Blackheads.Session
                     (!TargetMotion.CanLoad(part, next.Input, shape, out var to) ||
                      !PartLedger.ValidTransfer(new PartChange(part, to, next.Mount), false)));
 
-            internal bool LostPressure(in Drive next) =>
-                next.P == 0 || (initial.Kind is 4 or 5 && next.P <= shape.Threshold);
+            internal bool LosesPressure(in Drive next) => TargetMotion.LosesPressure(initial.Kind, next, shape);
         }
 
         private static long Stamp(double seconds)
@@ -207,7 +206,7 @@ namespace Blackheads.Session
                 bool update = loads.TryGetValue(key, out var next);
                 var step = hold.Advance(at);
                 bool interrupted = cancel || lost.Contains(key) || (update && hold.LosesSupport(step.State, next));
-                bool ended = interrupted || released.Contains(key) || (update && hold.LostPressure(next.Input));
+                bool ended = interrupted || released.Contains(key) || (update && hold.LosesPressure(next.Input));
                 bool detach = step.Destination.HasValue && !interrupted;
                 var pose = ended && !detach
                     ? TargetMotion.Stop(step.State, atLimit: step.Destination.HasValue) : step.State;

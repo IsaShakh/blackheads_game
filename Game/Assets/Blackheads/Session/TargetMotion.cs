@@ -188,20 +188,24 @@ namespace Blackheads.Session
                 return new MotionStep(Stop(before), 0);
             if (seconds == 0 || !CanLoad(before, input, shape, out Owner destination))
                 return new MotionStep(before, 0);
-            if (input.P <= shape.Threshold)
-                return new MotionStep(before.Kind == 6 ? before : Stop(before), seconds);
-            if (before.Kind == 6 && before.Path >= shape.Split && input.P <= shape.TailThreshold)
-                return new MotionStep(before, seconds);
+            // A fresh ramp starts below the pressure floor even if its final P is unchanged.
+            var start = LosesPressure(before.Kind, input, shape) ? Stop(before) : before;
+            double floor = start.Kind == 6 && start.Path >= shape.Split ? shape.TailThreshold : shape.Threshold;
+            if (input.P <= floor || seconds <= input.RampSeconds * (floor / input.P))
+                return new MotionStep(start, seconds);
 
             var clock = new MotionClock(input, seconds);
             bool finished;
             PartState pose;
-            if (before.Kind == 1)
-                pose = LoopState.Advance(before, shape, ref clock, out finished);
+            if (start.Kind == 1)
+                pose = LoopState.Advance(start, shape, ref clock, out finished);
             else
-                pose = MassMotion.Advance(before, shape, ref clock, out finished);
+                pose = MassMotion.Advance(start, shape, ref clock, out finished);
             return new MotionStep(pose, clock.Elapsed, finished ? destination : null);
         }
+
+        internal static bool LosesPressure(byte kind, in Drive input, in Shape shape) =>
+            input.P == 0 || (kind is 4 or 5 && (input.P <= shape.Threshold || input.RampSeconds > 0));
 
         internal static bool CanLoad(in PartState part, in Drive d, in Shape shape, out Owner destination)
         {

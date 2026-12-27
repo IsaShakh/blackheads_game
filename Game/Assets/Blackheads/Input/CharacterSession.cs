@@ -70,8 +70,25 @@ namespace Blackheads.Gestures
                 foreach (int id in zone.PoreIds) poreZones.Add(id, zone.Id);
             }
             layout.TryCreateSession(out var loop);
-            loop?.BindOrigins(poreZones);
+            if (!layout.HasDefinitions) loop?.BindOrigins(poreZones);
             Loop = loop;
+        }
+
+        internal CharacterSession WithPlacements(Placement[] active, SessionTarget[] targets)
+        {
+            var zones = new Zone[Zones.Count];
+            for (int i = 0; i < zones.Length; i++)
+            {
+                var original = Zones[i];
+                var points = new NoseLayout.Target[original.ControlPoints.Count];
+                for (int j = 0; j < points.Length; j++) points[j] = original.ControlPoints[j];
+                var bindings = new List<NoseLayout.Binding>();
+                foreach (var site in active)
+                    if (site.Zone == original.Id) bindings.Add(site.Binding);
+                zones[i] = new Zone(original.Id, original.Mask, points, bindings.ToArray());
+            }
+            return new CharacterSession(Layout.WithPlacements(active, targets), router, zones,
+                MeshVersion, MasksVersion, ControlPointsVersion);
         }
 
         public bool SelectZone(string zoneId)

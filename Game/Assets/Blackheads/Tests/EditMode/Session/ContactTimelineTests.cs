@@ -251,28 +251,47 @@ namespace Blackheads.Tests
         {
             var rows = File.ReadAllLines(Path.Combine(UnityEngine.Application.dataPath,
                 "Blackheads/Tests/EditMode/Session/TipHold.csv"));
-            double Replay(int fps)
+            (double path, IReadOnlyList<Transition> events) Replay(int fps)
             {
-                var s = Tip();
+                int id = int.Parse(rows[1].Split(',')[1]);
+                var s = new LoopSession(new LoopState(id));
                 var key = Part(s).Key;
+                double path = 0;
                 for (int i = 1; i < rows.Length; i++)
                 {
                     var row = rows[i].Split(',');
+                    Assert.That(int.Parse(row[1]), Is.EqualTo(key.Id));
                     var p = double.Parse(row[2], CultureInfo.InvariantCulture);
                     var alignment = double.Parse(row[3], CultureInfo.InvariantCulture);
                     var action = row[4] == "1" ? ActionKind.Release : ActionKind.Load;
                     double at = (int.Parse(row[0]) - 1) / 60d;
                     s.Timeline.Push(at, new Drive(key, ToolCode.Loop, p: p * alignment, action: action));
-                    if (fps != 0 && i % (60 / fps) == 0 && i != 56) s.Timeline.Flush(at);
+                    if (i == 43)
+                    {
+                        s.Timeline.Flush(at);
+                        path = Part(s).Path;
+                    }
+                    else if (fps != 0 && i % (60 / fps) == 0 && i != 56) s.Timeline.Flush(at);
                 }
                 s.Timeline.Flush(2);
                 Assert.That(s.Score, Is.EqualTo(1));
-                return s.Transitions.Single(x => x.Event == EventKind.Detached).At;
+                return (path, s.Transitions);
             }
 
-            double at = Replay(0);
-            Assert.That(Replay(30), Is.EqualTo(at));
-            Assert.That(Replay(60), Is.EqualTo(at));
+            var baseline = Replay(0);
+            Assert.That(baseline.path, Is.InRange(.01, .99));
+            CollectionAssert.AreEqual(new[] { EventKind.Detached, EventKind.Completed },
+                baseline.events.Select(t => t.Event));
+            Assert.That(baseline.events.All(t => t.Key.Id == 2 && t.Key.Part == 0), Is.True);
+            TestContext.WriteLine($"TipHold timeline: u(0.7)={baseline.path:R}, E={baseline.events[0].At:R}");
+            foreach (int fps in new[] { 30, 60 })
+            {
+                var replay = Replay(fps);
+                Assert.That(replay.path, Is.EqualTo(baseline.path).Within(1e-12));
+                CollectionAssert.AreEqual(
+                    baseline.events.Select(t => (t.Event, t.Key.Id, t.Key.Part, t.At, t.After, t.Score)),
+                    replay.events.Select(t => (t.Event, t.Key.Id, t.Key.Part, t.At, t.After, t.Score)));
+            }
         }
 
         [Test]
@@ -338,6 +357,83 @@ namespace Blackheads.Tests
             Assert.That(Part(s).Path, Is.Zero);
             s.Timeline.Flush(2);
             Assert.That(s.Transitions.First().At, Is.EqualTo(1.23));
+        }
+
+        static LoopSession TwoHolds()
+        {
+            var s = new LoopSession(new LoopState(1, new Shape(.0005, .5)),
+                new LoopState(2, new Shape(.001, .5)));
+            foreach (var part in s.Current.Parts)
+                s.Timeline.Push(0, new Drive(part.Key, ToolCode.Loop, p: 1));
+            return s;
+        }
+
+        [Test]
+        public void FutureLandingCannotOvertakeAnEarlierRelease()
+        {
+            var s = TwoHolds();
+            var key = s.Current.Parts[0].Key;
+            var landing = new LandingData(key, .8, 1, Vector3.UnitX, Vector3.Zero,
+                Vector3.UnitY, Vector3.UnitZ, new[] { Vector3.One });
+            s.GroupCommitted += snapshot =>
+            {
+                if (snapshot.At == .48) Assert.That(s.TryLand(landing), Is.True);
+            };
+            s.Timeline.Flush(.6);
+            Assert.That(s.Current.Landings, Is.Empty);
+            Assert.That(s.TryLand(landing), Is.False);
+            s.Timeline.Flush(1);
+            Assert.That(s.Score, Is.EqualTo(2));
+            CollectionAssert.AreEqual(new[] { .48, .73, .73, .8 }, s.Transitions.Select(t => t.At));
+            Assert.That(s.Current.Landings.Single().Key, Is.EqualTo(key));
+        }
+
+        [Test]
+        public void ReleasePushedByListenerPrecedesPreviouslyQueuedLaterSample()
+        {
+            var s = TwoHolds();
+            var key = s.Current.Parts[1].Key;
+            var end = new Drive(key, ToolCode.Loop, action: ActionKind.Release);
+            s.Timeline.Push(.9, end);
+            s.GroupCommitted += snapshot =>
+            {
+                if (snapshot.At == .48) s.Timeline.Push(.6, end);
+            };
+            s.Timeline.Flush(1);
+            Assert.That(s.Score, Is.EqualTo(1));
+            Assert.That(s.Current.Parts[1].Path, Is.EqualTo(.74).Within(1e-12));
+        }
+
+        [TestCase(0, 1.73)]
+        [TestCase(1, 1.499999999)]
+        public void FragmentedLoadMustExceedResistanceBeforeItCanSurviveRelease(int extraNs, double expected)
+        {
+            var s = Tip();
+            var key = Part(s).Key;
+            var load = new Drive(key, ToolCode.Loop, p: 1);
+            for (int i = 0; i < 23; i++) s.Timeline.Push(i / 100d, load);
+            s.Timeline.Push(.23 + extraNs / 1e9, new Drive(key, ToolCode.Loop, action: ActionKind.Release));
+            s.Timeline.Push(1, load);
+            s.Timeline.Flush(.4);
+            Assert.That(Part(s).Path > 0, Is.EqualTo(extraNs > 0));
+            s.Timeline.Flush(2);
+            Assert.That(s.Transitions.First().At, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void LandingAndPickupUseOneNanosecondClock()
+        {
+            var s = Tip();
+            var part = Part(s);
+            s.CommitGroup(.7000000001, new[] { new PartChange(part, Owner.InFlight) });
+            var landing = new LandingData(part.Key, .8000000001, 1, Vector3.UnitX, Vector3.Zero,
+                Vector3.UnitY, Vector3.UnitZ, new[] { Vector3.One });
+            Assert.That(s.TryLand(landing), Is.True);
+            var cloth = new Mount(part.Key, 1, Vector3.One, Quaternion.Identity, 3, Vector3.UnitY);
+            s.Timeline.Push(.8000000002, new Drive(part.Key, ToolCode.Tissue, action: ActionKind.Pickup), cloth);
+            s.Timeline.Flush(1);
+            Assert.That(Part(s).Owner, Is.EqualTo(Owner.Tissue));
+            CollectionAssert.AreEqual(new[] { .7, .7, .8, .8 }, s.Transitions.Select(t => t.At));
         }
     }
 }

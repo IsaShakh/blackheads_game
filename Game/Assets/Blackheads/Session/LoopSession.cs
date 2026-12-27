@@ -22,7 +22,7 @@ namespace Blackheads.Session
         internal PartLedger Ledger => ledger ??= new PartLedger(targets);
         internal LoopState Pore(int id) => pores[id];
         private ContactTimeline timeline;
-        private double Now => Math.Max(Ledger.At, clock.Elapsed.TotalSeconds);
+        private double Now => Math.Max(Ledger.At, ContactTimeline.Normalize(clock.Elapsed.TotalSeconds));
 
         public LoopSession(LoopState pore, params LoopState[] additionalPores)
             : this(pore, additionalPores, null) { }
@@ -111,10 +111,10 @@ namespace Blackheads.Session
         public LoopSession CreateRestarted()
         {
             timeline?.Stop();
+            DiscardPending();
             if (notifying)
             {
                 restarted = true;
-                DiscardPending();
             }
             return new LoopSession((SessionTarget[])targets.Clone(), this)
             {
@@ -126,6 +126,7 @@ namespace Blackheads.Session
         public void CommitGroup(double at, IReadOnlyList<PartChange> changes)
         {
             if (changes == null) throw new ArgumentNullException(nameof(changes));
+            at = ContactTimeline.Normalize(at);
             if (changes.Count == 0 || !double.IsFinite(at) || at < Ledger.At) return;
             var batch = new PartChange[changes.Count];
             for (int i = 0; i < batch.Length; i++) batch[i] = changes[i];
@@ -136,7 +137,7 @@ namespace Blackheads.Session
                 int id = a.Before.Key.Id.CompareTo(b.Before.Key.Id);
                 return id != 0 ? id : a.Before.Key.Part.CompareTo(b.Before.Key.Part);
             });
-            if (notifying) Defer(() => ApplyGroup(at, batch), at);
+            if (notifying || timeline?.IsFuture(at) == true) Defer(() => ApplyGroup(at, batch), at);
             else ApplyGroup(at, batch);
         }
 
@@ -171,7 +172,8 @@ namespace Blackheads.Session
 
         public bool TryLand(in LandingData landing)
         {
-            if (notifying)
+            if (!double.IsFinite(landing.At) || pendingLandings.Contains(landing.Key)) return false;
+            if (notifying || timeline?.IsFuture(landing.At) == true)
             {
                 if (restarted || !Ledger.CanLand(landing) || !pendingLandings.Add(landing.Key)) return false;
                 var copy = landing;
@@ -203,7 +205,7 @@ namespace Blackheads.Session
                     case EventKind.Detached: kind = SessionEventKind.Detached; LastDetachedId = t.Key.Id; break;
                     case EventKind.Completed: kind = SessionEventKind.Completed; completedId = t.Key.Id; break;
                     case EventKind.Collected: kind = SessionEventKind.Collected; LastCollectedId = t.Key.Id; break;
-                    default: continue; // The original journal has no flight or landing record.
+                    default: continue; // Access, flight and landing are in Transitions only.
                 }
                 journal.Add(new SessionEvent(kind, ElapsedMilliseconds, InitialCount, t));
             }
@@ -232,11 +234,19 @@ namespace Blackheads.Session
                 restarted = false;
             }
 
+            DrainPending(timeline?.HasHistory == true ? Ledger.At : double.PositiveInfinity);
+        }
+
+        internal double? NextPending => pending.Count == 0 ? null : pending[pending.Count - 1].At;
+
+        // Preserve future work across frames. The timeline visits its stamp alongside input and motion.
+        internal void DrainPending(double through)
+        {
             if (draining || pending.Count == 0) return;
             draining = true;
             try
             {
-                while (pending.Count != 0)
+                while (NextPending <= through)
                 {
                     int last = pending.Count - 1;
                     var action = pending[last].Invoke;
@@ -244,11 +254,12 @@ namespace Blackheads.Session
                     action();
                 }
             }
-            finally
+            catch
             {
                 DiscardPending();
-                draining = false;
+                throw;
             }
+            finally { draining = false; }
         }
 
         private void DiscardPending()
@@ -285,6 +296,7 @@ namespace Blackheads.Session
 
         public bool TryTrackPlug(int poreId, Vector3 position)
         {
+            if (timeline?.HasHistory == true) return false;
             if (!pores.ContainsKey(poreId)) return false;
             var part = Ledger.Single(poreId);
             if (part.Owner != Owner.InFlight && part.Owner != Owner.Landed) return false;
@@ -311,6 +323,7 @@ namespace Blackheads.Session
         public IReadOnlyList<int> CollectWithTissue(Vector3 from, Vector3 to, float radius,
             Predicate<int> isVisible = null)
         {
+            if (timeline?.HasHistory == true) return Array.Empty<int>();
             if (notifying)
             {
                 Defer(() => CollectWithTissue(from, to, radius, isVisible));

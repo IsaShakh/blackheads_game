@@ -96,7 +96,7 @@ namespace Blackheads.Session
             Vector3 normal, Vector3 tangent, Vector3[] footprintM)
         {
             Key = key;
-            At = at;
+            At = ContactTimeline.Normalize(at);
             Triangle = triangle;
             Weights = weights;
             PointM = pointM;

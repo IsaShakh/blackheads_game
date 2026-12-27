@@ -81,6 +81,7 @@ namespace Blackheads.Session
 
         internal ContactTimeline(LoopSession session) => this.session = session;
         internal void Stop() => stopped = true;
+        internal bool IsFuture(double at) => HasHistory && Stamp(at) > closed;
 
         private readonly struct Sample
         {
@@ -98,6 +99,7 @@ namespace Blackheads.Session
             internal readonly LoopState Pore;
             internal readonly Owner Destination;
             internal readonly long Due;
+            private readonly long resistanceAt;
             private readonly double initial, duration;
 
             internal Hold(Sample start, LoopState pore, Owner destination)
@@ -106,14 +108,26 @@ namespace Blackheads.Session
                 Pore = pore;
                 Destination = destination;
                 initial = pore.Effort;
-                double full = (pore.Limit - initial) / start.Input.P;
-                double ramp = start.Input.RampSeconds;
-                // Inverse integral of P * min(elapsed / ramp, 1).
-                duration = full < ramp / 2 ? Math.Sqrt(2 * full * ramp) : full + ramp / 2;
-                double ticks = duration * Hz;
+                resistanceAt = initial < pore.Resistance
+                    ? Deadline(start.At, TimeFor(start.Input, pore.Resistance - initial)) : -1;
+                duration = TimeFor(start.Input, pore.Limit - initial);
+                Due = Deadline(start.At, duration);
+            }
+
+            // Inverse integral of P * min(elapsed / ramp, 1).
+            private static double TimeFor(in Drive drive, double effort)
+            {
+                double full = effort / drive.P;
+                double ramp = drive.RampSeconds;
+                return full < ramp / 2 ? Math.Sqrt(2 * full * ramp) : full + ramp / 2;
+            }
+
+            private static long Deadline(long start, double seconds)
+            {
+                double ticks = seconds * Hz;
                 // Even a pending limit needs a fresh, nonzero interval to release.
-                Due = ticks >= long.MaxValue - start.At ? long.MaxValue :
-                    start.At + Math.Max(1L, (long)Math.Round(ticks, MidpointRounding.AwayFromZero));
+                return ticks >= long.MaxValue - start ? long.MaxValue :
+                    start + Math.Max(1L, (long)Math.Round(ticks, MidpointRounding.AwayFromZero));
             }
 
             internal MotionStep Advance(in PartState before, long at, bool interrupted)
@@ -122,7 +136,9 @@ namespace Blackheads.Session
                 double ramp = Start.Input.RampSeconds;
                 double dose = elapsed < ramp ? .5 * elapsed * (elapsed / ramp) : elapsed - ramp / 2;
                 bool reached = at == Due;
-                Pore.SetEffort(reached ? Pore.Limit : initial + Start.Input.P * dose);
+                // On T, accumulated floating-point error must not turn preload into persistent travel.
+                Pore.SetEffort(reached ? Pore.Limit :
+                    at == resistanceAt ? Pore.Resistance : initial + Start.Input.P * dose);
                 return new MotionStep(Pore.Pose(before, reached && interrupted), reached ? duration : elapsed,
                     reached && !interrupted ? Destination : null);
             }
@@ -135,6 +151,9 @@ namespace Blackheads.Session
             return (long)Math.Round(ticks, MidpointRounding.AwayFromZero);
         }
 
+        internal static double Normalize(double seconds) =>
+            seconds >= 0 && seconds * Hz < long.MaxValue ? Stamp(seconds) / Hz : double.NaN;
+
         public void Push(double at, in Drive input, Mount? mount = null)
         {
             if (stopped) return;
@@ -143,7 +162,10 @@ namespace Blackheads.Session
                 throw new ArgumentOutOfRangeException(nameof(at), "Already committed time.");
             if (!session.Ledger.TryRead(input.Key, out _)) return;
             HasHistory = true;
-            inputs.Add(new Sample(stamp, input, mount));
+            // A listener can insert a new boundary before already queued future samples.
+            int index = inputs.Count;
+            while (index > 0 && inputs[index - 1].At > stamp) index--;
+            inputs.Insert(index, new Sample(stamp, input, mount));
         }
 
         public void Flush(double through, double? cancelAt = null)
@@ -156,7 +178,6 @@ namespace Blackheads.Session
                 throw new ArgumentOutOfRangeException(nameof(through));
             if (end == closed && !cancelAt.HasValue) return;
 
-            inputs.Sort((a, b) => a.At.CompareTo(b.At));
             flushing = true;
             int index = 0;
             try
@@ -165,13 +186,17 @@ namespace Blackheads.Session
                 {
                     long at = index < inputs.Count ? Math.Min(inputs[index].At, until) : until;
                     foreach (var hold in holds) at = Math.Min(at, hold.Due);
+                    if (session.NextPending is double pending) at = Math.Min(at, Stamp(pending));
                     int first = index;
                     while (index < inputs.Count && inputs[index].At == at) index++;
                     closed = at;
+                    session.DrainPending(at / Hz);
+                    if (stopped) break;
                     Process(at, first, index, cancelAt.HasValue && at == until);
                     if (at == until) break;
                 }
                 closed = end;
+                if (!stopped && cancelAt.HasValue) session.DrainPending(end / Hz);
             }
             finally
             {

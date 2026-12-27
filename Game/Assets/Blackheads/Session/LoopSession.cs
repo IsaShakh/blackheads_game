@@ -180,6 +180,7 @@ namespace Blackheads.Session
                     pores.TryGetValue(change.Before.Key.Id, out var pore))
                     pore.Detach();
             }
+            Ledger.UpdateSeams();
             if (Transitions.Count > start) Publish(start);
         }
 

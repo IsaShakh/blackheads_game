@@ -16,6 +16,7 @@ namespace Blackheads.Session
         public SessionTarget(int id, byte kind, string origin, int partCount = 1, Shape shape = default)
         {
             if (shape.Kind != 0 && shape.Kind != kind) throw new ArgumentException(nameof(shape));
+            if (shape.Kind == 8 && shape.Groups.Count != partCount) throw new ArgumentException(nameof(partCount));
             Shape = shape;
             Id = id;
             Kind = kind;
@@ -37,7 +38,7 @@ namespace Blackheads.Session
     }
 
     public enum PhaseKind { Rest, Partial, Released, Loading, Shoulder, Neck }
-    public enum ResidueKind { None, Pore, ShallowDepression, Pinpoint, Swelling, Funnel }
+    public enum ResidueKind { None, Pore, ShallowDepression, Pinpoint, Swelling, Funnel, HairMouth, FaintFill, Texture }
 
     public readonly struct PartState
     {
@@ -47,6 +48,9 @@ namespace Blackheads.Session
         public readonly Owner Owner;
         public readonly int CarrierId;
         public readonly double Volume, Path, Preload, Neck;
+        public readonly double EndAM, EndBM, RadiusM;
+        public readonly Vector3 Bend;
+        public double NeckRadiusM => RadiusM * (1 - Neck);
         public readonly bool AccessB, LimitPending, ShoulderPassed;
         public readonly PhaseKind Phase;
         public bool Linked => Owner == Owner.Target;
@@ -57,12 +61,17 @@ namespace Blackheads.Session
             4 => ResidueKind.Pinpoint,
             5 => ResidueKind.Swelling,
             6 => ResidueKind.Funnel,
+            7 => ResidueKind.HairMouth,
+            8 => ResidueKind.Pore,
+            9 => ResidueKind.FaintFill,
+            10 => ResidueKind.Texture,
             _ => ResidueKind.None
         };
 
         internal PartState(PartKey key, byte kind, string origin, Owner owner = Owner.Target,
             int carrierId = 0, double volume = 0, double path = 0, bool accessB = false, bool limitPending = false,
-            double preload = 0, double neck = 0, bool shoulderPassed = false, PhaseKind phase = PhaseKind.Rest)
+            double preload = 0, double neck = 0, bool shoulderPassed = false, PhaseKind phase = PhaseKind.Rest,
+            double endAM = 0, double endBM = 0, double radiusM = 0, Vector3 bend = default)
         {
             Key = key;
             Kind = kind;
@@ -75,18 +84,30 @@ namespace Blackheads.Session
             LimitPending = limitPending;
             Preload = preload;
             bool released = owner != Owner.Target;
-            Neck = released && kind == 5 ? 1 : neck;
+            Neck = released && kind is 5 or 9 ? 1 : neck;
+            EndAM = endAM;
+            EndBM = endBM;
+            RadiusM = radiusM;
+            Bend = bend;
             ShoulderPassed = shoulderPassed || (released && kind == 3);
-            Phase = released ? PhaseKind.Released : phase == PhaseKind.Rest && path > 0 ? PhaseKind.Partial : phase;
+            Phase = released ? PhaseKind.Released :
+                phase == PhaseKind.Rest && path > 0 && kind != 10 ? PhaseKind.Partial : phase;
         }
 
         internal PartState Pose(double path, double volume, double preload = 0, double neck = 0,
-            bool shoulderPassed = false, PhaseKind phase = PhaseKind.Partial, bool limitPending = false) =>
+            bool shoulderPassed = false, PhaseKind phase = PhaseKind.Partial, bool limitPending = false,
+            double? endAM = null, double? endBM = null, double? radiusM = null, Vector3? bend = null) =>
             new PartState(Key, Kind, Origin, volume: volume, path: path, accessB: AccessB,
-                limitPending: limitPending, preload: preload, neck: neck, shoulderPassed: shoulderPassed, phase: phase);
+                limitPending: limitPending, preload: preload, neck: neck, shoulderPassed: shoulderPassed, phase: phase,
+                endAM: endAM ?? EndAM, endBM: endBM ?? EndBM, radiusM: radiusM ?? RadiusM, bend: bend ?? Bend);
+
+        internal PartState Transfer(Owner owner, int carrierId = 0) =>
+            new PartState(Key, Kind, Origin, owner, carrierId, volume: 1, accessB: AccessB,
+                endAM: EndAM, endBM: EndBM, radiusM: RadiusM, bend: Bend);
 
         internal bool SameMotion(in PartState other) => Path == other.Path && Volume == other.Volume &&
             Preload == other.Preload && Neck == other.Neck && Phase == other.Phase &&
+            EndAM == other.EndAM && EndBM == other.EndBM && RadiusM == other.RadiusM && Bend == other.Bend &&
             ShoulderPassed == other.ShoulderPassed && LimitPending == other.LimitPending && AccessB == other.AccessB;
     }
 
@@ -148,8 +169,7 @@ namespace Blackheads.Session
         {
             Before = before;
             OpenOnDetach = openOnDetach && destination == Owner.Jaws;
-            After = new PartState(before.Key, before.Kind, before.Origin, destination, mount?.CarrierId ?? 0, 1,
-                accessB: before.AccessB);
+            After = before.Transfer(destination, mount?.CarrierId ?? 0);
             Mount = mount;
             Event = before.Linked ? EventKind.PartReleased :
                 destination == Owner.InFlight ? EventKind.FlightStarted : EventKind.Collected;
@@ -177,11 +197,13 @@ namespace Blackheads.Session
         public int LooseCount { get; }
         public int CollectedCount { get; }
         public IReadOnlyList<PartState> Parts { get; }
+        // Each key marks a permanent split between this group and its next neighbour.
+        public IReadOnlyList<PartKey> SplitAfter { get; }
         public IReadOnlyList<Mount> Mounts { get; }
         public IReadOnlyList<LandingData> Landings { get; }
 
         internal Snapshot(long run, long sequence, double at, int score, int remaining, int loose,
-            PartState[] parts, Mount[] mounts, LandingData[] landings)
+            PartState[] parts, Mount[] mounts, LandingData[] landings, PartKey[] splitAfter)
         {
             Run = run;
             Sequence = sequence;
@@ -191,6 +213,7 @@ namespace Blackheads.Session
             LooseCount = loose;
             CollectedCount = mounts.Length;
             Parts = Array.AsReadOnly(parts);
+            SplitAfter = Array.AsReadOnly(splitAfter);
             Mounts = Array.AsReadOnly(mounts);
             Landings = Array.AsReadOnly(landings);
         }
@@ -204,6 +227,8 @@ namespace Blackheads.Session
         readonly Dictionary<int, int> first = new();
         readonly Dictionary<int, int> links = new();
         readonly PartState[] parts;
+        readonly List<(int Index, double LeftM, double RightM, double SlackM)> seams = new();
+        readonly SortedSet<int> splits = new();
         readonly Dictionary<PartKey, LandingData> landings = new();
         readonly List<Mount> mounts = new();
         readonly Dictionary<(Owner, int), int> slots = new();
@@ -231,7 +256,13 @@ namespace Blackheads.Session
                 first.Add(target.Id, initial.Count);
                 links.Add(target.Id, target.PartCount);
                 for (int i = 0; i < target.PartCount; i++)
-                    initial.Add(new PartState(new PartKey(run, target.Id, i), target.Kind, target.Origin));
+                {
+                    var shape = target.Shape;
+                    if (shape.Kind == 8 && i > 0)
+                        seams.Add((initial.Count - 1, shape.Groups[i-1].DepthM, shape.Groups[i].DepthM, shape.SeamSlackM));
+                    initial.Add(new PartState(new PartKey(run, target.Id, i), target.Kind, target.Origin,
+                        path: shape.Kind == 10 ? shape.InitialFree : 0));
+                }
             }
             parts = initial.ToArray();
         }
@@ -243,8 +274,11 @@ namespace Blackheads.Session
                 if (snapshot != null) return snapshot;
                 var supports = new LandingData[landings.Count];
                 landings.Values.CopyTo(supports, 0);
+                var splitAfter = new PartKey[splits.Count];
+                int i = 0;
+                foreach (int index in splits) splitAfter[i++] = parts[index].Key;
                 snapshot = new Snapshot(run, sequence, At, Score, first.Count - Score, LooseCount,
-                    (PartState[])parts.Clone(), mounts.ToArray(), supports);
+                    (PartState[])parts.Clone(), mounts.ToArray(), supports, splitAfter);
                 return snapshot;
             }
         }
@@ -267,6 +301,22 @@ namespace Blackheads.Session
         }
 
         internal PartState Single(int id) => parts[first[id]];
+
+        // Compare neighbours only after ALL motion and ownership changes at a stamp.
+        // Between knots both paths are linear, so the largest difference is at an endpoint.
+        internal void UpdateSeams()
+        {
+            foreach (var seam in seams)
+            {
+                if (splits.Contains(seam.Index)) continue;
+                var left = parts[seam.Index];
+                var right = parts[seam.Index + 1];
+                if (left.Owner == right.Owner && left.CarrierId == right.CarrierId &&
+                    Math.Abs(left.Path * seam.LeftM - right.Path * seam.RightM) <= seam.SlackM) continue;
+                splits.Add(seam.Index);
+                snapshot = null;
+            }
+        }
 
         internal bool TryPosition(int id, out Vector3 point)
         {
@@ -345,8 +395,7 @@ namespace Blackheads.Session
 
             At = data.At;
             landings[data.Key] = data;
-            parts[i] = new PartState(data.Key, before.Kind, before.Origin, Owner.Landed, volume: 1,
-                accessB: before.AccessB);
+            parts[i] = before.Transfer(Owner.Landed);
             snapshot = null;
             if (before.Owner == Owner.InFlight) Record(EventKind.Landed, before.Owner, parts[i]);
             else sequence++;

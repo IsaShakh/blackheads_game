@@ -320,17 +320,52 @@ namespace Blackheads.Tests
             Reject(Target(Plug, new RouteStep(Tool.Loop, 0, 1, camera, Patch(Tip), Patch(Tip, outside:true))));
         }
 
-        [Test]
-        public void OtherWorkingToolMustNotMaskAStrandedBundle()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void OtherWorkingToolMustNotMaskAStrandedBundle(bool afterVacuum)
         {
-            // An earlier target has already taken a carrier slot. Beta first now hides alpha.
+            // Beta first hides alpha either before the neighbor is taken or after it occupies a slot.
             blocked = (part, state) => part.Kind == 8 && part.Key.Part == 0 &&
-                state.Mounts.Count > 0 && !state.Parts[2].Linked;
+                (state.Mounts.Count > 0) == afterVacuum && !state.Parts[2].Linked;
             var next = new Placement(5, "nose", Other, 2, .0005f, version, Pair,
                 new Route(5, Step(Tool.Strip, at:Other), Step(Tool.Tweezers, part:1, at:Other)));
             var result = Start(Target(Plug, Step(Tool.Vacuum)), next);
             Assert.That(result.Valid, Is.False);
             Assert.That(result.Id, Is.EqualTo(5));
+        }
+
+        [Test]
+        public void AFailedPickupCannotHideAnAlreadyReleasedGroup()
+        {
+            blocked = (part, state) => part.Key.Part == 0 && !state.Parts[1].Linked ||
+                part.Owner == Owner.Landed && state.Parts[0].Linked;
+            Reject(Target(Pair, Step(Tool.Strip), Step(Tool.Tweezers, part:1), Step(Tool.Tissue, part:1)));
+            // When the pickup is possible, it can release the seat and enable the other grip.
+            blocked = (part, state) => part.Key.Part == 0 && state.Landings.Count > 0;
+            Assert.That(Start(Target(Pair, Step(Tool.Strip), Step(Tool.Tweezers, part:1),
+                Step(Tool.Tissue, part:1))).Valid, Is.True);
+        }
+
+        [Test]
+        public void LandingMustCoverTheFinalPointAfterFlight()
+        {
+            var moving = new Footprint(Tip, Patch(Other).ContoursM, .0001f, Patch(Tip).ContoursM);
+            Reject(Target(Plug, new RouteStep(Tool.Loop, 0, 1, camera, Patch(Tip), moving), Step(Tool.Tissue)));
+        }
+
+        [Test]
+        public void PublicTransfersCannotBypassToolsBeforeOrAfterRestart()
+        {
+            Assert.That(Start(Target(new Shape(.002,.8), Step(Tool.Loop))).Valid, Is.True);
+            foreach (var loop in new[] { live.Loop, live.Loop.CreateRestarted() })
+            {
+                var part = loop.Current.Parts[0];
+                var tray = new Mount(part.Key, 1, default, System.Numerics.Quaternion.Identity);
+                loop.CommitGroup(0, new[] { new PartChange(part, Owner.Tray, tray) });
+                Assert.That(loop.Current.Parts[0].Linked, Is.True);
+                Assert.That(loop.Score, Is.Zero);
+                Assert.That(loop.Transitions, Is.Empty);
+            }
         }
 
         [Test]

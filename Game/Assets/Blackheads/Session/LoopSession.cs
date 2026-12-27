@@ -145,6 +145,12 @@ namespace Blackheads.Session
 
         public void CommitGroup(double at, IReadOnlyList<PartChange> changes)
         {
+            // Direct diagnostic transfers carry no evidence of contact or release.
+            if (!toolsProfile) CommitTimelineGroup(at, changes);
+        }
+
+        internal void CommitTimelineGroup(double at, IReadOnlyList<PartChange> changes)
+        {
             if (changes == null) throw new ArgumentNullException(nameof(changes));
             at = ContactTimeline.Normalize(at);
             if (changes.Count == 0 || !double.IsFinite(at) || at < Ledger.At) return;

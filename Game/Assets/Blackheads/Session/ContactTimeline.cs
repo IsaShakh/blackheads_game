@@ -246,7 +246,7 @@ namespace Blackheads.Session
                     if (part.Owner == Owner.Jaws && (cancel || lost.Contains(part.Key)))
                         changes.Add(new PartChange(part, Owner.InFlight));
             }
-            if (changes.Count > 0) session.CommitGroup(seconds, changes);
+            if (changes.Count > 0) session.CommitTimelineGroup(seconds, changes);
             else session.Ledger.UpdateSeams();
             if (stopped || cancel) return;
             foreach (var entry in loads)

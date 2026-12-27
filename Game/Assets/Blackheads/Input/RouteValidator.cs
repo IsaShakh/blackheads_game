@@ -181,38 +181,55 @@ namespace Blackheads.Gestures
         string CheckRemainders(Placement site, Route route, IPathProbe probe, Route[] proofs, int index)
         {
             int count = site.Shape.Groups.Count;
-            var groups = new List<RouteStep>[count];
-            for (int i = 0; i < count; i++) groups[i] = new List<RouteStep>();
-            foreach (var step in route.Steps) groups[step.Part].Add(step);
-            var prefix = new List<RouteStep>();
-            var used = new bool[count];
-            int budget = 4096;
+            var moves = new List<RouteStep>[count];
+            var pickups = new RouteStep?[count];
+            for (int i = 0; i < count; i++) moves[i] = new List<RouteStep>();
+            foreach (var step in route.Steps)
+            {
+                if (step.Tool == ToolCode.Tissue) pickups[step.Part] = step;
+                else moves[step.Part].Add(step);
+            }
 
-            string Visit(int remaining)
+            var prefix = new List<RouteStep>();
+            // A detached group may still be on the skin. That remainder must be solvable even
+            // if the proposed pickup fails. A successful pickup can itself unlock the next grip.
+            var released = new bool[count];
+            var collected = new bool[count];
+            for (int prior = 0; prior <= index; prior++)
+            {
+                int budget = 4096;
+                string failure = Visit(count, prior, ref budget);
+                if (failure != null) return failure;
+            }
+            return null;
+
+            string Visit(int remaining, int prior, ref int budget)
             {
                 if (remaining == 0) return null;
                 bool progressed = false;
                 for (int i = 0; i < count; i++)
                 {
-                    if (used[i]) continue;
+                    bool pickup = released[i];
+                    if (pickup && (collected[i] || !pickups[i].HasValue)) continue;
                     if (--budget < 0) return "unproved group orders";
                     int offset = prefix.Count;
-                    prefix.AddRange(groups[i]);
-                    var trial = ReplayPrefix(probe, proofs, index);
+                    if (pickup) prefix.Add(pickups[i].Value);
+                    else prefix.AddRange(moves[i]);
+                    var trial = ReplayPrefix(probe, proofs, prior);
                     if (trial == null) return "inconsistent replay";
                     if (trial.PlaySteps(site, prefix) == null && !trial.Part(site.Id, i).Linked)
                     {
                         progressed = true;
-                        used[i] = true;
-                        string reason = Visit(remaining - 1);
+                        var visited = pickup ? collected : released;
+                        visited[i] = true;
+                        string reason = Visit(pickup ? remaining : remaining - 1, prior, ref budget);
                         if (reason != null) return reason;
-                        used[i] = false;
+                        visited[i] = false;
                     }
                     prefix.RemoveRange(offset, prefix.Count - offset);
                 }
                 return progressed ? null : "unreachable group remainder";
             }
-            return Visit(count);
         }
 
         sealed class Pass
@@ -312,12 +329,12 @@ namespace Blackheads.Gestures
 
             // The projected swept contact must bracket the anchor on the local tangent plane.
             // A separating line through the anchor, if present, can be rotated to a hull vertex.
-            static bool Covers(in Footprint area, in NoseLayout.Target target)
+            static bool Covers(in Footprint area, in NoseLayout.Target target, bool swept = true)
             {
                 var offsets = new List<Vector3>();
                 foreach (var contour in area.ContoursM)
                     foreach (var p in contour) offsets.Add(p - target.Position);
-                if (area.PreviousM != null)
+                if (swept && area.PreviousM != null)
                     foreach (var contour in area.PreviousM)
                         foreach (var p in contour) offsets.Add(p - target.Position);
                 foreach (var offset in offsets)
@@ -361,7 +378,7 @@ namespace Blackheads.Gestures
                 var support = query.Check(seat, step.View);
                 if (!support.Valid) return "landing: " + support.Reason;
                 var target = Resolve(seat.Origin);
-                if (!Covers(seat, target)) return "seat misses anchor";
+                if (!Covers(seat, target, swept: false)) return "seat misses anchor";
                 float radius = 0;
                 foreach (var contour in seat.ContoursM)
                     foreach (var p in contour) radius = Mathf.Max(radius, Vector3.Distance(p, target.Position));

@@ -19,7 +19,9 @@ namespace Blackheads.Session
         private bool notifying, draining, restarted;
         private LoopState active;
         private PartLedger ledger;
-        private PartLedger Ledger => ledger ??= new PartLedger(targets);
+        internal PartLedger Ledger => ledger ??= new PartLedger(targets);
+        internal LoopState Pore(int id) => pores[id];
+        private ContactTimeline timeline;
         private double Now => Math.Max(Ledger.At, clock.Elapsed.TotalSeconds);
 
         public LoopSession(LoopState pore, params LoopState[] additionalPores)
@@ -93,6 +95,7 @@ namespace Blackheads.Session
         public IReadOnlyList<SessionEvent> Journal { get; }
         public IReadOnlyList<Transition> Transitions => Ledger.Transitions;
         public Snapshot Current => Ledger.Current;
+        public ContactTimeline Timeline => timeline ??= new ContactTimeline(this);
         public bool IsComplete => RemainingCount == 0;
         public bool SoundEnabled { get; set; } = true;
         public bool HapticsEnabled { get; set; } = true;
@@ -107,6 +110,7 @@ namespace Blackheads.Session
 
         public LoopSession CreateRestarted()
         {
+            timeline?.Stop();
             if (notifying)
             {
                 restarted = true;
@@ -149,11 +153,17 @@ namespace Blackheads.Session
                 {
                     var other = batch[++i];
                     if (Ledger.CurrentIndex(other.Before) < 0) continue;
-                    if (change.After.Owner != other.After.Owner || !Nullable.Equals(change.Mount, other.Mount))
+                    if (change.OpenOnDetach != other.OpenOnDetach || change.Event != other.Event ||
+                        change.After.Owner != other.After.Owner ||
+                        !Nullable.Equals(change.Mount, other.Mount))
                         conflict = true;
                 }
                 if (conflict || !Ledger.Apply(at, change, false)) continue;
-                if (change.Before.Linked && pores.TryGetValue(change.Before.Key.Id, out var pore))
+                // Ordinary Ended may open the jaws on the very same stamp as the last link breaks.
+                if (change.OpenOnDetach)
+                    Ledger.Apply(at, new PartChange(change.After, Owner.InFlight), false);
+                if (change.Before.Linked && !change.After.Linked &&
+                    pores.TryGetValue(change.Before.Key.Id, out var pore))
                     pore.Detach();
             }
             if (Transitions.Count > start) Publish(start);
@@ -333,6 +343,7 @@ namespace Blackheads.Session
 
         public bool TryScrape(int poreId)
         {
+            if (timeline?.HasHistory == true) return false;
             if (!pores.TryGetValue(poreId, out var pore) || pore.IsCleared) return false;
             if (notifying)
             {
@@ -354,6 +365,10 @@ namespace Blackheads.Session
 
         private LoopResult Advance(int poreId, float pressure, float seconds, bool cancelled, bool vacuum)
         {
+            // A diagnostic render tick must not apply the same recorded load a second time.
+            if (timeline?.HasHistory == true)
+                return pores.TryGetValue(poreId, out var observed)
+                    ? new LoopResult(poreId, 0, observed.Progress, false) : default;
             if (notifying)
             {
                 Defer(() => Advance(poreId, pressure, seconds, cancelled, vacuum));
@@ -369,7 +384,7 @@ namespace Blackheads.Session
             if (result.DetachedThisStep)
                 TransferPlug(poreId, vacuum ? Owner.Reservoir : Owner.InFlight, Now);
             else if (result.PoreId != 0)
-                Ledger.SetVolume(poreId, result.Progress);
+                Ledger.SetMotion(active.Pose(Ledger.Single(poreId), false), Ledger.At);
             if (!vacuum) LastStep = result;
             if (!vacuum || result.DetachedThisStep) Publish(start, vacuum ? null : result);
             return result;

@@ -42,12 +42,13 @@ namespace Blackheads.Session
         public readonly string Origin;
         public readonly Owner Owner;
         public readonly int CarrierId;
-        public readonly double Volume;
+        public readonly double Volume, Path;
+        public readonly bool AccessB, LimitPending;
         public bool Linked => Owner == Owner.Target;
         public PhaseKind Phase => !Linked ? PhaseKind.Released : Volume > 0 ? PhaseKind.Partial : PhaseKind.Rest;
 
         internal PartState(PartKey key, byte kind, string origin, Owner owner = Owner.Target,
-            int carrierId = 0, double volume = 0)
+            int carrierId = 0, double volume = 0, double path = 0, bool accessB = false, bool limitPending = false)
         {
             Key = key;
             Kind = kind;
@@ -55,6 +56,9 @@ namespace Blackheads.Session
             Owner = owner;
             CarrierId = carrierId;
             Volume = volume;
+            Path = owner == Owner.Target ? path : 1;
+            AccessB = accessB;
+            LimitPending = limitPending;
         }
     }
 
@@ -107,14 +111,30 @@ namespace Blackheads.Session
         public readonly PartState Before, After;
         public readonly EventKind Event;
         public readonly Mount? Mount;
+        internal readonly bool OpenOnDetach;
 
         public PartChange(PartState before, Owner destination, Mount? mount = null)
+            : this(before, destination, mount, false) { }
+
+        internal PartChange(PartState before, Owner destination, Mount? mount, bool openOnDetach)
         {
             Before = before;
-            After = new PartState(before.Key, before.Kind, before.Origin, destination, mount?.CarrierId ?? 0, 1);
+            OpenOnDetach = openOnDetach && destination == Owner.Jaws;
+            After = new PartState(before.Key, before.Kind, before.Origin, destination, mount?.CarrierId ?? 0, 1,
+                accessB: before.AccessB);
             Mount = mount;
             Event = before.Linked ? EventKind.PartReleased :
                 destination == Owner.InFlight ? EventKind.FlightStarted : EventKind.Collected;
+        }
+
+        internal PartChange(PartState before)
+        {
+            Before = before;
+            OpenOnDetach = false;
+            After = new PartState(before.Key, before.Kind, before.Origin, volume: before.Volume,
+                path: before.Path, accessB: true, limitPending: before.LimitPending);
+            Event = EventKind.AccessConfirmed;
+            Mount = null;
         }
     }
 
@@ -228,12 +248,22 @@ namespace Blackheads.Session
             return true;
         }
 
-        internal void SetVolume(int id, float volume)
+        internal bool TryRead(PartKey key, out PartState state)
         {
-            int i = first[id];
+            int i = Find(key);
+            state = i < 0 ? default : parts[i];
+            return i >= 0;
+        }
+
+        internal void SetMotion(in PartState pose, double at)
+        {
+            int i = Find(pose.Key);
+            if (i < 0 || !parts[i].Linked || at < At) return;
             var part = parts[i];
-            if (!part.Linked || part.Volume == volume) return;
-            parts[i] = new PartState(part.Key, part.Kind, part.Origin, volume: volume);
+            if (part.Path == pose.Path && part.Volume == pose.Volume && part.LimitPending == pose.LimitPending)
+                return;
+            At = at;
+            parts[i] = pose;
             snapshot = null;
             sequence++;
         }
@@ -288,7 +318,8 @@ namespace Blackheads.Session
 
             At = data.At;
             landings[data.Key] = data;
-            parts[i] = new PartState(data.Key, before.Kind, before.Origin, Owner.Landed, volume: 1);
+            parts[i] = new PartState(data.Key, before.Kind, before.Origin, Owner.Landed, volume: 1,
+                accessB: before.AccessB);
             snapshot = null;
             if (before.Owner == Owner.InFlight) Record(EventKind.Landed, before.Owner, parts[i]);
             else sequence++;
@@ -298,10 +329,13 @@ namespace Blackheads.Session
         static bool CanExtract(ToolCode tool, byte kind) =>
             SkinRules.Get(tool, kind) is Role.Direct or Role.Conditional;
 
-        static bool ValidTransfer(in PartChange change, bool diagnostic)
+        internal static bool ValidTransfer(in PartChange change, bool diagnostic)
         {
             Owner from = change.Before.Owner, to = change.After.Owner;
             byte kind = change.Before.Kind;
+            if (change.Event == EventKind.AccessConfirmed)
+                return from == Owner.Target && !change.Before.AccessB &&
+                    SkinRules.Get(ToolCode.VidalNeedle, kind) == Role.Access;
             if (to == Owner.InFlight)
                 return !change.Mount.HasValue && (from == Owner.Jaws || (from == Owner.Target &&
                     (CanExtract(ToolCode.Loop, kind) || CanExtract(ToolCode.Fingers, kind))));
@@ -329,7 +363,10 @@ namespace Blackheads.Session
         internal int CurrentIndex(in PartState state)
         {
             int i = Find(state.Key);
-            return i >= 0 && parts[i].Owner == state.Owner && parts[i].Volume == state.Volume ? i : -1;
+            if (i < 0) return -1;
+            var current = parts[i];
+            return current.Owner == state.Owner && current.Volume == state.Volume && current.Path == state.Path &&
+                current.AccessB == state.AccessB && current.LimitPending == state.LimitPending ? i : -1;
         }
 
         internal bool Apply(double at, in PartChange change, bool diagnostic)
@@ -346,7 +383,9 @@ namespace Blackheads.Session
             if (IsLoose(before.Owner)) LooseCount--;
             if (IsLoose(after.Owner)) LooseCount++;
 
-            if (before.Linked)
+            if (change.Event == EventKind.AccessConfirmed)
+                Record(change.Event, before.Owner, after);
+            else if (before.Linked)
             {
                 if (--links[before.Key.Id] == 0)
                 {

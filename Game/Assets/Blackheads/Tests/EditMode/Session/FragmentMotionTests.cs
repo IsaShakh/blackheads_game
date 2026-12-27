@@ -378,5 +378,66 @@ namespace Blackheads.Tests
             Assert.That(s.Transitions.Single(e => e.Event == EventKind.Detached).At, Is.EqualTo(.75).Within(Eps));
             OnlyFinal(s);
         }
+
+        [Test]
+        public void IncreasingPressureStopsTheFrontOnlyWhenTractionFallsToResistance()
+        {
+            var s = Start(10, Shape.Flake(.2, .25, .5));
+            s.Timeline.Push(0, new Drive(Read(s).Key, ToolCode.Tweezers, p: 1, t: 1, c: 1,
+                rampSeconds: 1, freeCorner: true));
+            s.Timeline.Flush(.3);
+            Assert.That(Read(s).Path, Is.EqualTo(.68).Within(Eps));
+            s.Timeline.Flush(2);
+            Assert.That(Read(s).Path, Is.EqualTo(.95).Within(Eps));
+            Assert.That(Read(s).Linked, Is.True);
+        }
+
+        [TestCase(1, 2)]
+        [TestCase(.375, .2)]
+        public void PressureRampCanReleaseOnTheSlopeOrPlateau(double p, double ramp)
+        {
+            // During the slow ramp the area is t - t²/3. The fast one contributes
+            // .15 before the plateau, leaving .25 at half speed.
+            double due = p == 1 ? (3 - Math.Sqrt(4.2)) / 2 : .7;
+            foreach (bool cancel in new[] { false, true })
+            {
+                var s = Start(10, Shape.Flake(.2, .25, .5));
+                s.Timeline.Push(0, new Drive(Read(s).Key, ToolCode.Tweezers, p: p, t: 1, c: 1,
+                    rampSeconds: ramp, freeCorner: true));
+                s.Timeline.Flush(due - 1e-8);
+                Assert.That(Read(s).Linked, Is.True);
+                s.Timeline.Flush(3, cancelAt: cancel ? due : (double?)null);
+                if (cancel)
+                {
+                    Assert.That(Read(s).Linked && Read(s).LimitPending, Is.True);
+                    Assert.That(s.Score, Is.Zero);
+                }
+                else
+                {
+                    OnlyFinal(s);
+                    Assert.That(s.Transitions.Single(e => e.Event == EventKind.Detached).At,
+                        Is.EqualTo(due).Within(5e-10));
+                }
+            }
+        }
+
+        [TestCase(0)]
+        [TestCase(30)]
+        [TestCase(60)]
+        public void EqualAxialSpeedsKeepZeroSlackSeamClosedAtEveryFrameRate(int fps)
+        {
+            var shape = Shape.Bundle(Lengths, .0001, 0, Alpha(.3), Beta(.2));
+            var s = Start(8, shape, 2);
+            foreach (var part in s.Current.Parts)
+            {
+                double contact = part.Key.Part == 0 ? 1 : .75;
+                s.Timeline.Push(0, new Drive(part.Key, ToolCode.Strip, t: 1, c: contact), Sheet(part.Key));
+            }
+            for (int i = 1; i < fps * .3; i++) s.Timeline.Flush((double)i / fps);
+            s.Timeline.Flush(.3);
+            Assert.That(s.Current.SplitAfter, Is.Empty);
+            Assert.That(s.CollectedCount, Is.EqualTo(2));
+            OnlyFinal(s);
+        }
     }
 }

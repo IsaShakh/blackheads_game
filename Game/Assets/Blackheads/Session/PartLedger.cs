@@ -311,8 +311,11 @@ namespace Blackheads.Session
                 if (splits.Contains(seam.Index)) continue;
                 var left = parts[seam.Index];
                 var right = parts[seam.Index + 1];
+                // Equal speeds computed from different ratios can differ by a few double ulps.
+                // Scale by travel in metres so a zero-slack fan survives intermediate display samples.
+                double roundoff = 1e-14 * Math.Max(seam.LeftM, seam.RightM);
                 if (left.Owner == right.Owner && left.CarrierId == right.CarrierId &&
-                    Math.Abs(left.Path * seam.LeftM - right.Path * seam.RightM) <= seam.SlackM) continue;
+                    Math.Abs(left.Path * seam.LeftM - right.Path * seam.RightM) <= seam.SlackM + roundoff) continue;
                 splits.Add(seam.Index);
                 snapshot = null;
             }

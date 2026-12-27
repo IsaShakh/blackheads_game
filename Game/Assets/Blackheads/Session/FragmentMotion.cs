@@ -150,22 +150,48 @@ namespace Blackheads.Session
 
             if (before.Kind == 7) return Hair(before, input, shape, seconds, destination);
             if (before.Kind == 9) return Filament(before, input, shape, seconds, destination);
+            if (before.Kind == 10) return Flake(before, input, shape, seconds, destination);
 
+            if (before.Key.Part >= shape.Groups.Count) return new MotionStep(before, 0);
+            var group = shape.Groups[before.Key.Part];
             double load = input.T * input.C;
-            double threshold = shape.Threshold, duration = shape.FirstSeconds;
-            if (before.Kind == 8)
-            {
-                if (before.Key.Part >= shape.Groups.Count) return new MotionStep(before, 0);
-                var group = shape.Groups[before.Key.Part];
-                threshold = group.Threshold;
-                duration = group.Seconds;
-            }
-            else load *= 1 - input.P;
-            if (load <= threshold) return new MotionStep(before, seconds);
+            if (load <= group.Threshold) return new MotionStep(before, seconds);
             var clock = new MotionClock(load, 0, seconds);
             double path = before.Path;
-            bool free = clock.Move(ref path, 1, duration, threshold);
+            bool free = clock.Move(ref path, 1, group.Seconds, group.Threshold);
             return new MotionStep(before.Pose(path, path), clock.Elapsed, free ? destination : null);
+        }
+
+        private static MotionStep Flake(in PartState before, in Drive input, in Shape shape, double seconds, Owner to)
+        {
+            // Rising pressure linearly reduces traction. Clip the slope at the threshold,
+            // then integrate the plateau (possibly zero) without replaying the ramp.
+            double start = input.T * input.C;
+            double end = start * (1 - input.P);
+            double h = shape.Threshold;
+            if (start <= h || (input.RampSeconds == 0 && end <= h)) return new MotionStep(before, seconds);
+            double high = (start - h) / (1 - h);
+            double low = Math.Max(0, (end - h) / (1 - h));
+            double span = input.RampSeconds;
+            if (end < h) span *= (start - h) / (start - end);
+            double area = span * ((high + low) / 2);
+            double required = (1 - before.Path) * shape.FirstSeconds;
+            double due;
+            if (span > 0 && required <= area)
+            {
+                // Smaller root of the integrated slope, rationalised for nearly constant loads.
+                double rate = Math.Sqrt(Math.Max(0, high * high - 2 * (high - low) * (required / span)));
+                due = 2 * required / (high + rate);
+            }
+            else due = low > 0 ? span + (required - area) / low : double.PositiveInfinity;
+            if (MotionClock.Reached(due, seconds, out double elapsed))
+                return new MotionStep(before.Pose(1, 1), elapsed, to);
+
+            double used = seconds < span
+                ? seconds * (high - .5 * (high - low) * (seconds / span))
+                : area + (seconds - span) * low;
+            double path = Math.Min(1, before.Path + used / shape.FirstSeconds);
+            return new MotionStep(before.Pose(path, path), seconds);
         }
 
         private static MotionStep Hair(in PartState before, in Drive input, in Shape shape, double seconds, Owner to)

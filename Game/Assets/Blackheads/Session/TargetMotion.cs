@@ -128,6 +128,16 @@ namespace Blackheads.Session
             return time < plateau ? .5 * t * (t / (plateau - start)) : t - .5 * (plateau - start);
         }
 
+        // Compare absolute phase boundaries on K3's clock, without rounding the carried remainder.
+        internal static bool Reached(double due, double end, out double elapsed)
+        {
+            double ticks = Math.Round(due * 1e9, MidpointRounding.AwayFromZero);
+            double last = Math.Round(end * 1e9, MidpointRounding.AwayFromZero);
+            bool reached = double.IsFinite(due) && ticks <= last;
+            elapsed = reached && ticks < last ? due : end;
+            return reached;
+        }
+
         // Spend exactly the work required for a phase, or return only the available part.
         internal bool Spend(double required, double threshold, out double used)
         {
@@ -144,18 +154,10 @@ namespace Blackheads.Session
             double area = origin + required / rate;
             double rise = ramp - start;
             double due = start + (area < rise / 2 ? Math.Sqrt(2 * area * rise) : area + rise / 2);
-            // Compare absolute phase boundaries on K3's clock, without rounding the carried remainder.
-            double ticks = Math.Round(due * 1e9, MidpointRounding.AwayFromZero);
-            double last = Math.Round(end * 1e9, MidpointRounding.AwayFromZero);
-            if (double.IsFinite(due) && ticks <= last)
-            {
-                Elapsed = ticks == last ? end : due;
-                used = required;
-                return true;
-            }
-            used = (Area(end, start, ramp) - origin) * rate;
-            Elapsed = end;
-            return false;
+            bool reached = Reached(due, end, out double elapsed);
+            Elapsed = elapsed;
+            used = reached ? required : (Area(end, start, ramp) - origin) * rate;
+            return reached;
         }
 
         internal bool Charge(ref double preload, double delay, double threshold)

@@ -11,6 +11,7 @@ namespace Blackheads.Session
     {
         // LoopState integrates the legacy 01 gesture only. Ownership and totals live in the ledger.
         private readonly Dictionary<int, LoopState> pores = new();
+        private readonly Dictionary<int, Shape> shapes = new();
         private readonly SessionTarget[] targets;
         private readonly List<SessionEvent> journal = new();
         private readonly Stopwatch clock = Stopwatch.StartNew();
@@ -20,7 +21,14 @@ namespace Blackheads.Session
         private LoopState active;
         private PartLedger ledger;
         internal PartLedger Ledger => ledger ??= new PartLedger(targets);
-        internal LoopState Pore(int id) => pores[id];
+        internal Shape ShapeFor(int id) => pores.TryGetValue(id, out var pore) ? pore.Shape :
+            shapes.TryGetValue(id, out var shape) ? shape : default;
+
+        internal void SetMotion(in PartState pose, double at)
+        {
+            Ledger.SetMotion(pose, at);
+            if (pores.TryGetValue(pose.Key.Id, out var pore)) pore.Restore(pose);
+        }
         private ContactTimeline timeline;
         private double Now => Math.Max(Ledger.At, ContactTimeline.Normalize(clock.Elapsed.TotalSeconds));
 
@@ -51,8 +59,13 @@ namespace Blackheads.Session
             ledger = new PartLedger(targets);
             foreach (var target in targets)
             {
-                if (target.Kind != 1) continue;
-                var state = source == null ? new LoopState(target.Id) : new LoopState(source.pores[target.Id]);
+                if (target.Kind != 1)
+                {
+                    if (target.Shape.Kind != 0) shapes.Add(target.Id, target.Shape);
+                    continue;
+                }
+                var state = source != null ? new LoopState(source.pores[target.Id]) :
+                    target.Shape.Kind == 1 ? new LoopState(target.Id, target.Shape) : new LoopState(target.Id);
                 pores.Add(target.Id, state);
                 active ??= state;
             }
@@ -387,10 +400,12 @@ namespace Blackheads.Session
                 Defer(() => Advance(poreId, pressure, seconds, cancelled, vacuum));
                 return default;
             }
-            if (pores.TryGetValue(poreId, out var target) && target != active)
+            if (active != null && active.PoreId != poreId)
             {
                 active.ResetResistance();
-                active = target;
+                var previous = Ledger.Single(active.PoreId);
+                Ledger.SetMotion(active.Pose(previous, false), Ledger.At);
+                if (pores.TryGetValue(poreId, out var target)) active = target;
             }
             var result = active?.Step(poreId, pressure, seconds, cancelled) ?? default;
             int start = Transitions.Count;

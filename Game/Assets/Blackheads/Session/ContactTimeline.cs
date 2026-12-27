@@ -11,13 +11,14 @@ namespace Blackheads.Session
     {
         public readonly PartKey Key;
         public readonly ToolCode Tool;
-        public readonly double P, T, C, DistanceM, RampSeconds;
+        public readonly double P, T, C, DistanceM, RampSeconds, JawOpeningMeters;
         public readonly ActionKind Action;
         public readonly bool Valid, CenterCrossed, EdgeReachable;
 
         public Drive(PartKey key, ToolCode tool, double p = 0, double t = 0, double c = 0,
             double distanceM = 0, ActionKind action = ActionKind.Load, bool valid = true,
-            bool centerCrossed = false, bool edgeReachable = false, double rampSeconds = 0)
+            bool centerCrossed = false, bool edgeReachable = false, double rampSeconds = 0,
+            double jawOpeningMeters = 0)
         {
             Key = key;
             Tool = tool;
@@ -26,31 +27,13 @@ namespace Blackheads.Session
             C = c;
             DistanceM = distanceM;
             Action = action;
-            Valid = valid && p >= 0 && p <= 1 && t >= 0 && t <= 1 && c >= 0 && c <= 1 &&
+            JawOpeningMeters = jawOpeningMeters;
+            Valid = valid && jawOpeningMeters >= 0 && double.IsFinite(jawOpeningMeters) &&
+                p >= 0 && p <= 1 && t >= 0 && t <= 1 && c >= 0 && c <= 1 &&
                 distanceM >= 0 && double.IsFinite(distanceM) && rampSeconds >= 0 && double.IsFinite(rampSeconds);
             CenterCrossed = centerCrossed;
             EdgeReachable = edgeReachable;
             RampSeconds = rampSeconds;
-        }
-    }
-
-    public readonly struct Shape
-    {
-        public readonly double DepthMeters, Hardness, MouthDiameterMeters;
-        public readonly bool CanScrapeFromRest;
-
-        public Shape(double depthMeters, double hardness, bool canScrapeFromRest = false,
-            double mouthDiameterMeters = 0)
-        {
-            if (!(depthMeters > 0 && double.IsFinite(depthMeters)))
-                throw new ArgumentOutOfRangeException(nameof(depthMeters));
-            if (!(hardness >= 0 && hardness <= 1)) throw new ArgumentOutOfRangeException(nameof(hardness));
-            if (!(mouthDiameterMeters >= 0 && double.IsFinite(mouthDiameterMeters)))
-                throw new ArgumentOutOfRangeException(nameof(mouthDiameterMeters));
-            DepthMeters = depthMeters;
-            Hardness = hardness;
-            CanScrapeFromRest = canScrapeFromRest;
-            MouthDiameterMeters = mouthDiameterMeters;
         }
     }
 
@@ -96,52 +79,34 @@ namespace Blackheads.Session
         private readonly struct Hold
         {
             internal readonly Sample Start;
-            internal readonly LoopState Pore;
-            internal readonly Owner Destination;
             internal readonly long Due;
-            private readonly long resistanceAt;
-            private readonly double initial, duration;
+            private readonly PartState initial;
+            private readonly Shape shape;
+            private readonly MotionStep completion;
 
-            internal Hold(Sample start, LoopState pore, Owner destination)
+            internal Hold(in Sample start, in PartState part, in Shape profile)
             {
                 Start = start;
-                Pore = pore;
-                Destination = destination;
-                initial = pore.Effort;
-                resistanceAt = initial < pore.Resistance
-                    ? Deadline(start.At, TimeFor(start.Input, pore.Resistance - initial)) : -1;
-                duration = TimeFor(start.Input, pore.Limit - initial);
-                Due = Deadline(start.At, duration);
+                initial = part;
+                shape = profile;
+                // Ask the same solver for the end of this constant/ramped load. A stall has no deadline.
+                completion = TargetMotion.Advance(part, start.Input, profile, double.MaxValue);
+                double ticks = completion.ConsumedSeconds * Hz;
+                Due = !completion.Destination.HasValue || ticks >= long.MaxValue - start.At ? long.MaxValue :
+                    start.At + Math.Max(1L, (long)Math.Round(ticks, MidpointRounding.AwayFromZero));
             }
 
-            // Inverse integral of P * min(elapsed / ramp, 1).
-            private static double TimeFor(in Drive drive, double effort)
-            {
-                double full = effort / drive.P;
-                double ramp = drive.RampSeconds;
-                return full < ramp / 2 ? Math.Sqrt(2 * full * ramp) : full + ramp / 2;
-            }
+            // Only the timestamp is rounded. Reintegrating up to that rounded value can lose
+            // a sub-nanosecond remainder and schedule the same deadline indefinitely.
+            internal MotionStep Advance(long at) => at == Due ? completion :
+                TargetMotion.Advance(initial, Start.Input, shape, (at - Start.At) / Hz);
 
-            private static long Deadline(long start, double seconds)
-            {
-                double ticks = seconds * Hz;
-                // Even a pending limit needs a fresh, nonzero interval to release.
-                return ticks >= long.MaxValue - start ? long.MaxValue :
-                    start + Math.Max(1L, (long)Math.Round(ticks, MidpointRounding.AwayFromZero));
-            }
+            internal bool LosesSupport(in PartState part, in Sample next) =>
+                next.Input.Tool != Start.Input.Tool || (next.Input.P > 0 &&
+                    (!TargetMotion.CanLoad(part, next.Input, shape, out var to) ||
+                     !PartLedger.ValidTransfer(new PartChange(part, to, next.Mount), false)));
 
-            internal MotionStep Advance(in PartState before, long at, bool interrupted)
-            {
-                double elapsed = (at - Start.At) / Hz;
-                double ramp = Start.Input.RampSeconds;
-                double dose = elapsed < ramp ? .5 * elapsed * (elapsed / ramp) : elapsed - ramp / 2;
-                bool reached = at == Due;
-                // On T, accumulated floating-point error must not turn preload into persistent travel.
-                Pore.SetEffort(reached ? Pore.Limit :
-                    at == resistanceAt ? Pore.Resistance : initial + Start.Input.P * dose);
-                return new MotionStep(Pore.Pose(before, reached && interrupted), reached ? duration : elapsed,
-                    reached && !interrupted ? Destination : null);
-            }
+            internal bool LosesPressure(in Drive next) => TargetMotion.LosesPressure(initial.Kind, next, shape);
         }
 
         private static long Stamp(double seconds)
@@ -239,17 +204,17 @@ namespace Blackheads.Session
                     continue;
                 }
                 bool update = loads.TryGetValue(key, out var next);
-                bool switched = update && next.Input.Tool != hold.Start.Input.Tool;
-                bool interrupted = cancel || lost.Contains(key) || switched;
-                var step = hold.Advance(before, at, interrupted);
-                session.Ledger.SetMotion(step.State, seconds);
-                if (step.Destination.HasValue)
-                    changes.Add(new PartChange(step.State, step.Destination.Value, hold.Start.Mount,
+                var step = hold.Advance(at);
+                bool interrupted = cancel || lost.Contains(key) || (update && hold.LosesSupport(step.State, next));
+                bool ended = interrupted || released.Contains(key) || (update && hold.LosesPressure(next.Input));
+                bool detach = step.Destination.HasValue && !interrupted;
+                var pose = ended && !detach
+                    ? TargetMotion.Stop(step.State, atLimit: step.Destination.HasValue) : step.State;
+                session.SetMotion(pose, seconds);
+                if (detach)
+                    changes.Add(new PartChange(pose, step.Destination.Value, hold.Start.Mount,
                         openOnDetach: released.Contains(key)));
-
-                bool ended = interrupted || released.Contains(key) || (update && next.Input.P == 0);
-                if (ended) hold.Pore.ResetResistance();
-                if (ended || update || step.Destination.HasValue) holds.RemoveAt(i);
+                if (ended || update || detach) holds.RemoveAt(i);
             }
 
             if (!cancel)
@@ -278,21 +243,11 @@ namespace Blackheads.Session
         private void Begin(in Sample sample)
         {
             var d = sample.Input;
-            if (d.P <= 0 || !session.Ledger.TryRead(d.Key, out var part) || !part.Linked || part.Kind != 1)
-                return;
-            Owner to;
-            switch (d.Tool)
-            {
-                case ToolCode.Loop:
-                case ToolCode.Fingers: to = Owner.InFlight; break;
-                case ToolCode.Tweezers when part.Path > 0: to = Owner.Jaws; break;
-                case ToolCode.Vacuum: to = Owner.Reservoir; break;
-                case ToolCode.Strip: to = Owner.Strip; break;
-                default: return;
-            }
-            // Geometry gates (e.g. both visible sides) are supplied by the tool in Valid.
-            if (!PartLedger.ValidTransfer(new PartChange(part, to, sample.Mount), false)) return;
-            holds.Add(new Hold(sample, session.Pore(d.Key.Id), to));
+            if (!session.Ledger.TryRead(d.Key, out var part)) return;
+            var shape = session.ShapeFor(d.Key.Id);
+            if (!TargetMotion.CanLoad(part, d, shape, out var to) ||
+                !PartLedger.ValidTransfer(new PartChange(part, to, sample.Mount), false)) return;
+            holds.Add(new Hold(sample, part, shape));
         }
 
         private void Discrete(in PartState part, in Sample sample)
@@ -301,15 +256,9 @@ namespace Blackheads.Session
             switch (d.Action)
             {
                 case ActionKind.Cross when d.Tool == ToolCode.Spatula && part.Kind == 1 && part.Linked:
-                    var state = new EligibilityState
-                    {
-                        Kind = part.Kind, Tool = d.Tool, Owner = part.Owner,
-                        Active = true, Supported = true, Linked = true, Path = part.Path,
-                        CanScrapeFromRest = session.Pore(part.Key.Id).Shape.CanScrapeFromRest,
-                        CenterCrossed = d.CenterCrossed, EdgeReachable = d.EdgeReachable
-                    };
-                    if (SkinRules.Allows(Role.Conditional, state))
-                        changes.Add(new PartChange(part, Owner.Tray, sample.Mount));
+                    var step = TargetMotion.Advance(part, d, session.ShapeFor(part.Key.Id), 0);
+                    if (step.Destination.HasValue)
+                        changes.Add(new PartChange(part, step.Destination.Value, sample.Mount));
                     break;
                 case ActionKind.Confirm when d.Tool == ToolCode.VidalNeedle:
                     if (part.Linked && !part.AccessB && SkinRules.Get(d.Tool, part.Kind) == Role.Access)

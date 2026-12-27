@@ -13,6 +13,9 @@ namespace Blackheads.Gestures
         [SerializeField] private Texture2D[] masks;
         [SerializeField] private string masksVersion;
         [SerializeField] private TextAsset bindings;
+        public enum ProfileMode { DiagnosticV1, ToolsV2 }
+        [SerializeField] private ProfileMode mode;
+        [SerializeField] private TextAsset support, eligibility;
 
         [Serializable]
         private sealed class ZoneBindings
@@ -33,6 +36,18 @@ namespace Blackheads.Gestures
 
         public CharacterSession CreateSession(MeshCollider surface, GestureRouter router)
         {
+            if (mode == ProfileMode.DiagnosticV1 && !support && !eligibility)
+                return Open(surface, router, false, null, null);
+            if (mode != ProfileMode.ToolsV2 || !support || !eligibility)
+                throw new InvalidDataException("ToolsV2 requires Support.bytes and Eligibility.bytes.");
+            return OpenSupported(surface, router, support.bytes, eligibility.bytes);
+        }
+
+        internal CharacterSession OpenSupported(MeshCollider surface, GestureRouter router, byte[] data, byte[] gates)
+            => Open(surface, router, true, data, gates);
+
+        private CharacterSession Open(MeshCollider surface, GestureRouter router, bool tools, byte[] data, byte[] gates)
+        {
             if (router == null) throw new ArgumentNullException(nameof(router));
             if (!mesh || !mesh.isReadable || !surface || surface.convex || surface.sharedMesh != mesh)
                 throw new InvalidDataException("The profile and nonconvex collider must use the same readable rest mesh.");
@@ -43,10 +58,20 @@ namespace Blackheads.Gestures
 
             var table = ReadTable();
             var geometry = new NoseLayout.Surface(mesh);
-            if (!string.Equals(table.unityMeshSha256, geometry.Fingerprint(), StringComparison.OrdinalIgnoreCase))
+            if (!tools && !string.Equals(table.unityMeshSha256, geometry.Fingerprint(), StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("unityMeshSha256 changed. Regenerate the zone bindings for this mesh.");
             if (string.IsNullOrWhiteSpace(masksVersion) || table.masksVersion != masksVersion)
                 throw new InvalidDataException("masksVersion does not match the profile.");
+
+            SurfacePackage package = null;
+            if (tools)
+            {
+                var header = new SurfaceHeader(table.meshVersion, table.masksVersion, table.controlPointsVersion,
+                    table.unityMeshSha256, table.generatorSeed, Array.ConvertAll(table.zones, z => z?.id),
+                    Array.ConvertAll(table.zones, z => z?.maskIndex ?? -1));
+                var result = SurfacePackage.TryOpen(mesh, geometry, header, data, gates, out package);
+                if (!result.Valid) throw new InvalidDataException($"Support: {result.Reason}, triangle {result.Triangle}.");
+            }
 
             var zoneIds = new HashSet<string>(StringComparer.Ordinal);
             var controlIds = new HashSet<int>();
@@ -73,10 +98,25 @@ namespace Blackheads.Gestures
                 }
 
                 zones[i] = new CharacterSession.Zone(source.id, masks[source.maskIndex], points, source.targets);
+                if (package != null)
+                {
+                    // Control landmarks may intentionally lie outside the playable mask.
+                    var patch = new List<Vector2>(1);
+                    foreach (var binding in source.targets)
+                    {
+                        var target = geometry.Resolve(binding);
+                        patch.Clear();
+                        patch.Add(target.UV);
+                        string reason = package.GateError(target.Triangle) ??
+                            (package.Owner(target.Triangle) != i+1 ? "owner" : package.CoverageError(target.Triangle, patch));
+                        if (reason != null)
+                            throw new InvalidDataException($"Target {target.Id}: {reason}, triangle {target.Triangle}.");
+                    }
+                }
                 targets.AddRange(source.targets);
             }
 
-            var layout = new NoseLayout(mesh, geometry, targets.ToArray(), table.generatorSeed);
+            var layout = new NoseLayout(mesh, geometry, targets.ToArray(), table.generatorSeed, package);
             var positions = new HashSet<Vector3>();
             for (int i = 0; i < layout.Count; i++)
                 if (!positions.Add(layout[i].Position))

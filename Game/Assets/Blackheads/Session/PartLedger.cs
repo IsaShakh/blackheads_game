@@ -9,11 +9,14 @@ namespace Blackheads.Session
     public readonly struct SessionTarget
     {
         public readonly int Id, PartCount;
+        public readonly Shape Shape;
         public readonly byte Kind;
         public readonly string Origin;
 
-        public SessionTarget(int id, byte kind, string origin, int partCount = 1)
+        public SessionTarget(int id, byte kind, string origin, int partCount = 1, Shape shape = default)
         {
+            if (shape.Kind != 0 && shape.Kind != kind) throw new ArgumentException(nameof(shape));
+            Shape = shape;
             Id = id;
             Kind = kind;
             Origin = origin;
@@ -33,7 +36,8 @@ namespace Blackheads.Session
         public override int GetHashCode() => HashCode.Combine(Run, Id, Part);
     }
 
-    public enum PhaseKind { Rest, Partial, Released }
+    public enum PhaseKind { Rest, Partial, Released, Loading, Shoulder, Neck }
+    public enum ResidueKind { None, Pore, ShallowDepression, Pinpoint, Swelling, Funnel }
 
     public readonly struct PartState
     {
@@ -42,13 +46,23 @@ namespace Blackheads.Session
         public readonly string Origin;
         public readonly Owner Owner;
         public readonly int CarrierId;
-        public readonly double Volume, Path;
-        public readonly bool AccessB, LimitPending;
+        public readonly double Volume, Path, Preload, Neck;
+        public readonly bool AccessB, LimitPending, ShoulderPassed;
+        public readonly PhaseKind Phase;
         public bool Linked => Owner == Owner.Target;
-        public PhaseKind Phase => !Linked ? PhaseKind.Released : Volume > 0 ? PhaseKind.Partial : PhaseKind.Rest;
+        public ResidueKind Residue => Linked ? ResidueKind.None : Kind switch
+        {
+            1 => ResidueKind.Pore,
+            2 or 3 => ResidueKind.ShallowDepression,
+            4 => ResidueKind.Pinpoint,
+            5 => ResidueKind.Swelling,
+            6 => ResidueKind.Funnel,
+            _ => ResidueKind.None
+        };
 
         internal PartState(PartKey key, byte kind, string origin, Owner owner = Owner.Target,
-            int carrierId = 0, double volume = 0, double path = 0, bool accessB = false, bool limitPending = false)
+            int carrierId = 0, double volume = 0, double path = 0, bool accessB = false, bool limitPending = false,
+            double preload = 0, double neck = 0, bool shoulderPassed = false, PhaseKind phase = PhaseKind.Rest)
         {
             Key = key;
             Kind = kind;
@@ -59,7 +73,21 @@ namespace Blackheads.Session
             Path = owner == Owner.Target ? path : 1;
             AccessB = accessB;
             LimitPending = limitPending;
+            Preload = preload;
+            bool released = owner != Owner.Target;
+            Neck = released && kind == 5 ? 1 : neck;
+            ShoulderPassed = shoulderPassed || (released && kind == 3);
+            Phase = released ? PhaseKind.Released : phase == PhaseKind.Rest && path > 0 ? PhaseKind.Partial : phase;
         }
+
+        internal PartState Pose(double path, double volume, double preload = 0, double neck = 0,
+            bool shoulderPassed = false, PhaseKind phase = PhaseKind.Partial, bool limitPending = false) =>
+            new PartState(Key, Kind, Origin, volume: volume, path: path, accessB: AccessB,
+                limitPending: limitPending, preload: preload, neck: neck, shoulderPassed: shoulderPassed, phase: phase);
+
+        internal bool SameMotion(in PartState other) => Path == other.Path && Volume == other.Volume &&
+            Preload == other.Preload && Neck == other.Neck && Phase == other.Phase &&
+            ShoulderPassed == other.ShoulderPassed && LimitPending == other.LimitPending && AccessB == other.AccessB;
     }
 
     public readonly struct Mount
@@ -260,8 +288,7 @@ namespace Blackheads.Session
             int i = Find(pose.Key);
             if (i < 0 || !parts[i].Linked || at < At) return;
             var part = parts[i];
-            if (part.Path == pose.Path && part.Volume == pose.Volume && part.LimitPending == pose.LimitPending)
-                return;
+            if (part.SameMotion(pose)) return;
             At = at;
             parts[i] = pose;
             snapshot = null;
@@ -365,8 +392,7 @@ namespace Blackheads.Session
             int i = Find(state.Key);
             if (i < 0) return -1;
             var current = parts[i];
-            return current.Owner == state.Owner && current.Volume == state.Volume && current.Path == state.Path &&
-                current.AccessB == state.AccessB && current.LimitPending == state.LimitPending ? i : -1;
+            return current.Owner == state.Owner && current.SameMotion(state) ? i : -1;
         }
 
         internal bool Apply(double at, in PartChange change, bool diagnostic)

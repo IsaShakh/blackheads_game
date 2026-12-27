@@ -37,13 +37,16 @@ namespace Blackheads.Session
         private readonly float lengthMeters;
         internal Shape Shape { get; }
         internal double Effort { get; private set; }
-        internal double Resistance => 0.06 + 0.34 * Shape.Hardness;
-        internal double Duration => Shape.DepthMeters / 0.002;
+        internal static double ResistanceFor(double hardness) => 0.06 + 0.34 * hardness;
+        internal static double DurationFor(double depthMeters) => depthMeters / 0.002;
+        internal double Resistance => Shape.Delay;
+        internal double Duration => Shape.FirstSeconds;
         internal double Limit => Resistance + Duration;
 
         public int PoreId { get; }
         public double Travel { get; private set; }
-        internal double Volume => Travel * (0.7 + 0.3 * Travel);
+        private static double Visible(double path) => path * (0.7 + 0.3 * path);
+        internal double Volume => Visible(Travel);
         public float Progress => (float)Volume;
         public bool IsCleared => Detached != null;
         public DetachedPlug Detached { get; private set; }
@@ -55,7 +58,7 @@ namespace Blackheads.Session
         public LoopState(int poreId, Shape shape, float lengthMeters = 0.0015f)
         {
             if (poreId <= 0) throw new ArgumentOutOfRangeException(nameof(poreId));
-            if (shape.DepthMeters <= 0) throw new ArgumentOutOfRangeException(nameof(shape));
+            if (shape.Kind != 1) throw new ArgumentOutOfRangeException(nameof(shape));
             if (!float.IsFinite(lengthMeters) || lengthMeters <= 0)
                 throw new ArgumentOutOfRangeException(nameof(lengthMeters));
             PoreId = poreId;
@@ -83,9 +86,27 @@ namespace Blackheads.Session
             Detached ??= new DetachedPlug(PoreId, lengthMeters);
         }
 
+        internal static PartState Advance(in PartState before, in Shape shape, ref MotionClock clock,
+            out bool finished)
+        {
+            double path = before.Path, preload = before.Preload;
+            finished = false;
+            if (path == 0 && !clock.Charge(ref preload, shape.Delay, 0))
+                return before.Pose(0, 0, preload, phase: PhaseKind.Loading);
+            finished = clock.Move(ref path, 1, shape.FirstSeconds, 0);
+            return path == 0 ? before.Pose(0, 0, preload, phase: PhaseKind.Loading) :
+                before.Pose(path, Visible(path));
+        }
+
+        internal void Restore(in PartState pose)
+        {
+            Travel = pose.Path;
+            Effort = Travel > 0 ? Resistance + Travel * Duration : pose.Preload;
+        }
+
         internal PartState Pose(in PartState before, bool limitPending) =>
-            new PartState(before.Key, before.Kind, before.Origin, volume: Volume, path: Travel,
-                accessB: before.AccessB, limitPending: limitPending);
+            before.Pose(Travel, Volume, Travel > 0 ? 0 : Effort,
+                phase: Travel == 0 && Effort > 0 ? PhaseKind.Loading : PhaseKind.Rest, limitPending: limitPending);
 
         public LoopResult Step(int poreId, float pressure, float deltaSeconds, bool cancelled)
         {

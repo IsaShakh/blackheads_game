@@ -107,6 +107,7 @@ namespace Blackheads.Gestures
             var result = Walk(face, area.MaxGapM);
             if (!result.Valid) return result;
 
+            float travel = 0;
             for (int i = 0; i < area.ContoursM.Length; i++)
             {
                 var current = area.ContoursM[i];
@@ -114,28 +115,56 @@ namespace Blackheads.Gestures
                 if (current == null || current.Length == 0 ||
                     (area.PreviousM != null && (previous == null || previous.Length != current.Length)))
                     return new SupportResult("contour", face);
-
-                // The convex envelope contains the complete linear sweep, including the interior
-                // between corresponding edges. Use separate contours for disjoint contact patches.
-                vertices.Clear();
-                if (!Append(current) || (previous != null && !Append(previous)))
-                    return new SupportResult("contour", face);
-                Hull(vertices, hull);
-                heights = new HeightRange(vertices, hull);
-                result = Walk(face, area.MaxGapM);
-                if (!result.Valid) return result;
+                for (int j = 0; j < current.Length; j++)
+                {
+                    if (!float.IsFinite(current[j].sqrMagnitude)) return new SupportResult("contour", face);
+                    if (previous == null) continue;
+                    float step = Vector3.Distance(current[j], previous[j]);
+                    if (!float.IsFinite(step)) return new SupportResult("contour", face);
+                    travel = Mathf.Max(travel, step);
+                }
             }
-            return new SupportResult(null, points: samples.ToArray());
+
+            result = Sweep(area, 1);
+            if (result.Valid) return new SupportResult(null, points: samples.ToArray());
+            if (travel <= ToleranceM) return result;
+
+            // BFS order is not time order. Only on a failed sweep, find the shortest failing
+            // prefix across all contours. Each prefix still tests the entire swept area.
+            float low = 0, high = 1;
+            while ((high - low)*travel > ToleranceM)
+            {
+                float mid = (low + high) * .5f;
+                if (mid == low || mid == high) break;
+                samples.Clear();
+                var prefix = Sweep(area, mid);
+                if (prefix.Valid) low = mid;
+                else { high = mid; result = prefix; }
+            }
+            return result;
         }
 
-        bool Append(Vector3[] points)
+        SupportResult Sweep(in Footprint area, float fraction)
         {
-            foreach (var p in points)
+            for (int i = 0; i < area.ContoursM.Length; i++)
             {
-                if (!float.IsFinite(p.sqrMagnitude)) return false;
-                vertices.Add(InChart(p));
+                // The convex envelope contains the complete linear sweep, including the interior
+                // between corresponding edges. Use separate contours for disjoint contact patches.
+                var current = area.ContoursM[i];
+                var previous = area.PreviousM?[i];
+                vertices.Clear();
+                for (int j = 0; j < current.Length; j++)
+                {
+                    if (previous != null) vertices.Add(InChart(previous[j]));
+                    vertices.Add(InChart(fraction == 1 ? current[j] :
+                        Vector3.LerpUnclamped(previous[j], current[j], fraction)));
+                }
+                Hull(vertices, hull);
+                heights = new HeightRange(vertices, hull);
+                var result = Walk(area.Origin.Triangle, area.MaxGapM);
+                if (!result.Valid) return result;
             }
-            return true;
+            return new SupportResult(null);
         }
 
         Vector3 InChart(Vector3 point)
@@ -219,8 +248,8 @@ namespace Blackheads.Gestures
                 for (int j = k; j < k+3; j++)
                 {
                     var plane = Inward(InChart(mesh.Vertex(j)), InChart(mesh.Vertex(SurfacePackage.Next(j))));
-                    Clip(clipped, scratch, plane);
-                    Clip(patch, scratch, plane);
+                    Clip(clipped, scratch, plane, ToleranceM);
+                    Clip(patch, scratch, plane, ToleranceM);
                 }
                 if (clipped.Count == 0) continue;
                 if (patch.Count != 0)
@@ -264,7 +293,7 @@ namespace Blackheads.Gestures
                 double sum = x+y+z;
                 var w = new Vector3((float)(x/sum), (float)(y/sum), (float)(z/sum));
                 var target = mesh.Resolve(new NoseLayout.Binding { triangle = face, weights = w });
-                if (target.Normal.sqrMagnitude < .5f) return new SupportResult("normal", face);
+                if (!(Vector3.Dot(normal, target.Normal) > 0)) return new SupportResult("normal", face);
                 float gap = heights.Gap(p, w.x*a.z + w.y*b.z + w.z*c.z);
                 if (gap > maxGap + ToleranceM) return new SupportResult("gap", face);
                 float depth = -eye.MultiplyPoint3x4(target.Position).z;
@@ -277,8 +306,7 @@ namespace Blackheads.Gestures
             }
             string error = package.CoverageError(face, texels);
             if (error != null) return new SupportResult(error, face);
-            int blocker = visibility.Blocker(face, normal, screen, projection, eye, camera.nearClipPlane);
-            return blocker < 0 ? new SupportResult(null) : new SupportResult("occluded", blocker);
+            return visibility.Check(face, normal, screen, projection, eye, camera.nearClipPlane);
         }
 
         static double Side(Vector3 a, Vector3 b, Vector3 p) =>
@@ -300,15 +328,17 @@ namespace Blackheads.Gestures
             plane.x*p.x + plane.y*p.y + plane.z*p.z + plane.w;
 
         // Sutherland-Hodgman also works for closed segments and single points.
-        static void Clip(List<Vector3> polygon, List<Vector3> temp, Vector4 plane)
+        static void Clip(List<Vector3> polygon, List<Vector3> temp, Vector4 plane, float tolerance = 0)
         {
             if (polygon.Count == 0) return;
             temp.Clear();
             var a = polygon[polygon.Count-1];
             float da = Distance(plane, a);
+            if (Mathf.Abs(da) <= tolerance) da = 0;
             foreach (var b in polygon)
             {
                 float db = Distance(plane, b);
+                if (Mathf.Abs(db) <= tolerance) db = 0;
                 if ((da < 0) != (db < 0)) temp.Add(Vector3.LerpUnclamped(a, b, da / (da - db)));
                 if (db >= 0) temp.Add(b);
                 a = b;
@@ -358,7 +388,7 @@ namespace Blackheads.Gestures
                 }
             }
 
-            internal int Blocker(int face, Vector3 normal, List<Vector3> screen,
+            internal SupportResult Check(int face, Vector3 normal, List<Vector3> screen,
                 Matrix4x4 projection, Matrix4x4 eye, float near)
             {
                 Hull(screen, outline);
@@ -401,11 +431,35 @@ namespace Blackheads.Gestures
                         // Depth in front of the support is linear on the clipped polygon.
                         for (int k = 1; k < planes.Count && polygon.Count > 0; k++)
                             Clip(polygon, temp, planes[k]);
+                        bool sameDepth = false;
                         foreach (var p in polygon)
-                            if (Vector3.Dot(normal, p-a) > ToleranceM) return j;
+                        {
+                            float depth = Vector3.Dot(normal, p-a);
+                            if (depth > ToleranceM) return new SupportResult("occluded", j);
+                            if (depth >= -ToleranceM) sameDepth = true;
+                        }
+                        if (sameDepth && OverlapsInterior(face, normal))
+                            return new SupportResult("ambiguous", j);
                     }
                 }
-                return -1;
+                return new SupportResult(null);
+            }
+
+            // Shared edges and vertices are legitimate depth ties. Reject an additional
+            // surface at the same depth strictly inside the supporting triangle.
+            bool OverlapsInterior(int face, Vector3 normal)
+            {
+                int start = 3*face;
+                for (int i = start; i < start+3 && polygon.Count != 0; i++)
+                {
+                    var a = mesh.Vertex(i);
+                    var inward = Unit(Vector3.Cross(normal, mesh.Vertex(SurfacePackage.Next(i))-a));
+                    Clip(polygon, temp, new Vector4(inward.x, inward.y, inward.z,
+                        -Vector3.Dot(inward, a) - 2*ToleranceM));
+                }
+                foreach (var p in polygon)
+                    if (Vector3.Dot(normal, p - mesh.Vertex(start)) >= -ToleranceM) return true;
+                return false;
             }
 
             bool Intersects(Bounds bounds)

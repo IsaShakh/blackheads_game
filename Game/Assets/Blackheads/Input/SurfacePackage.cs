@@ -215,10 +215,14 @@ namespace Blackheads.Gestures
             float low = 1, high = 0;
             foreach (var p in patch) { low = Mathf.Min(low, p.y); high = Mathf.Max(high, p.y); }
             int w = plane.Width, h = plane.Height;
-            int y0 = Math.Max(0, (int)Math.Ceiling((double)low*h) - 1);
-            int y1 = Math.Min(h - 1, (int)Math.Floor((double)high*h));
+            // Round out by a few float ulps in UV, also when clipping to each scan line.
+            // The same exact texel boundary may be approached from either UV island.
+            const double uvError = 5e-7;
+            int y0 = Math.Max(0, (int)Math.Ceiling((low-uvError)*h) - 1);
+            int y1 = Math.Min(h - 1, (int)Math.Floor((high+uvError)*h));
             for (int y = y0; y <= y1; y++)
             {
+                double bottom = y - uvError*h, top = y + 1 + uvError*h;
                 double min = w, max = 0;
                 var a = patch[patch.Count-1];
                 foreach (var b in patch)
@@ -226,18 +230,18 @@ namespace Blackheads.Gestures
                     double ay = (double)a.y*h, by = (double)b.y*h;
                     double ax = (double)a.x*w, bx = (double)b.x*w;
                     a = b;
-                    if (Math.Max(ay, by) < y || Math.Min(ay, by) > y+1) continue;
+                    if (Math.Max(ay, by) < bottom || Math.Min(ay, by) > top) continue;
                     if (ay != by)
                     {
                         double slope = (bx - ax)/(by - ay);
-                        bx = ax + (Math.Clamp(by, y, y+1) - ay)*slope;
-                        ax += (Math.Clamp(ay, y, y+1) - ay)*slope;
+                        bx = ax + (Math.Clamp(by, bottom, top) - ay)*slope;
+                        ax += (Math.Clamp(ay, bottom, top) - ay)*slope;
                     }
                     min = Math.Min(min, Math.Min(ax, bx));
                     max = Math.Max(max, Math.Max(ax, bx));
                 }
-                int end = Math.Min(w-1, (int)Math.Floor(max));
-                for (int x = Math.Max(0, (int)Math.Ceiling(min)-1); x <= end; x++)
+                int end = Math.Min(w-1, (int)Math.Floor(max + uvError*w));
+                for (int x = Math.Max(0, (int)Math.Ceiling(min - uvError*w)-1); x <= end; x++)
                 {
                     int bit = y*w+x;
                     if (((plane.Bits[bit >> 3] & (1 << (bit & 7))) != 0) != required) return false;

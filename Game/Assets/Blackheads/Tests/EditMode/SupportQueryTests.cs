@@ -334,5 +334,73 @@ namespace Blackheads.Tests
             var point = new Footprint(Start, new[] { new[] { M(-4,-4) } }, .0001f);
             Reject(Check(point), "occluded", 2);
         }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ExactSeamTouchChecksBothOwners(bool segment)
+        {
+            var points = segment ? new[] { M(-1,-1), M(0,0) } : new[] { M(0,0) };
+            var footprint = new Footprint(Start, new[] { points }, .001f);
+            gates[1] = 0;
+            gates[3] = 2;
+            Reject(Check(footprint), "excluded:2", 1);
+            gates[1] = 2;
+            gates[3] = 0;
+            maps[1] = Grid(8, 8, false);
+            Reject(Check(footprint), "owner-mask", 1);
+            maps[1] = Grid(8, 8, true);
+            var result = Check(footprint);
+            Assert.That(result.Valid, Is.True, result.Reason);
+            Assert.That(result.Supports.Select(s => s.Triangle).Distinct(), Is.EquivalentTo(new[] { 0, 1 }));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CellBoundarySurvivesProjectionFromAnOffsetOrigin(bool horizontal)
+        {
+            var origin = new Anchor(0, new Vector3(.2f,.4f,.4f));
+            var points = horizontal ? new[] { M(-6,-5), M(-2,-5) } : new[] { M(-5,-6), M(-5,-2) };
+            var footprint = new Footprint(origin, new[] { points }, .001f);
+            foreach (int side in new[] { -1, 0 })
+            {
+                int x = horizontal ? 38 : 32 + side;
+                int y = horizontal ? 16 + side : 19;
+                maps[3] = Grid(128, 64, false);
+                maps[3].Bits[y*16 + x/8] |= (byte)(1 << (x%8));
+                Reject(Check(footprint), "exclude", 0);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FirstSweptFailureFollowsMotionRatherThanAnchorOrder(bool reverse)
+        {
+            // At y=0 the two UV islands map x=-3 and +3 mm to different rows.
+            maps[3].Bits[31*16+5] |= 1 << 4;
+            maps[3].Bits[32*16+5] |= 1 << 4;
+            maps[3].Bits[9*16+10] |= 1 << 3;
+            var left = new[] { new[] { M(-6,0) } };
+            var right = new[] { new[] { M(6,0) } };
+            var footprint = new Footprint(Start, reverse ? left : right, .001f, reverse ? right : left);
+            Reject(Check(footprint), "exclude", reverse ? 1 : 0);
+        }
+
+        [Test]
+        public void ForeignCoplanarPatchIsAmbiguousEvenWithAnUnobstructedPerimeter()
+        {
+            Build(M(1,-4), M(1,-3.5f), M(1.5f,-4));
+            gates[2] = 0;
+            gates[5] = 2;
+            Reject(Check(Area()), "ambiguous", 2);
+        }
+
+        [Test]
+        public void ReturnedSmoothNormalsMustPointOutOfTheRestSurface()
+        {
+            mesh.normals = Enumerable.Repeat(Vector3.forward, mesh.vertexCount).ToArray();
+            header = new SurfaceHeader("mesh","masks","controls", new NoseLayout.Surface(mesh).Fingerprint(),
+                "42", header.ZoneIds, header.MaskIndices);
+            Reject(Check(Area()), "normal", 0);
+        }
     }
 }

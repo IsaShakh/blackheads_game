@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 
 namespace Blackheads.Session
 {
@@ -13,12 +14,16 @@ namespace Blackheads.Session
         public readonly ToolCode Tool;
         public readonly double P, T, C, DistanceM, RampSeconds, JawOpeningMeters;
         public readonly ActionKind Action;
-        public readonly bool Valid, CenterCrossed, EdgeReachable;
+        public readonly bool Valid, CenterCrossed, EdgeReachable, FreeCorner;
+        // Finite travel of 07, projected on each tangent over the same whole interval.
+        public readonly double IntervalSeconds, DistanceAfterBM;
+        public readonly Vector3? Bend;
 
         public Drive(PartKey key, ToolCode tool, double p = 0, double t = 0, double c = 0,
             double distanceM = 0, ActionKind action = ActionKind.Load, bool valid = true,
             bool centerCrossed = false, bool edgeReachable = false, double rampSeconds = 0,
-            double jawOpeningMeters = 0)
+            double jawOpeningMeters = 0, double intervalSeconds = 0, double distanceAfterBM = 0,
+            Vector3? bend = null, bool freeCorner = false)
         {
             Key = key;
             Tool = tool;
@@ -26,11 +31,18 @@ namespace Blackheads.Session
             T = t;
             C = c;
             DistanceM = distanceM;
+            IntervalSeconds = intervalSeconds;
+            DistanceAfterBM = distanceAfterBM;
+            FreeCorner = freeCorner;
+            Bend = bend;
             Action = action;
             JawOpeningMeters = jawOpeningMeters;
             Valid = valid && jawOpeningMeters >= 0 && double.IsFinite(jawOpeningMeters) &&
                 p >= 0 && p <= 1 && t >= 0 && t <= 1 && c >= 0 && c <= 1 &&
-                distanceM >= 0 && double.IsFinite(distanceM) && rampSeconds >= 0 && double.IsFinite(rampSeconds);
+                distanceM >= 0 && double.IsFinite(distanceM) && rampSeconds >= 0 && double.IsFinite(rampSeconds) &&
+                intervalSeconds >= 0 && double.IsFinite(intervalSeconds) &&
+                distanceAfterBM >= 0 && double.IsFinite(distanceAfterBM) &&
+                (!bend.HasValue || float.IsFinite(bend.Value.LengthSquared()));
             CenterCrossed = centerCrossed;
             EdgeReachable = edgeReachable;
             RampSeconds = rampSeconds;
@@ -102,7 +114,7 @@ namespace Blackheads.Session
                 TargetMotion.Advance(initial, Start.Input, shape, (at - Start.At) / Hz);
 
             internal bool LosesSupport(in PartState part, in Sample next) =>
-                next.Input.Tool != Start.Input.Tool || (next.Input.P > 0 &&
+                next.Input.Tool != Start.Input.Tool || ((next.Input.P > 0 || initial.Kind >= 7) &&
                     (!TargetMotion.CanLoad(part, next.Input, shape, out var to) ||
                      !PartLedger.ValidTransfer(new PartChange(part, to, next.Mount), false)));
 
@@ -235,6 +247,7 @@ namespace Blackheads.Session
                         changes.Add(new PartChange(part, Owner.InFlight));
             }
             if (changes.Count > 0) session.CommitGroup(seconds, changes);
+            else session.Ledger.UpdateSeams();
             if (stopped || cancel) return;
             foreach (var entry in loads)
                 if (!lost.Contains(entry.Key) && !released.Contains(entry.Key)) Begin(entry.Value);
@@ -244,6 +257,8 @@ namespace Blackheads.Session
         {
             var d = sample.Input;
             if (!session.Ledger.TryRead(d.Key, out var part)) return;
+            // Without a duration the timeline cannot interpolate or truncate a distance at cancellation.
+            if (part.Kind == 7 && d.IntervalSeconds <= 0) return;
             var shape = session.ShapeFor(d.Key.Id);
             if (!TargetMotion.CanLoad(part, d, shape, out var to) ||
                 !PartLedger.ValidTransfer(new PartChange(part, to, sample.Mount), false)) return;

@@ -4,7 +4,7 @@ using System.Numerics;
 namespace Blackheads.Session
 {
     // A validated profile for one kind. Time in seconds, dimensions in metres.
-    public readonly struct Shape
+    public readonly partial struct Shape
     {
         public readonly byte Kind;
         public readonly double DepthMeters, Hardness, MouthDiameterMeters;
@@ -29,6 +29,7 @@ namespace Blackheads.Session
             double secondDelay = 0, double split = 1, double depth = 0, double hardness = 0,
             double tailThreshold = 0, double bridgeShare = 0, double width = 0,
             bool canRelease = false, Vector3 axes = default, Vector2 aperture = default)
+            : this()
         {
             Kind = kind;
             Delay = Positive(delay, nameof(delay));
@@ -110,10 +111,12 @@ namespace Blackheads.Session
         private readonly double pressure, ramp, end;
         internal double Elapsed { get; private set; }
 
-        internal MotionClock(in Drive input, double seconds)
+        internal MotionClock(in Drive input, double seconds) : this(input.P, input.RampSeconds, seconds) { }
+
+        internal MotionClock(double load, double rise, double seconds)
         {
-            pressure = input.P;
-            ramp = input.RampSeconds;
+            pressure = load;
+            ramp = rise;
             end = seconds;
             Elapsed = 0;
         }
@@ -123,6 +126,16 @@ namespace Blackheads.Session
             if (time <= start) return 0;
             double t = time - start;
             return time < plateau ? .5 * t * (t / (plateau - start)) : t - .5 * (plateau - start);
+        }
+
+        // Compare absolute phase boundaries on K3's clock, without rounding the carried remainder.
+        internal static bool Reached(double due, double end, out double elapsed)
+        {
+            double ticks = Math.Round(due * 1e9, MidpointRounding.AwayFromZero);
+            double last = Math.Round(end * 1e9, MidpointRounding.AwayFromZero);
+            bool reached = double.IsFinite(due) && ticks <= last;
+            elapsed = reached && ticks < last ? due : end;
+            return reached;
         }
 
         // Spend exactly the work required for a phase, or return only the available part.
@@ -141,18 +154,10 @@ namespace Blackheads.Session
             double area = origin + required / rate;
             double rise = ramp - start;
             double due = start + (area < rise / 2 ? Math.Sqrt(2 * area * rise) : area + rise / 2);
-            // Compare absolute phase boundaries on K3's clock, without rounding the carried remainder.
-            double ticks = Math.Round(due * 1e9, MidpointRounding.AwayFromZero);
-            double last = Math.Round(end * 1e9, MidpointRounding.AwayFromZero);
-            if (double.IsFinite(due) && ticks <= last)
-            {
-                Elapsed = ticks == last ? end : due;
-                used = required;
-                return true;
-            }
-            used = (Area(end, start, ramp) - origin) * rate;
-            Elapsed = end;
-            return false;
+            bool reached = Reached(due, end, out double elapsed);
+            Elapsed = elapsed;
+            used = reached ? required : (Area(end, start, ramp) - origin) * rate;
+            return reached;
         }
 
         internal bool Charge(ref double preload, double delay, double threshold)
@@ -175,6 +180,7 @@ namespace Blackheads.Session
         // A proposal never changes ownership or awards a point. Only the session commits a transition.
         public static MotionStep Advance(in PartState before, in Drive input, in Shape shape, double seconds)
         {
+            if (before.Kind >= 7) return FragmentMotion.Advance(before, input, shape, seconds);
             if (!double.IsFinite(seconds) || seconds < 0)
                 throw new ArgumentOutOfRangeException(nameof(seconds));
             if (!before.Linked || !before.Key.Equals(input.Key) || shape.Kind != before.Kind)
@@ -205,7 +211,7 @@ namespace Blackheads.Session
         }
 
         internal static bool LosesPressure(byte kind, in Drive input, in Shape shape) =>
-            input.P == 0 || (kind is 4 or 5 && (input.P <= shape.Threshold || input.RampSeconds > 0));
+            (kind <= 6 && input.P == 0) || (kind is 4 or 5 && (input.P <= shape.Threshold || input.RampSeconds > 0));
 
         internal static bool CanLoad(in PartState part, in Drive d, in Shape shape, out Owner destination)
         {
@@ -214,10 +220,12 @@ namespace Blackheads.Session
                 ToolCode.Tweezers => Owner.Jaws,
                 ToolCode.Vacuum => Owner.Reservoir,
                 ToolCode.Strip => Owner.Strip,
+                ToolCode.Spatula => Owner.Tray,
                 _ => Owner.InFlight
             };
-            if (d.Action != ActionKind.Load || d.P <= 0 || d.Tool == ToolCode.Spatula ||
+            if (d.Action != ActionKind.Load || (part.Kind <= 6 && (d.P <= 0 || d.Tool == ToolCode.Spatula)) ||
                 part.Kind != shape.Kind || !part.Linked || !Eligible(part, d, shape)) return false;
+            if (part.Kind == 10 && !d.FreeCorner) return false;
             if (part.Kind == 4 && (shape.ApertureM.X < shape.GrainAxesM.X ||
                 shape.ApertureM.Y < shape.GrainAxesM.Y)) return false;
             if (part.Kind == 6 && d.Tool == ToolCode.Tweezers &&
@@ -246,8 +254,8 @@ namespace Blackheads.Session
             var phase = pose.Phase == PhaseKind.Loading ? PhaseKind.Rest : pose.Phase;
             bool pending = atLimit || pose.LimitPending;
             const double lastLinked = .9999999999999999;
-            double path = atLimit && pose.Kind is 4 or 6 ? lastLinked : pose.Path;
-            double neck = atLimit && pose.Kind == 5 ? lastLinked : pose.Neck;
+            double path = atLimit && pose.Kind is 4 or 6 or 8 or 10 ? lastLinked : pose.Path;
+            double neck = atLimit && pose.Kind is 5 or 9 ? lastLinked : pose.Neck;
             return pose.Pose(path, pose.Volume, neck: neck, shoulderPassed: pose.ShoulderPassed,
                 phase: phase, limitPending: pending);
         }

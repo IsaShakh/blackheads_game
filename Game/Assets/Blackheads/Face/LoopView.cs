@@ -31,6 +31,7 @@ namespace Blackheads.Face
         readonly System.Collections.Generic.Dictionary<int,int> slots = new();
         internal NoseLayout Layout { get; private set; }
         internal DenseWax Dense { get; private set; }
+        internal SpatulaView Blade { get; private set; }
         internal int Count => pores.Length;
         internal PoreMotion At(int slot) => pores[slot];
         internal int Slot(int id) => slots[id];
@@ -42,6 +43,9 @@ namespace Blackheads.Face
         // table for checking the last extraction). Consumed exactly once.
         public static string EditorLayoutForNextLoad { get; set; }
         public static bool EditorFaceForNextLoad { get; set; }
+        // Run the same tool registration as a direct Play from Nose. A bare
+        // EditorFaceForNextLoad still lets callers supply their own tool inputs.
+        internal static bool EditorLaunchForNextLoad { get; set; }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void MarkLaunchScene()
         {
@@ -79,6 +83,10 @@ namespace Blackheads.Face
 
         void Awake()
         {
+#if UNITY_EDITOR
+            launch |= EditorLaunchForNextLoad;
+            EditorLaunchForNextLoad = false;
+#endif
             bool dense = mode == LayoutMode.Dense ||
                 (mode == LayoutMode.GameOnLaunch && (!Application.isEditor || launch));
 #if UNITY_STANDALONE_WIN && DEVELOPMENT_BUILD
@@ -210,7 +218,18 @@ namespace Blackheads.Face
             Session = new LoopSession(new LoopState(1), new LoopState(2), new LoopState(3));
         }
 
-        MeshRenderer AddMesh(Mesh mesh, Material material)
+        // Register after TissueInput so the existing tool buttons keep their slots.
+        internal void AttachBlade()
+        {
+            if (Character == null || Blade != null || !Application.isPlaying) return;
+#if UNITY_EDITOR
+            if (!launch && mode != LayoutMode.Face) return;
+#endif
+            Blade = new SpatulaView(this, SpatulaInput.Attach(input,Character,surface,view,eligibility),
+                input.Router, rim, metal, hair);
+        }
+
+        internal MeshRenderer AddMesh(Mesh mesh, Material material)
         {
             var obj = new GameObject(mesh.name);
             obj.transform.SetParent(transform, false);
@@ -233,6 +252,7 @@ namespace Blackheads.Face
         void OnDisable()
         {
             if (rim == null) return;
+            Blade?.Hide();
             Release();
             retreat = 0;
             wire.enabled = false;
@@ -255,6 +275,8 @@ namespace Blackheads.Face
         internal void DisposeCopies()
         {
             if (rim == null) return;
+            Blade?.Dispose();
+            Blade = null;
             Dense?.Dispose();
             foreach (var mesh in plugs) if (mesh) Free(mesh);
             Free(display);
@@ -509,6 +531,8 @@ namespace Blackheads.Face
             if (Layout == null || restarting || Session == null) return;
             input.Router.Reset();
             Release();
+            Blade?.Dispose();
+            Blade = null;
             var tissue = GetComponent<TissueView>();
             tissue.DisposeCopies();
             var previous = input.GetComponentInChildren<TissueInput>(true);

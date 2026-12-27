@@ -108,6 +108,12 @@ namespace Blackheads.Face
             dirty = true;
         }
 
+        internal void SetBlade(Vector4 centre, Vector4 across, Vector4 travel)
+        {
+            SpatulaView.SetContact(caps.Material,centre,across,travel);
+            SpatulaView.SetContact(bodies.Material,centre,across,travel);
+        }
+
         internal void Draw(Vector4 point, Vector4 axis)
         {
             caps.Draw(head,camera,Caps,point,axis);
@@ -126,6 +132,7 @@ namespace Blackheads.Face
             const int Chunk = 128;
             readonly WaxTemplate template;
             readonly Material material;
+            internal Material Material => material;
             readonly bool cap, combined;
             readonly Matrix4x4[] matrices;
             readonly MaterialPropertyBlock block;

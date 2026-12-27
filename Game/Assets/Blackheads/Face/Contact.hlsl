@@ -7,6 +7,10 @@
 CBUFFER_START(UnityPerMaterial)
     float4 _Contact; // xyz centre, w indentation shared by skin, plug and wire
     float4 _Axis;    // xyz normal, w wire present
+    float4 _Blade;   // xyz edge centre, w load
+    float4 _Across;  // xyz along the working edge, w supported
+    float4 _Travel;  // xyz forward tangent, w cheek softness
+    float4 _Tray[9]; // contact ellipses of the first layer, in tray mm
     float4 _Shapes[3]; // opening, recovery, depth (mm), radius (mm)
     float4 _PoreNormals[3]; // normal, Blender phase
     float _DenseSkin, _First;
@@ -43,8 +47,37 @@ float2 Wall(float r)
     return Curve(r, .983,1, .022,0, -1.85,0);
 }
 
+// Height and its two slopes in the tangent frame of the working edge.
+// The same profile seats the bevel, pushes up the leading fold and moves
+// the resting wax and hair. Positive depression goes into the skin.
+float BladePressure(float3 p, float3 n, out float3 tilt, out float shade)
+{
+    float3 d = (p-_Blade.xyz)*1000;
+    tilt = 0;
+    shade = 0;
+    float r2 = dot(d,d);
+    if (r2 >= 12) return 0;
+    float x = dot(d,_Travel.xyz), y = dot(d,_Across.xyz);
+    float3 normal = cross(_Across.xyz,_Travel.xyz);
+    float weight = smoothstep(.3,.74,dot(n,normal))*(1-smoothstep(8,12,r2));
+    float side = saturate((abs(y)-1.12)/.86);
+    float envelope = 1-side*side*(3-2*side);
+    float taper = -sign(y)*6*side*(1-side)/.86;
+    float width = .51+.13*_Travel.w;
+    float crest = (x-.84-.13*_Travel.w)/width;
+    float fold = .34*Bell(crest);
+    float groove = .105*Bell(x/.43);
+    float height = groove-fold;
+    float slope = 2*(fold*crest/width-groove*x/(.43*.43));
+    tilt = weight*_Blade.w*(slope*envelope*_Travel.xyz+height*taper*_Across.xyz);
+    shade = weight*envelope*(.52*Bell(x/.23)+.26*Bell((x+.48)/.78)
+        + _Blade.w*(.14*Bell((crest-1.18)/.57)-.075*Bell(crest/.58)));
+    return weight*_Blade.w*envelope*height;
+}
+
 float PressureAt(float3 p, float3 n, out float3 tilt, out float shade)
 {
+    if (_Across.w > .5) return BladePressure(p,n,tilt,shade);
     float3 d = (p - _Contact.xyz) * 1000;
     tilt = 0;
     shade = 0;
@@ -89,7 +122,7 @@ void WaxPose(inout float3 p, inout float3 n, inout half4 pigment, float3 emerge,
     // this contact term out once the shape key exposes the shaft.
     pigment.a = saturate(.5+dot(p-centre.xyz,Row(3,slot).xyz)*5300+key.x*3+key.w);
     effect = 0;
-    if (key.w == 0 && _Axis.w + _Contact.w > 0)
+    if (key.w == 0 && _Axis.w + _Contact.w + _Across.w > 0)
     {
         float3 axis = Row(3,slot).xyz;
         // Project to the receiving plane, never press along the wax normal.

@@ -489,6 +489,24 @@ namespace Blackheads.Face
         {
             var d = Local(point);
             const float dx = .000008f;
+            if (site.Kind == 6)
+            {
+                var p = FunnelPoint(d, out var wall);
+                if (p.Equals(d)) return;
+                var shift = p - d;
+                position += shift.x*site.Right + shift.y*site.Down + shift.z*Normal;
+                // The deep lining is curved in all three axes. Differentiate
+                // along the original cheek, including its local slope at the rim.
+                float scale = dx/Vector3.Dot(normal,Normal);
+                var x = new Vector3(dx,0,-scale*Vector3.Dot(normal,site.Right));
+                var y = new Vector3(0,dx,-scale*Vector3.Dot(normal,site.Down));
+                var tx = (FunnelPoint(d+x,out _) - FunnelPoint(d-x,out _))/(2*dx);
+                var ty = (FunnelPoint(d+y,out _) - FunnelPoint(d-y,out _))/(2*dx);
+                var n = Vector3.Cross(tx,ty);
+                normal = n.x*site.Right + n.y*site.Down + n.z*Normal;
+                surface = Vector4.Max(surface,wall);
+                return;
+            }
             float h = Height(d.x, d.y, d.z, out var color, out var finish);
             float slopeX = Height(d.x+dx, d.y, d.z, out _, out _) - Height(d.x-dx, d.y, d.z, out _, out _);
             float slopeY = Height(d.x, d.y+dx, d.z, out _, out _) - Height(d.x, d.y-dx, d.z, out _, out _);
@@ -503,7 +521,65 @@ namespace Blackheads.Face
         internal Vector3 Displacement(Vector3 point)
         {
             var d = Local(point);
+            if (site.Kind == 6)
+            {
+                var shift = FunnelPoint(d,out _) - d;
+                return shift.x*site.Right + shift.y*site.Down + shift.z*Normal;
+            }
             return Normal * Height(d.x, d.y, d.z, out _, out _);
+        }
+
+        // Spread the existing samples over the lining instead of stretching
+        // one row of triangles down the entire depth. The bottom and the
+        // surrounding face stay fixed when the broad end passes the mouth.
+        Vector3 FunnelPoint(Vector3 d, out Vector4 surface)
+        {
+            surface = default;
+            var data = site.Data;
+            float radius = Mathf.Sqrt(Sq(d.x) + Sq(d.y/.86f));
+            float u = radius/(float)data.radiusM;
+            if (u >= 1) return d;
+            float x = d.x/Mathf.Max(radius,1e-9f);
+            float y = d.y/Mathf.Max(.86f*radius,1e-9f);
+            float arc = y*(3-4*y*y);
+            float crease = x*(4*x*x-3)*2*x*y;
+            float tilt = .48f*x - .29f*y + .37f*arc - .26f*crease;
+            float lip = .704f + .018f*tilt;
+            float s = Mathf.Sin(.5f*Mathf.PI*Mathf.Clamp01(u/lip));
+            float level = s*s;
+            float path = (float)part.Path;
+            // Same axial coordinate as FunnelSection. Pass the widest ring
+            // at t=.25, then relax the empty portion behind the moving mass.
+            float section = level-path;
+            float fill = site.Active && part.Linked ?
+                PoreMotion.Ease(-.32f,.03f,section)*(1-PoreMotion.Ease(.83f,1,path)) : 0;
+            float wide = 1-PoreMotion.Ease(.25f,.48f,section);
+            float cap = PoreMotion.Ease(.90f,.99f,section);
+            float foot = 1-level;
+            foot = Sq(Sq(Sq(Sq(foot))));
+            float expanded = Mathf.Sqrt(1-foot)*(1.033f + .102f*wide - .084f*cap);
+            float empty = s*(.57f+.38f*level);
+            float lining = .5f*(float)data.mouthDiameterM*Mathf.Lerp(empty,expanded,fill);
+            float roll = PoreMotion.Ease(lip-.094f,1,u);
+            lining *= 1 + s*(.026f*tilt + .018f*crease + .011f*arc);
+            float r = Mathf.Lerp(lining,radius,roll);
+
+            float crest = PoreMotion.Ease(lip-.154f,lip+.038f,u)
+                * (1-PoreMotion.Ease(lip+.038f,1,u));
+            float lift = (float)data.heightM*crest*(.62f+.27f*tilt-.18f*crease+.08f*wide*fill);
+            // A level seat through the first edge keeps the rear pole on the
+            // lining even if the anchor lies between refined skin vertices.
+            float h = -(float)data.wallDepthM*(1-level*PoreMotion.Ease(.067f,.16f,u)) + lift;
+            float inside = 1-PoreMotion.Ease(lip-.147f,lip+.06f,u);
+            float deep = 1-PoreMotion.Ease(.19f,lip,u);
+            float shade = inside*(.28f+.24f*fill) + .27f*deep;
+            float side = Mathf.Clamp01(.43f+.41f*x+.48f*y);
+            shade += .24f*side*crest*fill*PoreMotion.Ease(0,.51f,path);
+            surface.x = inside*(.62f+.13f*tilt*s) + .14f*deep;
+            surface.y = .47f*inside + .38f*deep;
+            surface.z = shade;
+            surface.w = .68f*inside + .28f*deep;
+            return new Vector3(r*x,.86f*r*y,h + d.z*roll);
         }
 
         // All lengths are metres. The render mesh carries the large profile.
@@ -576,17 +652,6 @@ namespace Blackheads.Face
                     surface.z = held ? .24f * lens * path * (1 - (float)part.Neck) : 0;
                     surface.w = .29f * hill;
                     return hill * exit;
-                }
-                case 6:
-                {
-                    float r = Mathf.Sqrt(x*x + Sq(y/.86f)) / radius;
-                    float edge = PoreMotion.Ease(.56f, .83f, r);
-                    float inside = 1 - edge;
-                    float lip = edge * (1 - PoreMotion.Ease(.83f, 1, r));
-                    surface.x = .86f * inside;
-                    surface.y = inside;
-                    surface.z = inside * (held ? .19f : .08f);
-                    return (float)data.heightM * lip - depth * inside * (1 - .45f * r*r);
                 }
                 case 7:
                 {

@@ -150,23 +150,58 @@ namespace Blackheads.Face
 
         // The soft end of 06 is broad. Its last point follows the remaining
         // travel, independently of the depth of the permanent funnel.
-        static readonly (float t, float radius)[] FunnelSections =
-        {
-            (0,0),(.026f,.52f),(.065f,.76f),(.15f,.95f),(.25f,1),(.375f,.89f),
-            (.5f,.86f),(.68f,.92f),(.77f,.89f),(.84f,.93f),(.93f,.90f),
-            (.974f,.76f),(1,.52f),(1.02f,0)
-        };
-
         void Funnel(SkinSite site, in PartState part, float lip)
         {
             float bottom = lip - (float)MassMotion.FunnelRemainingM(part,site.Shape);
-            foreach (var (t,width) in FunnelSections)
+            float length = (float)site.Shape.DepthMeters;
+            var cuts = site.Data.sections;
+            // Correct the area of each inscribed polygon along Y only. X is
+            // the measured jaw axis at every section, including the broad foot.
+            float step = 2 * Mathf.PI / sides;
+            float ratio = .86f * step / Mathf.Sin(step);
+            for (int i = cuts.Length - 1; i >= 0; --i)
             {
-                float a = .5f * (float)site.Shape.BodyWidthM * width;
-                float tone = .77f + .06f * Mathf.Cos(29*t);
-                var color = Color.Lerp(new Color(tone,.69f*tone,.43f*tone,.29f),
-                    new Color(.063f,.032f,.024f,.09f),PoreMotion.Ease(.83f,.98f,t));
-                Ring(bottom + t*(float)site.Shape.DepthMeters,a,.86f*a,color);
+                var from = cuts[i];
+                var to = i == 0 ? null : cuts[i-1];
+                float start = 1 - (float)from.u;
+                float end = to == null ? (float)site.Data.exitM/length : 1 - (float)to.u;
+                int rows = Mathf.CeilToInt((end-start)*24);
+                for (int row = 0; row < rows; ++row)
+                {
+                    float f = (float)row / rows;
+                    float t = Mathf.Lerp(start,end,f);
+                    float radius = Mathf.Lerp((float)from.radiusM,(float)(to?.radiusM ?? 0),f);
+                    FunnelSection(bottom + length*t, t, radius, ratio);
+                }
+            }
+            FunnelSection(bottom + (float)site.Data.exitM, (float)site.Data.exitM/length, 0, ratio);
+        }
+
+        void FunnelSection(float z, float t, float radius, float ratio)
+        {
+            int first = points.Count;
+            Ring(z,radius,ratio*radius,default);
+            float offset = .038f*Mathf.Sin(16*t+.7f) - .026f*Mathf.Cos(8*t);
+            float skew = .081f*Mathf.Cos(12*t-1) + .039f*Mathf.Sin(29*t);
+            float fold = .021f*Mathf.Sin(36*t+1);
+            for (int j = 0; j < count; ++j)
+            {
+                var d = count == 1 ? default : circle[j * circle.Length / sides];
+                // Bend each vertical chord without changing its length. The
+                // third harmonic redistributes area without moving either jaw.
+                var p = points[first+j];
+                p.y += ratio*radius*(d.y*d.y*(offset + skew*d.x) + fold*d.y*(1-4*d.x*d.x));
+                p.z += .063f*p.y;
+                points[first+j] = p;
+
+                float layer = t + .022f*d.x + .031f*d.y*d.x;
+                float light = .51f + .22f*Mathf.Cos(39*layer + d.y)
+                    + .16f*Mathf.Sin(20*t - 3*d.x) + .11f*Mathf.Sin(68*layer + 1);
+                var wax = Color.Lerp(new Color(.48f,.293f,.155f,.18f),
+                    new Color(.87f,.715f,.456f,.35f),light);
+                var oxide = Color.Lerp(new Color(.031f,.014f,.009f,.055f),
+                    new Color(.124f,.065f,.038f,.125f),light);
+                colors[first+j] = Color.Lerp(wax,oxide,PoreMotion.Ease(.832f,.957f,layer+.016f*d.y));
             }
         }
 

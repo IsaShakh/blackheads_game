@@ -68,16 +68,18 @@ namespace Blackheads.Gestures
         internal void BindProbe(GestureInput source, LoopSession session, Transform surface,
             Camera camera, IToolHandler handler)
         {
-            Connect(source, session, surface, camera);
-            probe = true;
+            Connect(source, session, surface, camera, calibration: true);
             foreach (ToolKind kind in Enum.GetValues(typeof(ToolKind)))
                 if (Routes(kind)) SetHandler(Code(kind), handler);
         }
 
-        void Connect(GestureInput source, LoopSession session, Transform surface, Camera camera)
+        void Connect(GestureInput source, LoopSession session, Transform surface, Camera camera, bool calibration = false)
         {
             if (input || source.Router.Driver) throw new InvalidOperationException("Unbind the previous run first.");
-            source.Router.Cancel();
+            // The calibration view can be hidden mid-stroke. Its legacy loop and tissue
+            // keep ownership until release, while their hit history is reset by the view.
+            probe = calibration;
+            if (Routes(source.Router.SelectedTool)) source.Router.Cancel();
             input = source;
             head = surface;
             cameraView = camera;
@@ -288,7 +290,7 @@ namespace Blackheads.Gestures
         public void Unbind()
         {
             if (!input) return;
-            input.Router.Cancel(Now);
+            if (Routes(input.Router.SelectedTool)) input.Router.Cancel(Now);
             bool stopping = path.Pending.Exists(k => k.Phase == Phase.Canceled);
             Drain();
             if (!probe && !stopping) loop.Timeline.Flush(through, through);

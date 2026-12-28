@@ -303,6 +303,21 @@ def filament():
 
 def flake():
     length, width, thickness, lift, initial = 1.3, .48, .02, .15, .2
+
+    def ease(a, b, x):
+        t = min(1, max(0, (x - a)/(b - a)))
+        return t*t*(3 - 2*t)
+
+    def edges(s):
+        # Two unequal strips from DropAndFlake's centreline to its ragged edges.
+        span = width*(.225 + .275*ease(0, .35, s))*(1 - .4*ease(.71, 1, s))
+        wave = 1 - ease(.72, .96, s)
+        return span*(.9 + wave*(.08*cos(21*s) + .02*sin(53*s))), span*(.9 + .1*wave*sin(32*s))
+
+    # Integrate the two trapezoids of the flat strip before bending.
+    strips = (edges((i+.5)/512) for i in range(512))
+    volume = length*thickness*sum(1.83*left + 1.73*right for left, right in strips)/(2*512)
+    tip_radius = min(edges(0))
     cuts, grips = [], []
     for u in steps:
         # u=0 means the initially free corner. The material fraction f starts at f0.
@@ -315,9 +330,11 @@ def flake():
             else:
                 hi = angle
         x = free - length/2 - free*sin(angle)/angle
-        cuts.append(section(u, min(width, free)/2, lift, lift-thickness/2))
-        grips.append(grip(u, (x, 0, lift), thickness, (sin(angle), 0, cos(angle))))
-    return shape(10, .75, lift, 0, length*(1-initial), 0, length*width*thickness, lift,
+        normal = sin(angle), 0, cos(angle)
+        center = x + thickness*normal[0]/2, 0, lift + thickness*normal[2]/2
+        cuts.append(section(u, min(tip_radius, free/2), lift, lift))
+        grips.append(grip(u, center, thickness, normal))
+    return shape(10, .75, lift, 0, length*(1-initial), 0, volume, lift + thickness,
                  seat(length/2, width/2), cuts, grips, initialFree=initial, resistance=.25,
                  releaseSeconds=.5, lengthM=m(length), widthM=m(width), thicknessM=m(thickness))
 

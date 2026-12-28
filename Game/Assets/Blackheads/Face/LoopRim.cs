@@ -1,3 +1,5 @@
+using Blackheads.Gestures;
+using Blackheads.Session;
 using UnityEngine;
 
 namespace Blackheads.Face
@@ -18,6 +20,21 @@ namespace Blackheads.Face
         readonly Vector4[] directions = new Vector4[(Samples + Stem) * Sides];
         public readonly Mesh Mesh = new() { name = "Conforming loop" };
         public readonly Vector3[] Contacts = new Vector3[Samples];
+        Vector3[] fitted;
+        SupportQuery query;
+        SurfacePackage package;
+
+        // The visibility index belongs to the rest mesh and its mask package, not to
+        // each released fragment. Never reuse an index after changing that package.
+        internal SupportQuery Support(SurfacePackage source)
+        {
+            if (source != package)
+            {
+                query = new SupportQuery(skin,source);
+                package = source;
+            }
+            return query;
+        }
 
         public LoopRim(MeshCollider collider)
         {
@@ -79,8 +96,36 @@ namespace Blackheads.Face
             return true;
         }
 
+        // T2 has already fitted the rim and accepted the entire band. Recover only the
+        // smooth normals missing from ToolPose. Never aim, tilt or indent the points here.
+        internal bool Fit(in ToolPose pose)
+        {
+            if (!pose.Valid || pose.Tool != ToolCode.Loop || pose.Points?.Length != Samples) return false;
+            if (ReferenceEquals(fitted,pose.Points)) return true; // T2 reuses one seat throughout a hold.
+            var head = skin.transform;
+            var axis = pose.Normal;
+            var across = Vector3.Cross(axis,pose.Tangent);
+            var direction = head.TransformVector(-axis);
+            for (int i = 0; i < Samples; ++i)
+            {
+                var p = pose.Points[i];
+                var ray = new Ray(head.TransformPoint(p + axis*.0001f),direction);
+                if (!skin.Raycast(ray,out var hit,direction.magnitude*.0002f)) return false;
+                var n = Normal(hit);
+                float angle = 2*Mathf.PI*i/Samples;
+                var radial = pose.Tangent*Mathf.Cos(angle) + across*Mathf.Sin(angle);
+                Section(i,p+n*Wire,Vector3.ProjectOnPlane(radial,n).normalized,n,Wire,p,n);
+            }
+            Handle(pose.Tangent,across,pose.Points[0],directions[0]);
+            pose.Points.CopyTo(Contacts,0);
+            fitted = pose.Points;
+            Upload();
+            return true;
+        }
+
         bool Sample(Vector3 center, Vector3 axis, out Vector3 worst, out float cosine, bool adaptive = false)
         {
+            fitted = null;
             worst = axis;
             cosine = 1;
             var head = skin.transform;
@@ -107,6 +152,12 @@ namespace Blackheads.Face
                 var side = Vector3.ProjectOnPlane(radial, n).normalized;
                 Section(i, p + n * Wire, side, n, Wire, p, n);
             }
+            Handle(handle, across, foot, footNormal);
+            return true;
+        }
+
+        void Handle(Vector3 handle, Vector3 across, Vector3 foot, Vector3 footNormal)
+        {
             var stem = (Vector3.ProjectOnPlane(handle, footNormal).normalized + footNormal * .6f).normalized;
             var outward = Vector3.Cross(stem, across).normalized;
             Neck(0, 0, .13f);
@@ -116,7 +167,6 @@ namespace Blackheads.Face
             Neck(4, 3.2f, .4f);
             Neck(5, 3.35f, .55f);
             Neck(6, 48, .55f);
-            return true;
 
             void Neck(int i, float lengthMm, float widthMm) =>
                 Section(Samples + i, foot + footNormal * Wire + stem * (.001f * lengthMm),

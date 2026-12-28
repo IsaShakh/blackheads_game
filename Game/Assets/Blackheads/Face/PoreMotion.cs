@@ -140,6 +140,76 @@ namespace Blackheads.Face
                 (point.y - .001f * lean) * scale, depth * (point.z / length + q));
         }
 
+        // Local point projected to the centre of the F3 landing outline, at the
+        // bottom of the body after the roll chosen by PartFlight. This construction
+        // is independent of the previous render frame and of the active LOD.
+        internal static Vector3 LandingOffset(SkinSite site,PartState part)
+        {
+            var data = site.Data;
+            float radius = .5f*(float)data.mouthDiameterM;
+            float half = .5f*(float)data.exitM;
+            switch (site.Kind)
+            {
+                // Outer +Y of the released Tip (RetainedTip, q=1) is 0.21434 mm.
+                case 1: return new Vector3(0,.000215f,half);
+                case 2: return new Vector3(0,-.87f*radius,half);
+                case 3: return new Vector3(0,-.81f*radius,half);
+                case 4: return new Vector3(0,-data.semiAxesM.y,half);
+                case 5:
+                    float r = (float)System.Math.Pow(3*data.volumeM3/(4*System.Math.PI),1d/3);
+                    return new Vector3(0,-r,r);
+                case 6: return new Vector3(-radius,0,half);
+                case 7:
+                    // The conservative disk covers half the length in either direction
+                    // from the material midpoint, not the midpoint of the chord.
+                    var arch = new Vector3[33];
+                    HairParts.Arch(site,part,arch);
+                    float remaining = .5f*(float)site.Shape.VisibleHairM(part);
+                    for (int i = 1; i < arch.Length; ++i)
+                    {
+                        float step = Vector3.Distance(arch[i-1],arch[i]);
+                        if (remaining <= step)
+                        {
+                            var mid = Vector3.Lerp(arch[i-1],arch[i],remaining/step);
+                            return new Vector3(mid.x,-(float)data.strandRadiusM,mid.z);
+                        }
+                        remaining -= step;
+                    }
+                    throw new System.InvalidOperationException("Missing midpoint of the released hair.");
+                case 8:
+                    // The two F3 sectors rest on opposite sides of the common sheath.
+                    float side = radius*1.12f + (float)data.strandRadiusM;
+                    return new Vector3(0,part.Key.Part == 0 ? side : -side,half);
+                case 9: return FilamentOffset(site,part);
+                case 10: return Vector3.zero;
+                default: throw new System.ArgumentOutOfRangeException(nameof(site));
+            }
+        }
+
+        // Invert the circular arc used by DropAndFlake.Filament. The widest
+        // ring sits halfway along it, even when the exposed tip bent sideways.
+        static Vector3 FilamentOffset(SkinSite site,PartState part)
+        {
+            float length = (float)site.Shape.LengthM;
+            float radius = (float)site.Shape.BodyRadiusM(part);
+            var bend = new Vector3(part.Bend.X,part.Bend.Y,part.Bend.Z);
+            var local = new Vector3(Vector3.Dot(bend,site.Right),Vector3.Dot(bend,site.Down),0);
+            float shift = local.magnitude;
+            if (shift == 0) return new Vector3(0,-radius,.5f*length);
+            float lo = 0, hi = 1.5f;
+            for (int i = 0; i < 18; ++i)
+            {
+                float mid = .5f*(lo+hi);
+                float s = Mathf.Sin(.5f*mid);
+                if (2*s*s*length < mid*shift) lo = mid;
+                else hi = mid;
+            }
+            float angle = Mathf.Min(.5f*(lo+hi),.8f*length/radius);
+            var along = local/shift;
+            return (length/angle)*(along*(1-Mathf.Cos(.5f*angle)) + Vector3.forward*Mathf.Sin(.5f*angle))
+                + radius*Vector3.Cross(along,Vector3.forward);
+        }
+
         internal void Apply(LoopResult result)
         {
             if (Detached) return;

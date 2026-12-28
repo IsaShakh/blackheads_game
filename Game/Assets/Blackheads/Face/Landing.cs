@@ -1,4 +1,7 @@
+using Blackheads.Gestures;
+using Blackheads.Session;
 using UnityEngine;
+using V3 = System.Numerics.Vector3;
 
 namespace Blackheads.Face
 {
@@ -118,6 +121,103 @@ namespace Blackheads.Face
                 bool ok = skin.Raycast(ray,out var hit,.008f);
                 surface = tr.InverseTransformPoint(hit.point);
                 return ok;
+            }
+        }
+    }
+
+    // ToolsV2. The K7 footprint is a conservative envelope of the whole body in the
+    // tangent plane. A landing must pass the same K6 check as ToolDriver.Register.
+    internal static class PartLanding
+    {
+        const float MaxGap = .0002f;
+        static V3 Numeric(Vector3 v) => new(v.x,v.y,v.z);
+
+        internal static bool Find(LoopView loop,SkinSite site,PartKey key,Snapshot current,double at,
+            out LandingData seat)
+        {
+            float radius = (float)site.Data.landingRadiusM;
+            float distance = radius + Mathf.Min(.00125f,(float)site.Data.radiusM) + .00008f;
+            // Step round the opening in both directions. The second group of 08 starts
+            // opposite the first, even if both groups lose their link in the same stamp.
+            var first = key.Part == 0 ? site.Right : -site.Right;
+            for (int i = 0; i < 16; ++i)
+            {
+                float angle = 22.5f*((i+1)/2)*(i%2 == 0 ? -1 : 1);
+                var direction = Quaternion.AngleAxis(angle,site.Normal)*first;
+                var point = site.Position + direction*distance;
+                if (TrySeat(loop,site,key,current,at,point,direction,out seat)) return true;
+            }
+            seat = default;
+            return false;
+        }
+
+        internal static bool TrySeat(LoopView loop,SkinSite site,PartKey key,Snapshot current,double at,
+            Vector3 candidate,Vector3 direction,out LandingData seat)
+        {
+            seat = default;
+            var head = loop.Rest.transform;
+            var axis = site.Normal;
+            var ray = new Ray(head.TransformPoint(candidate+axis*.003f),head.TransformVector(-axis));
+            if (!loop.Rest.Raycast(ray,out var hit,head.TransformVector(axis*.006f).magnitude)) return false;
+            var normal = loop.Rim.Normal(hit);
+            if (Vector3.Dot(normal,axis) < .7f) return false;
+            var point = head.InverseTransformPoint(hit.point);
+            float radius = (float)site.Data.landingRadiusM;
+            if (Occupied(loop,current,key,point,radius)) return false;
+
+            var tangent = Vector3.ProjectOnPlane(direction,normal).normalized;
+            if (tangent.sqrMagnitude < .99f) return false;
+            var across = Vector3.Cross(normal,tangent);
+            var data = site.Data.landing;
+            var outline = new Vector3[data.Length];
+            for (int i = 0; i < data.Length; ++i)
+                outline[i] = point + tangent*data[i].x + across*data[i].y;
+            var query = loop.Rim.Support(loop.Layout.Support);
+            var anchor = new Anchor(hit.triangleIndex,hit.barycentricCoordinate);
+            var area = new Footprint(anchor,new[]{outline},MaxGap);
+            var check = query.Check(area,loop.Camera);
+            if (!check.Valid) return false;
+
+            // The clipped patches cover edges and interior. A linear height reaches
+            // its maximum at one of their vertices. Lift the support plane above that
+            // crest while keeping PointM exactly on the indexed source triangle.
+            float rise = 0;
+            foreach (var sample in check.Supports)
+                rise = Mathf.Max(rise,Vector3.Dot(sample.PointM-point,normal));
+            if (rise > 0)
+            {
+                for (int i = 0; i < outline.Length; ++i) outline[i] += normal*rise;
+                if (!query.Check(area,loop.Camera).Valid) return false;
+            }
+            seat = new LandingData(key,at,anchor.Triangle,Numeric(anchor.Weights),Numeric(point),Numeric(normal),
+                Numeric(tangent),System.Array.ConvertAll(outline,Numeric));
+            return true;
+        }
+
+        static bool Occupied(LoopView loop,Snapshot current,PartKey key,Vector3 point,float radius)
+        {
+            var p = Numeric(point);
+            foreach (var other in current.Landings)
+                if (Overlaps(other)) return true;
+            foreach (var other in loop.Session.ScheduledLandings)
+                if (Overlaps(other)) return true;
+            for (int i = 0; i < loop.Layout.Count; ++i)
+            {
+                var neighbor = loop.Layout[i];
+                if (neighbor.Id == key.Id ||
+                    Vector3.Distance(neighbor.Position,point) >= radius+loop.PlacementRadius(neighbor.Id)) continue;
+                foreach (var part in current.Parts)
+                    if (part.Linked && part.Key.Id == neighbor.Id) return true;
+            }
+            return false;
+
+            bool Overlaps(LandingData other)
+            {
+                if (other.Key.Equals(key)) return true;
+                float r = 0;
+                foreach (var vertex in other.FootprintM)
+                    r = Mathf.Max(r,V3.Distance(vertex,other.PointM));
+                return V3.Distance(p,other.PointM) <= r+radius;
             }
         }
     }

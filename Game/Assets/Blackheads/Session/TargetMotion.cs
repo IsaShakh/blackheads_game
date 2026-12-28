@@ -108,14 +108,15 @@ namespace Blackheads.Session
     // Integral of max(0, (p(t)-h)/(1-h)) and its inverse. Each stage starts where the last ended.
     internal struct MotionClock
     {
-        private readonly double pressure, ramp, end;
+        private readonly double pressure, ramp, end, offset;
         internal double Elapsed { get; private set; }
 
-        internal MotionClock(in Drive input, double seconds) : this(input.P, input.RampSeconds, seconds) { }
+        internal MotionClock(in Drive input, double seconds) : this(input.P, input.RampSeconds, seconds, input.RampElapsed) { }
 
-        internal MotionClock(double load, double rise, double seconds)
+        internal MotionClock(double load, double rise, double seconds, double rampElapsed = 0)
         {
             pressure = load;
+            offset = rampElapsed;
             ramp = rise;
             end = seconds;
             Elapsed = 0;
@@ -150,13 +151,13 @@ namespace Blackheads.Session
             }
             double rate = (pressure - threshold) / (1 - threshold);
             double start = ramp * (threshold / pressure);
-            double origin = Area(Elapsed, start, ramp);
+            double origin = Area(Elapsed + offset, start, ramp);
             double area = origin + required / rate;
             double rise = ramp - start;
-            double due = start + (area < rise / 2 ? Math.Sqrt(2 * area * rise) : area + rise / 2);
+            double due = start - offset + (area < rise / 2 ? Math.Sqrt(2 * area * rise) : area + rise / 2);
             bool reached = Reached(due, end, out double elapsed);
             Elapsed = elapsed;
-            used = reached ? required : (Area(end, start, ramp) - origin) * rate;
+            used = reached ? required : (Area(end + offset, start, ramp) - origin) * rate;
             return reached;
         }
 
@@ -197,7 +198,7 @@ namespace Blackheads.Session
             // A fresh ramp starts below the pressure floor even if its final P is unchanged.
             var start = LosesPressure(before.Kind, input, shape) ? Stop(before) : before;
             double floor = start.Kind == 6 && start.Path >= shape.Split ? shape.TailThreshold : shape.Threshold;
-            if (input.P <= floor || seconds <= input.RampSeconds * (floor / input.P))
+            if (input.P <= floor || seconds + input.RampElapsed <= input.RampSeconds * (floor / input.P))
                 return new MotionStep(start, seconds);
 
             var clock = new MotionClock(input, seconds);
@@ -211,7 +212,8 @@ namespace Blackheads.Session
         }
 
         internal static bool LosesPressure(byte kind, in Drive input, in Shape shape) =>
-            (kind <= 6 && input.P == 0) || (kind is 4 or 5 && (input.P <= shape.Threshold || input.RampSeconds > 0));
+            (kind <= 6 && input.P == 0) || (kind is 4 or 5 && (input.P <= shape.Threshold ||
+                    input.RampSeconds > 0 && input.P * input.RampElapsed <= shape.Threshold * input.RampSeconds));
 
         internal static bool CanLoad(in PartState part, in Drive d, in Shape shape, out Owner destination)
         {

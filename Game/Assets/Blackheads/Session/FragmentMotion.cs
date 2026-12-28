@@ -227,7 +227,7 @@ namespace Blackheads.Session
         private static MotionStep Filament(in PartState before, in Drive input, in Shape shape, double seconds, Owner to)
         {
             double load = input.P * input.C;
-            if (load <= shape.Threshold || seconds <= input.RampSeconds * (shape.Threshold / load))
+            if (load <= shape.Threshold || seconds + input.RampElapsed <= input.RampSeconds * (shape.Threshold / load))
             {
                 // Tangential displacement can redirect an exposed tip even with no outward flow.
                 if (!input.Bend.HasValue || input.C == 0 || before.Path == 0) return new MotionStep(before, seconds);
@@ -235,7 +235,7 @@ namespace Blackheads.Session
                     limitPending: before.LimitPending, bend: ClampBend(input.Bend.Value, before.Path * shape.LengthM));
                 return new MotionStep(shifted, seconds);
             }
-            var clock = new MotionClock(load, input.RampSeconds, seconds);
+            var clock = new MotionClock(load, input.RampSeconds, seconds, input.RampElapsed);
             double f = before.Path, neck = before.Neck, radius = before.RadiusM;
             bool full = clock.Move(ref f, 1, shape.FirstSeconds, shape.Threshold);
             if (full && before.Path < 1) radius = shape.BaseRadiusM;

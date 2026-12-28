@@ -192,6 +192,47 @@ namespace Blackheads.Gestures
             return target.Id != 0;
         }
 
+        // ToolsV2: candidates must have a live, compatible part and a connected visible path.
+        // DiagnosticV1 keeps the original TryPick behaviour and control radii.
+        internal bool PickLoop(in Target hit, PartKey? held, LoopSession session, SupportQuery query,
+            Camera camera, out Target selected, out PartKey key, out float distance)
+        {
+            selected = default;
+            key = default;
+            distance = float.PositiveInfinity;
+            var current = session.Current;
+            foreach (var target in targets)
+            {
+                bool captured = held?.Id == target.Id && held.Value.Run == current.Run;
+                float radius = captured ? LoopContact.HoldRadiusM : LoopContact.EntryRadiusM;
+                if ((target.Position - hit.Position).sqrMagnitude > radius * radius ||
+                    Vector3.Dot(target.Normal, hit.Normal) < MinNormalDot) continue;
+                var shape = session.ShapeFor(target.Id);
+                var role = SkinRules.Get(ToolCode.Loop, shape.Kind);
+                if (role is not (Role.Direct or Role.Conditional)) continue;
+                foreach (var part in current.Parts)
+                {
+                    if (part.Key.Id != target.Id) continue;
+                    if (!SkinRules.Allows(role, new EligibilityState {
+                        Kind = part.Kind, Tool = ToolCode.Loop, Active = true, Supported = true,
+                        Owner = part.Owner, Linked = part.Linked, Path = part.Path,
+                        AccessB = part.AccessB, CanRelease = shape.CanRelease
+                    })) break;
+                    if (!query.TryDistance(hit, target, camera, out float d) || d > radius) break;
+                    // Sub-ten-nanometre differences are below K6's clipping tolerance.
+                    const float tolerance = 1e-8f;
+                    if (!captured && (d > distance + tolerance ||
+                        Mathf.Abs(d - distance) <= tolerance && target.Id >= selected.Id)) break;
+                    selected = target;
+                    key = part.Key;
+                    distance = d;
+                    if (captured) return true;
+                    break;
+                }
+            }
+            return selected.Id != 0;
+        }
+
         public bool TryCreateSession(out LoopSession session)
         {
             if (definitions != null)

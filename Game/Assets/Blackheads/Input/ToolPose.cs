@@ -104,6 +104,10 @@ namespace Blackheads.Gestures
 
     public sealed class ToolFrame
     {
+        // Load over the measured movement preceding To, for a grip already active at From.
+        public Drive? Travel;
+        // First loss of the previous support on a measured movement, in active seconds.
+        public double? LostAt;
         public Drive[] Drives = Array.Empty<Drive>();
         public ToolPose[] Poses = Array.Empty<ToolPose>();
         public Mount[] Mounts = Array.Empty<Mount>();

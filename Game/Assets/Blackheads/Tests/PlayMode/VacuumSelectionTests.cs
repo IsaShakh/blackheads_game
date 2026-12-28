@@ -608,6 +608,60 @@ namespace Blackheads.Tests
             Assert.That(router.SelectedTool,Is.EqualTo(ToolKind.Tissue));
         }
 
+
+        [TestCase(.739,4)]
+        [TestCase(.5,5)]
+        public void HandoffRespectsThePreviousDeadlineInsideOneStep(double from, int accepted)
+        {
+            Open(Site(4,Plug,-1),Site(5,Plug,1));
+            Send(Phase.Began,.01,-1);
+            driver.AdvanceTo(from);
+            Send(Phase.Moved,from+.0001,1.45f);
+            Send(Phase.Moved,from+.0101,1.53f);
+            driver.AdvanceTo(from+.0101);
+            var handoff = Pose;
+            driver.AdvanceTo(3);
+            Assert.That(Cargo,Is.EqualTo(new[] { accepted }));
+            if (accepted == 4)
+            {
+                Assert.That(Part(5).Path,Is.Zero);
+                Assert.That(handoff.Key?.Id,Is.EqualTo(4));
+                Assert.That(handoff.Factors[3],Is.EqualTo(1));
+                Assert.That(loads.Any(d => d.Input.Key.Id==5),Is.False);
+            }
+            else Assert.That(handoff.Key?.Id,Is.EqualTo(5));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ButtonOnEndedRetainsTheMeasuredPrefix(bool buttonFirst)
+        {
+            Open(Site(4,Plug));
+            Send(Phase.Began,.01);
+            if (buttonFirst) router.Handle(2,Phase.Began,Vector2.zero,1.01,true);
+            Send(Phase.Ended,1.01,5);
+            if (!buttonFirst) router.Handle(2,Phase.Began,Vector2.zero,1.01,true);
+            driver.AdvanceTo(2);
+            Assert.That(Cargo,Is.Empty);
+            Assert.That(Part(4).Path,Is.EqualTo((.5*(1-2.5*2.5/27)-.23)/.5).Within(.004));
+            Assert.That(Motor.volume,Is.Zero);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ReusedFingerWithMergedBeganCanSelectTheNeighbor(bool pause)
+        {
+            Open(Site(4,Plug,-1),Site(5,Plug,1));
+            Send(Phase.Began,.01);
+            driver.AdvanceTo(2);
+            if (pause) driver.HistoryLost(2.1);
+            else Send(Phase.Ended,2.1);
+            Send(Phase.Began,2.2);
+            Send(Phase.Moved,2.2,.01f);
+            driver.AdvanceTo(4);
+            CollectionAssert.AreEqual(new[] { 4,5 },Cargo);
+        }
+
     }
 }
 #endif

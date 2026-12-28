@@ -105,7 +105,7 @@ namespace Blackheads.Tests
                 driver.AdvanceTo(.01);
                 Assert.That(poses,Is.Not.Empty);
                 Assert.That(Pose.Valid,Is.True);
-                Assert.That(Pose.Points.Length,Is.EqualTo(24));
+                Assert.That(Pose.Points.Length,Is.GreaterThanOrEqualTo(24));
                 suction.Add(Nozzle.Current.Suction);
                 Assert.That(Nozzle.Current.Seal*24,Is.EqualTo(16+4*(suction.Count-1)).Within(.0001));
                 Assert.That(Motor.volume>0,Is.EqualTo(tilt<.26f));
@@ -153,7 +153,7 @@ namespace Blackheads.Tests
             Assert.That(loads.First().Input.P,Is.EqualTo(.75).Within(1e-5));
             Assert.That(Session.Transitions.First().At,Is.EqualTo(.01+.73/.75).Within(1e-5));
             Assert.That((Session.Score,Session.CollectedCount,Session.LooseCount),Is.EqualTo((1,1,0)));
-            Assert.That(poses.Count(p => p.Key?.Id==4 && p.CarrierId==7),Is.AtMost(1));
+            Assert.That(Session.Current.Mounts.Single().Key,Is.EqualTo(Part(4).Key));
         }
 
         [Test]
@@ -194,6 +194,8 @@ namespace Blackheads.Tests
             Assert.That(Motor.volume,Is.Positive);
             driver.AdvanceTo(1);
             Assert.That(router.SelectedTool,Is.EqualTo(ToolKind.Loop));
+            driver.AdvanceTo(1.1);
+            Assert.That(Pose.Valid,Is.False);
             Assert.That(Motor.volume,Is.Zero);
             Assert.That(Nozzle.Current.TargetId,Is.Zero);
             Assert.That(Session.Current.Mounts.Single().Key,Is.EqualTo(Part(4).Key));
@@ -272,6 +274,340 @@ namespace Blackheads.Tests
             driver.AdvanceTo(5);
             Assert.That(Part(4),Is.EqualTo(saved));
         }
+
+        [Test]
+        public void LastPositionWinsOnZeroDurationMove()
+        {
+            Open(Site(4,Plug),Site(5,Plug,4));
+            Send(Phase.Began,.01);
+            Send(Phase.Moved,.01,4);
+            driver.AdvanceTo(2);
+            CollectionAssert.AreEqual(new[] { 5 },Cargo);
+            Assert.That(loads.All(d => d.Input.Key.Id == 5),Is.True);
+        }
+
+        [Test]
+        public void AirOnIncompatibleSurfaceDoesNotBlockEligibleNeighbor()
+        {
+            var a = XY(0,0);
+            var flake = new Placement(5,"nose",a,5,.0004f,version,Shape.Flake(.2,0,.2),
+                new Route(5,Step(Tool.Spatula,at:a)));
+            Open(flake,Site(4,Plug,1.5f));
+            Send(Phase.Began,.01);
+            driver.AdvanceTo(2);
+            Assert.That(Cargo,Is.EqualTo(new[] { 4 }));
+            Assert.That(Part(5).Path,Is.EqualTo(.2));
+            Assert.That(Motor.volume,Is.Positive);
+            router.SelectTool(ToolKind.Loop);
+            Assert.That(Motor.volume,Is.Zero);
+        }
+
+        [Test]
+        public void ReservoirCanDeclineWithoutDetaching()
+        {
+            Open(Site(4,Plug));
+            Assert.That(Nozzle,Is.Not.Null);
+            Nozzle.Carrier = _ => null;
+            Send(Phase.Began,.01);
+            driver.AdvanceTo(2);
+            Assert.That(Part(4).Path,Is.Zero);
+            Assert.That(Pose.Valid,Is.True);
+            Assert.That(Pose.Key,Is.Null);
+            Assert.That(loads,Is.Empty);
+            Nozzle.Carrier = key => new Mount(key,7,default,System.Numerics.Quaternion.Identity);
+            Send(Phase.Moved,2.1,.2f);
+            driver.AdvanceTo(4);
+            Assert.That(Part(4).CarrierId,Is.EqualTo(7));
+        }
+
+        [TestCase(0)]
+        [TestCase(30)]
+        [TestCase(60)]
+        public void OnlyTheMeasuredIntervalInsideTheWindowCounts(int fps)
+        {
+            Open(Site(4,Plug),Site(5,Plug,5));
+            Send(Phase.Began,.01);
+            Send(Phase.Ended,1.01,5);
+            if (fps>0)
+                for (double t=.01; t<1; t+=1d/fps) driver.AdvanceTo(t);
+            driver.AdvanceTo(2);
+            // Integral from 0 to 2.5 mm at 5 mm/s, then a 0.1 mm entry margin for ID 5.
+            Assert.That(Part(4).Path,Is.EqualTo((.5*(1-2.5*2.5/27)-.23)/.5).Within(.004));
+            Assert.That(Part(5).Path,Is.EqualTo((.48*(1-2.4*2.4/27)-.23)/.5).Within(.004));
+            Assert.That(Session.Score,Is.Zero);
+        }
+
+        [Test]
+        public void TinyForbiddenPatchBetweenRaysBreaksTheDisk()
+        {
+            var bits = new byte[400*400/8];
+            int cell = 113*400+108;
+            bits[cell/8] |= (byte)(1 << (cell%8));
+            Plane(0,forbidden:new CoveragePlane(400,400,bits));
+            Send(Phase.Began,.01);
+            driver.AdvanceTo(2);
+            Assert.That(Pose.Valid,Is.False);
+            Assert.That(Motor.volume,Is.Zero);
+            Assert.That(loads,Is.Empty);
+        }
+
+        [Test]
+        public void NoVacuumThroughANarrowForbiddenStrip()
+        {
+            var bits = new byte[400*400/8];
+            int cell = 100*400+100;
+            bits[cell/8] |= (byte)(1 << (cell%8));
+            Plane(0,forbidden:new CoveragePlane(400,400,bits));
+            Send(Phase.Began,.01,-4);
+            Send(Phase.Moved,.41,4);
+            driver.AdvanceTo(.41);
+            Assert.That(poses.First().Valid,Is.True);
+            Assert.That(poses.Any(p => !p.Valid),Is.True);
+            Assert.That(Pose.Valid,Is.True);
+            Assert.That(loads,Is.Empty);
+        }
+
+        [Test]
+        public void AudioAndGripEndOnMuteAndCancel()
+        {
+            Open(Site(4,Plug));
+            Send(Phase.Began,.01);
+            driver.AdvanceTo(.1);
+            Assert.That(Motor.volume,Is.Positive);
+            Session.SoundEnabled = false;
+            Assert.That(Motor.volume,Is.Zero);
+            driver.AdvanceTo(.2);
+            Assert.That(Motor.volume,Is.Zero);
+            Session.SoundEnabled = true;
+            driver.AdvanceTo(.3);
+            Assert.That(Motor.volume,Is.Positive);
+            router.Handle(2,Phase.Began,Vector2.zero,.31,true);
+            driver.AdvanceTo(.31);
+            Assert.That(Motor.volume,Is.Zero);
+            var saved = Part(4);
+            driver.AdvanceTo(5);
+            Assert.That(Part(4),Is.EqualTo(saved));
+        }
+
+        void Face02()
+        {
+            const string root = "Assets/Blackheads/Face/Variant02/";
+            var profile = AssetDatabase.LoadAssetAtPath<CharacterProfile>(root+"Character.asset");
+            using var serialized = new SerializedObject(profile);
+            surface.sharedMesh = (Mesh)serialized.FindProperty("mesh").objectReferenceValue;
+            camera.orthographicSize = .06f;
+            camera.aspect = .5625f;
+            camera.nearClipPlane = .001f;
+            camera.transform.localPosition = Vector3.back*.065f;
+            Physics.SyncTransforms();
+            var source = profile.OpenSupported(surface,router,
+                AssetDatabase.LoadAssetAtPath<TextAsset>(root+"Support.bytes").bytes,
+                AssetDatabase.LoadAssetAtPath<TextAsset>(root+"Eligibility.bytes").bytes);
+            var layout = source.Layout;
+            var sites = new List<Placement>();
+            for (int i=0; i<layout.Count; i++)
+            {
+                var t = layout[i];
+                Assert.True(source.TryGetPoreZone(t.Id,out var zone));
+                sites.Add(new Placement(t.Id,zone,new Anchor(t.Triangle,t.Weights),i,.0005f,
+                    layout.Support.SupportHash,Plug));
+            }
+            live = source.WithPlacements(sites.ToArray(),sites.Select(s => s.Definition(limits)).ToArray());
+            Bind();
+        }
+
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void Face02WingFoldAndCheek(int sign)
+        {
+            Face02();
+            var samples = new List<VacuumSample>();
+            void Pick(double at, float x, float y)
+            {
+                Send(Phase.Began,at,sign*x+10,y+10);
+                driver.AdvanceTo(at);
+                samples.Add(Nozzle.Current);
+                Send(Phase.Ended,at+.000001,sign*x+10,y+10);
+                driver.AdvanceTo(at+.000001);
+            }
+            Pick(.01,14,8);
+            Pick(.02,14,4.5f);
+            Pick(.03,14.7f,2.2f);
+            Pick(.04,22,8);
+            string trace = string.Join(", ",samples.Select(p => $"{p.TargetId}@{p.Seal*24}"));
+            Assert.That(samples[0].TargetId,Is.EqualTo(sign>0 ? 9 : 19),trace);
+            Assert.That(samples[1].Seal,Is.LessThan(samples[0].Seal),trace);
+            Assert.That(samples[2].TargetId,Is.Zero,trace);
+            Assert.That(samples[2].Suction,Is.Zero,trace);
+            Assert.That(samples[3].TargetId,Is.EqualTo(sign>0 ? 10 : 20),trace);
+            Assert.That(Session.Score,Is.Zero);
+        }
+
+
+        [Test]
+        public void Face02StationaryTipUsesActualWindow()
+        {
+            Face02();
+            Send(Phase.Began,.01,10,11);
+            driver.AdvanceTo(4);
+            Assert.That(Cargo,Is.EqualTo(new[] { 4 }));
+            Assert.That(Session.LooseCount,Is.Zero);
+        }
+
+        [Test]
+        public void ProfileCarriesRadialWeightAndOneElbowAfterTheRim()
+        {
+            Open(Site(4,Plug,1.5f));
+            var samples = new List<VacuumSample>();
+            Nozzle.Sampled += samples.Add;
+            Send(Phase.Began,.01);
+            driver.AdvanceTo(.01);
+            var p = Pose;
+            Assert.That(p.Points.Length,Is.GreaterThan(27));
+            Assert.That(p.Factors[2],Is.EqualTo(.75f).Within(1e-5f));
+            Assert.That(p.Points[24],Is.EqualTo(live.Layout[0].Position));
+            Assert.That(Vector3.Dot(p.Normal,p.Points[25]-p.Center),Is.Positive);
+            Assert.That(Vector3.Dot(p.Tangent,p.Points[^1]-p.Points[^2]),Is.Positive);
+            driver.AdvanceTo(3);
+            driver.AdvanceTo(4);
+            Assert.That(samples.Count(s => s.CollectedId == 4),Is.EqualTo(1));
+            Assert.That(Nozzle.Current.TargetId,Is.Zero);
+            Assert.That(Session.Current.Mounts.Single().Key,Is.EqualTo(Part(4).Key));
+        }
+
+        [Test]
+        public void FullOuterLipCannotCrossAnExcludedTexel()
+        {
+            // Centre of the forbidden cell is 3.25 mm from the axis.
+            var bits = new byte[400*400/8];
+            int cell = 100*400+132;
+            bits[cell/8] |= (byte)(1 << (cell%8));
+            Plane(0,forbidden:new CoveragePlane(400,400,bits));
+            Send(Phase.Began,.01);
+            driver.AdvanceTo(2);
+            Assert.That(Pose.Valid,Is.False);
+            Assert.That(Part(4).Path,Is.Zero);
+        }
+
+        [Test]
+        public void InvalidMountCannotShowAWorkingTarget()
+        {
+            Open(Site(4,Plug));
+            Nozzle.Carrier = key => new Mount(key,-1,default,System.Numerics.Quaternion.Identity);
+            Send(Phase.Began,.01);
+            driver.AdvanceTo(1);
+            Assert.That(Nozzle.Current.TargetId,Is.Zero);
+            Assert.That(loads,Is.Empty);
+            Assert.That(Cargo,Is.Empty);
+        }
+
+        [Test]
+        public void ReacquisitionInsideASingleStepUsesOnlyItsSuffix()
+        {
+            Open(Site(4,Plug));
+            Send(Phase.Began,.01,2.44f);
+            Send(Phase.Moved,.21,2.36f);
+            driver.AdvanceTo(.21);
+            // 100 ms of motion inside the entry radius, linear radial change.
+            Assert.That(Part(4).Preload,Is.EqualTo(.1*(1-2.38*2.38/9)).Within(.00015));
+        }
+
+        [Test]
+        public void LosingInputHistoryDoesNotChargeAnUnseenHold()
+        {
+            Open(Site(4,Plug));
+            Send(Phase.Began,.01);
+            driver.AdvanceTo(.4);
+            var saved = Part(4);
+            driver.HistoryLost(2);
+            driver.AdvanceTo(3);
+            Assert.That(Part(4),Is.EqualTo(saved));
+            Assert.That(Motor.volume,Is.Zero);
+        }
+
+
+        [Test]
+        public void SlowDriftCannotSuspendARecordedHold()
+        {
+            Open(Site(4,Plug));
+            Send(Phase.Began,.01);
+            Send(Phase.Moved,2,.04f);
+            driver.AdvanceTo(1);
+            Assert.That(Cargo,Is.EqualTo(new[] { 4 }));
+            driver.AdvanceTo(2);
+            Assert.That(Session.Score,Is.EqualTo(1));
+        }
+
+        [Test]
+        public void LeavingJitterBandMustNotBackdateTheNextGrip()
+        {
+            Open(Site(4,Plug,-1),Site(5,Plug,1));
+            Send(Phase.Began,.01);
+            driver.AdvanceTo(2);
+            Send(Phase.Moved,2.1,.09f);
+            driver.AdvanceTo(2.1);
+            Assert.That(Cargo,Is.EqualTo(new[] { 4 }));
+            Assert.That(Part(5).Preload,Is.Zero);
+            Send(Phase.Moved,2.2,.11f);
+            driver.AdvanceTo(2.2);
+            Assert.That(Part(5).Preload,Is.InRange(.043,.048));
+        }
+
+        [Test]
+        public void ErasedHistoryReleasesAudioImmediatelyOnUnbind()
+        {
+            Open(Site(4,Plug));
+            Send(Phase.Began,.01);
+            driver.AdvanceTo(.4);
+            var nozzle = Nozzle;
+            var voice = Motor;
+            driver.Unbind();
+            Assert.That(voice.volume,Is.Zero);
+            Assert.That(nozzle.Current.TargetId,Is.Zero);
+            Assert.That(driver.Current,Is.Null);
+            Assert.That(Session.CollectedCount,Is.Zero);
+        }
+
+        [Test]
+        public void EmptyWindowAndCompleteLeakAreDifferent()
+        {
+            Open(Site(4,Plug,6));
+            Send(Phase.Began,.01);
+            driver.AdvanceTo(3);
+            Assert.That(Nozzle.Current.Suction,Is.EqualTo(1));
+            Assert.That(Nozzle.Current.Applied,Is.Zero);
+            Assert.That(Motor.volume,Is.Positive);
+            Assert.That(Part(4).Path,Is.Zero);
+            Assert.That(Pose.Valid,Is.True);
+        }
+
+        [Test]
+        public void PartialSealAndRadialWeightComposeOnce()
+        {
+            Plane(.225f);
+            Send(Phase.Began,.01,0,1.5f);
+            driver.AdvanceTo(.11);
+            Assert.That(Nozzle.Current.Suction,Is.EqualTo(.5f));
+            Assert.That(Nozzle.Current.Applied,Is.EqualTo(.375).Within(.0005));
+            Assert.That(Part(4).Preload,Is.EqualTo(.0375).Within(.00005));
+        }
+
+        [Test]
+        public void AirOverADifferentToolDoesNotStartANewMotor()
+        {
+            Open(Site(4,Plug));
+            Nozzle.Sampled += s =>
+            {
+                if (s.CollectedId != 0) router.SelectTool(ToolKind.Tissue);
+            };
+            Send(Phase.Began,.01);
+            driver.AdvanceTo(2);
+            driver.AdvanceTo(3);
+            Assert.That(Cargo,Is.EqualTo(new[] { 4 }));
+            Assert.That(Motor.volume,Is.Zero);
+            Assert.That(router.SelectedTool,Is.EqualTo(ToolKind.Tissue));
+        }
+
     }
 }
 #endif

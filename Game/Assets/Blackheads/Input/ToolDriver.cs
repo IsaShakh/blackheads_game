@@ -24,6 +24,7 @@ namespace Blackheads.Gestures
         LoopSession loop;
         TissueStroke tissue;
         SpatulaStroke blade;
+        public VacuumInput Vacuum { get; private set; }
         AudioSource slide;
         float slideForce;
         public Func<PartState, Shape, Vector3, BladeSection> BladeProfile { get; set; }
@@ -78,6 +79,8 @@ namespace Blackheads.Gestures
             SetHandler(ToolCode.Tissue, tissue);
             blade = new SpatulaStroke(character, rest, camera, input, this, support);
             SetHandler(ToolCode.Spatula, blade);
+            Vacuum = VacuumInput.Bind(input,character,rest,camera);
+            SetHandler(ToolCode.Vacuum,Vacuum);
             loop.AudioStopped += SilenceBlade;
             loop.AudioStopped += SilenceTissue;
             RecordZone(character.ActiveZoneId);
@@ -258,7 +261,8 @@ namespace Blackheads.Gestures
                 do
                 {
                     var knot = queue[index++];
-                    if (knot.Tool == ToolCode.Loop && handlers[knot.Tool] is LoopContact contact)
+                    var handler = handlers[knot.Tool];
+                    if (handler is LoopContact or VacuumInput)
                     {
                         // Only the last position on a zero-duration interval can start a load.
                         // Leave releases, cancellations and other contacts in their original order.
@@ -266,8 +270,8 @@ namespace Blackheads.Gestures
                             while (index < queue.Count && SameStamp(queue[index].At, at) &&
                                 queue[index].Tool == knot.Tool && queue[index].Phase == Phase.Moved &&
                                 queue[index].Contacts[0].Id == knot.Contacts[0].Id) knot = queue[index++];
-                        if (held is Knot start && knot.HasTravel)
-                            Travel(travelStart ?? start, knot, contact, at);
+                        if (held is Knot start && (knot.HasTravel || handler is VacuumInput && knot.Phase == Phase.Ended))
+                            Travel(travelStart ?? start, knot, handler, at);
                         travelStart = null;
                     }
                     cancel |= knot.Phase == Phase.Canceled;
@@ -303,12 +307,12 @@ namespace Blackheads.Gestures
             }
             // During replay, motion already recorded beyond this presentation frame is
             // not a hold. Keep the physical endpoints and visit each subdivision just once.
-            if (queue.Count > 0 && held is Knot prior && prior.Tool == ToolCode.Loop &&
-                queue[0].HasTravel && prior.Points[0] != queue[0].Points[0] &&
-                handlers[prior.Tool] is LoopContact replay)
+            if (queue.Count > 0 && held is Knot prior && prior.Points[0] != queue[0].Points[0] &&
+                ((handlers[prior.Tool] is LoopContact && queue[0].HasTravel) ||
+                 (handlers[prior.Tool] is VacuumInput && (queue[0].HasTravel || queue[0].Phase == Phase.Ended))))
             {
                 travelStart ??= prior;
-                Travel(travelStart.Value, queue[0], replay, activeSeconds);
+                Travel(travelStart.Value, queue[0], handlers[prior.Tool], activeSeconds);
                 path.HoldThrough(through);
                 return;
             }
@@ -329,11 +333,12 @@ namespace Blackheads.Gestures
             path.HoldThrough(activeSeconds);
         }
 
-        void Travel(in Knot start, in Knot end, LoopContact contact, double until)
+        void Travel(in Knot start, in Knot end, IToolHandler contact, double until)
         {
             if (start.Points[0] == end.Points[0]) return;
-            int steps = Math.Max(contact.Steps(start.Points[0], end.Points[0]),
-                (int)Math.Min(128, Math.Ceiling((end.At - start.At) * 60)));
+            int spatial = contact is VacuumInput nozzle ? nozzle.Steps(start.Points[0],end.Points[0]) :
+                ((LoopContact)contact).Steps(start.Points[0],end.Points[0]);
+            int steps = Math.Max(spatial,(int)Math.Min(128, Math.Ceiling((end.At - start.At) * 60)));
             for (int i = 1; i < steps; i++)
             {
                 double at = start.At + (end.At - start.At) * i / steps;
@@ -376,8 +381,16 @@ namespace Blackheads.Gestures
             if (output.Reason != null) Record("miss", knot.At, zone: output.Reason);
             if (!probe && !cancel)
             {
-                if (knot.Tool == ToolCode.Loop && output.Travel is Drive travel)
-                    loop.Timeline.ContinueLoop(span.From, travel);
+                if (output.Travel is Drive travel)
+                {
+                    if (knot.Tool == ToolCode.Loop) loop.Timeline.ContinueLoop(span.From,travel);
+                    if (knot.Tool == ToolCode.Vacuum) loop.Timeline.ContinueVacuum(span.From,travel);
+                }
+                if (knot.Tool == ToolCode.Vacuum && output.Entry is { } entry)
+                {
+                    loop.Timeline.Push(entry.At,entry.Load,entry.Seat);
+                    loads.Add(entry.Load.Key);
+                }
                 foreach (var drive in output.Drives)
                 {
                     if (drive.Tool != knot.Tool || drive.Key.Run != Current.Run) continue;
@@ -411,6 +424,9 @@ namespace Blackheads.Gestures
         // K3 integrates each hold from its original knot and splits at every calculated deadline.
         void Commit(double at, bool cancel)
         {
+            // A completion listener can switch tools inside Flush. Its cancellation
+            // must not be queued at the preceding frame's already closed time.
+            path.HoldThrough(at);
             int mounted = Current.Mounts.Count;
             int transitions = loop.Transitions.Count;
             tissue?.Submit(TissueCarrier, closed ? through : -1);
@@ -418,6 +434,8 @@ namespace Blackheads.Gestures
             if (!probe) loop.Timeline.Flush(at, cancel ? at : null);
             tissue?.Publish(poses, mounted);
             blade?.Publish(poses, transitions);
+            if (Vacuum && handlers[ToolCode.Vacuum] == Vacuum)
+                Vacuum.Committed(poses,transitions,cancel || unbindRequested);
             if (cancel || input.Router.SelectedTool != ToolKind.Tissue || input.Router.Mode != GestureMode.Tool)
                 tissue?.StopFlip();
             else if (poses.Count == 0 && tissue?.Flip(at) is ToolPose flip) poses.Add(flip);
@@ -525,6 +543,12 @@ namespace Blackheads.Gestures
             input.RemoveToolChoices();
             if (restoreMerging) InputSystem.settings.disableRedundantEventsMerging = false;
             handlers.Clear();
+            if (Vacuum)
+            {
+                Vacuum.gameObject.SetActive(false);
+                Destroy(Vacuum.gameObject);
+                Vacuum = null;
+            }
             loop.AudioStopped -= SilenceBlade;
             SilenceBlade();
             if (slide)

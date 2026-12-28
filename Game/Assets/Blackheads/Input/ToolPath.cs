@@ -95,7 +95,8 @@ namespace Blackheads.Gestures
                 // late stroke can commit only in the open interval after the last hold.
                 px = Vector2.Lerp(old.Px, px, visible);
                 measured = confirmed + (at - confirmed) * visible;
-                double from = tool is ToolCode.Tissue or ToolCode.Spatula ? Math.Max(confirmed, closed) : confirmed;
+                double from = tool is ToolCode.Tissue or ToolCode.Spatula or ToolCode.Vacuum
+                    ? Math.Max(confirmed, closed) : confirmed;
                 at = Math.Max(closed, from + (at - from) * visible);
                 phase = Phase.Canceled;
             }
@@ -127,7 +128,7 @@ namespace Blackheads.Gestures
         // measured movement on that very boundary may complete its visible prefix.
         internal void CompletePrefix(int id, Vector2 px, double at, bool ui)
         {
-            if (Active || tool is not (ToolCode.Tissue or ToolCode.Spatula) || Pending.Count == 0) return;
+            if (Active || tool is not (ToolCode.Tissue or ToolCode.Spatula or ToolCode.Vacuum) || Pending.Count == 0) return;
             var stop = Pending[^1];
             if (stop.Phase != Phase.Canceled || stop.Clipped || stop.Contacts[0].Id != id ||
                 !ToolDriver.SameStamp(at, stop.At)) return;

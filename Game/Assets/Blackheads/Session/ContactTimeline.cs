@@ -184,16 +184,19 @@ namespace Blackheads.Session
 
         // Once the next position is known, integrate its travel from the last committed
         // pose. Never reopen a closed stamp, create a grip or overwrite an earlier result.
-        public void ContinueLoop(double from, in Drive travel)
+        public void ContinueLoop(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Loop);
+        public void ContinueVacuum(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Vacuum);
+
+        void ContinueLoad(double from, in Drive travel, ToolCode tool)
         {
-            if (stopped || flushing || Stamp(from) != closed || travel.Tool != ToolCode.Loop ||
+            if (stopped || flushing || Stamp(from) != closed || travel.Tool != tool ||
                 !travel.Valid || travel.Action != ActionKind.Load ||
                 !session.Ledger.TryRead(travel.Key, out var part)) return;
             for (int i = 0; i < holds.Count; i++)
             {
                 var old = holds[i].Start.Input;
-                if (old.Tool != ToolCode.Loop || !old.Key.Equals(travel.Key)) continue;
-                var next = new Sample(closed, from, travel, null);
+                if (old.Tool != tool || !old.Key.Equals(travel.Key)) continue;
+                var next = new Sample(closed, from, travel, holds[i].Start.Mount);
                 var shape = session.ShapeFor(travel.Key.Id);
                 if (LoadError(part, next, shape) != "") return;
                 holds[i] = new Hold(next, part, shape);

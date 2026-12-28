@@ -9,22 +9,31 @@ namespace Blackheads.Gestures
     {
         public readonly Vector3 Center, Normal;
         public readonly float Seal, Suction, Progress;
+        public readonly float Applied, Neck;
+        public readonly int SupportMask;
         public readonly int TargetId, CollectedId;
 
         internal VacuumSample(Vector3 center, Vector3 normal, float seal, float suction, int id, LoopResult step)
+            : this(center,normal,seal,suction,id,step.Pressure,step.Progress,step.DetachedThisStep,0,0) { }
+
+        internal VacuumSample(Vector3 center, Vector3 normal, float seal, float suction, int id, float applied,
+            float progress, bool collected, int supportMask, float neck)
         {
             Center = center;
             Normal = normal;
             Seal = seal;
             Suction = suction;
+            Applied = applied;
+            SupportMask = supportMask;
+            Neck = neck;
             TargetId = id;
-            Progress = step.Progress;
-            CollectedId = step.DetachedThisStep ? id : 0;
+            Progress = progress;
+            CollectedId = collected ? id : 0;
         }
     }
 
     [RequireComponent(typeof(AudioSource))]
-    public sealed class VacuumInput : MonoBehaviour
+    public sealed partial class VacuumInput : MonoBehaviour, IToolHandler
     {
         public const float Radius = .003f;
         private const float Gap = .00065f;
@@ -48,21 +57,27 @@ namespace Blackheads.Gestures
             if (input.Router.VacuumContact != null)
                 throw new InvalidOperationException("Vacuum already attached.");
             var contact = new FaceContact(character, surface, view, eligibility);
+            var nozzle = Create(input,character);
+            nozzle.face = contact;
+            input.Router.VacuumContact = nozzle.Contact;
+            input.AddToolChoice(ToolKind.Vacuum, "Вакуум");
+            nozzle.gameObject.SetActive(true);
+            return nozzle;
+        }
+
+        static VacuumInput Create(GestureInput input, CharacterSession character)
+        {
             var obj = new GameObject("Vacuum Input");
             obj.SetActive(false);
             obj.transform.SetParent(input.transform, false);
             var nozzle = obj.AddComponent<VacuumInput>();
             nozzle.input = input;
             nozzle.character = character;
-            nozzle.face = contact;
             nozzle.motor = obj.GetComponent<AudioSource>();
             nozzle.motor.playOnAwake = false;
             nozzle.motor.loop = true;
             nozzle.motor.volume = 0;
             nozzle.motor.clip = nozzle.air = CreateAir();
-            input.Router.VacuumContact = nozzle.Contact;
-            input.AddToolChoice(ToolKind.Vacuum, "Вакуум");
-            obj.SetActive(true);
             return nozzle;
         }
 
@@ -167,7 +182,11 @@ namespace Blackheads.Gestures
             Sampled?.Invoke(sample);
         }
 
-        private void OnEnable() => character.Loop.AudioStopped += Silence;
+        private void OnEnable()
+        {
+            character.Loop.AudioStopped += Silence;
+            if (routed) input.Router.SelectionChanged += CheckSelection;
+        }
 
         private void Silence()
         {
@@ -178,6 +197,12 @@ namespace Blackheads.Gestures
         private void OnDisable()
         {
             character.Loop.AudioStopped -= Silence;
+            if (routed)
+            {
+                if (input) input.Router.SelectionChanged -= CheckSelection;
+                Silence();
+                return;
+            }
             if (!held) return;
             if (input && input.Router.SelectedTool == ToolKind.Vacuum) input.Router.Cancel();
             if (held) Release();
@@ -186,7 +211,7 @@ namespace Blackheads.Gestures
         private void OnDestroy()
         {
             if (air) Destroy(air);
-            if (!input) return;
+            if (!input || routed) return;
             if (input.Router.SelectedTool == ToolKind.Vacuum) input.Router.SelectTool(ToolKind.Loop);
             input.Router.VacuumContact = null;
             input.RemoveToolChoice(ToolKind.Vacuum);

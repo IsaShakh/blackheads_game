@@ -64,6 +64,7 @@ namespace Blackheads.Tests
         public void Close()
         {
             if (proofCamera) Object.Destroy(proofCamera.gameObject);
+            if (driver) driver.Posed -= Trace;
             StopRecording();
             poses.Clear();
             sequences.Clear();
@@ -186,6 +187,7 @@ namespace Blackheads.Tests
             Assert.AreSame(rest,loop.Rest.sharedMesh);
             loop.SetCorrection(Vector2.zero,1);
             poses.Clear();
+            sequences.Clear();
             driver.Posed += Trace;
             StartRecording();
         }
@@ -1194,6 +1196,7 @@ namespace Blackheads.Tests
             foreach (var e in recorded.Transitions)
                 events.WriteLine(System.FormattableString.Invariant(
                     $"{caseId}\t{e.Key.Run}\t{e.Sequence}\t{e.At:R}\t{e.Key.Id}\t{e.Key.Part}\t{e.Event}\t{e.After}\t{e.Score}\t{e.CollectedCount}\t{e.RemainingCount}"));
+            Assert.AreEqual(poses.Count,sequences.Count);
             using var trace = System.IO.File.CreateText(album+"/"+caseId+".poses.tsv");
             trace.WriteLine("run\tat\ttool\tvalid\tid\tpart\tpoints\tpickups\tids\tcenter\tfactors\tcaseId\tgroupSequence");
             int index = 0;

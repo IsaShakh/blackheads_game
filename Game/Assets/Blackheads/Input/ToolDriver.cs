@@ -240,15 +240,20 @@ namespace Blackheads.Gestures
 
         void Advance(double activeSeconds)
         {
-            if (!double.IsFinite(activeSeconds) || activeSeconds < through) throw new ArgumentOutOfRangeException();
+            if (!double.IsFinite(activeSeconds) || activeSeconds < through && !SameStamp(activeSeconds, through))
+                throw new ArgumentOutOfRangeException();
+            activeSeconds = Math.Max(activeSeconds,through);
             if (path.Active && Changed) input.Router.Cancel(activeSeconds);
 
             // Never flush between two inputs on one K3 boundary.
             var queue = path.Pending;
             int index = 0;
-            while (index < queue.Count && queue[index].At <= activeSeconds)
+            // The input boundary must include a same-stamp cancellation before
+            // Submit can release a precomputed section into K3 (e.g. .1+.2 vs .3).
+            while (index < queue.Count && (queue[index].At <= activeSeconds ||
+                SameStamp(queue[index].At,activeSeconds)))
             {
-                double at = queue[index].At;
+                double at = Math.Min(queue[index].At,activeSeconds);
                 bool cancel = false;
                 do
                 {

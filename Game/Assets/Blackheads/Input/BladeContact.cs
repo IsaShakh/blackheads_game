@@ -193,13 +193,19 @@ namespace Blackheads.Gestures
                 if (part.Linked && part.Kind is 1 or 9 or 10) parts.Add(part.Key.Id,part);
 
             int count = Mathf.Max(1,Mathf.CeilToInt(length/StepMeters));
+            Vector3 priorSide = Current.Touching && Current.Direction != Vector3.zero
+                ? (Current.Right - Current.Left).normalized : Vector3.zero;
             double from = span.From;
             for (int i = 1; i <= count; i++)
             {
                 double to = span.From + (span.To-span.From)*i/count;
                 bool next = Raycast(Vector2.Lerp(start,px,(float)i/count),out var point);
-                if (hit && next) Sweep(previous,point,from,to,seconds/count);
-                else Break(to);
+                if (hit && next) priorSide = Sweep(previous,point,from,to,seconds/count,priorSide);
+                else
+                {
+                    Break(to);
+                    priorSide = Vector3.zero;
+                }
                 hit = next;
                 previous = point;
                 from = to;

@@ -59,14 +59,46 @@ namespace Blackheads.Gestures
 
         bool Supported(in Target origin, Vector3[] edge, Vector3[] previous = null)
         {
+            if (!Covers(origin,new[] { edge },previous == null ? null : new[] { previous })) return false;
+            return previous == null || input.FirstButton(Pixel(previous[0]), Pixel(edge[0])) > 1 &&
+                input.FirstButton(Pixel(previous[1]), Pixel(edge[1])) > 1;
+        }
+
+        bool Covers(in Target origin, Vector3[][] contours, Vector3[][] previous = null)
+        {
             var anchor = new Anchor(origin.Triangle, origin.Weights);
-            var footprint = new Footprint(anchor, new[] { edge }, MaxGap, previous == null ? null : new[] { previous });
-            var area = support.Check(footprint, camera);
+            var area = support.Check(new Footprint(anchor,contours,MaxGap,previous), camera);
             if (!area.Valid) return false;
             foreach (var p in area.Supports)
                 if (Vector3.Dot(p.Normal, origin.Normal) < MinCosine) return false;
-            return previous == null || input.FirstButton(Pixel(previous[0]), Pixel(edge[0])) > 1 &&
-                input.FirstButton(Pixel(previous[1]), Pixel(edge[1])) > 1;
+            return true;
+        }
+
+        bool Turn(in Target pivot, Vector3 before, Vector3 after)
+        {
+            if (before == Vector3.zero || (before-after).magnitude*HalfWidth <= EpsilonM) return true;
+            // A reversal has no unique tangent. Lift and start a fresh strip.
+            if (Vector3.Dot(before,after) <= -.99999f) return false;
+            float angle = Vector3.Angle(before,after)*Mathf.Deg2Rad;
+            int count = Mathf.Max(1,Mathf.CeilToInt(angle*HalfWidth/StepMeters));
+            var left = new Vector3[count+3];
+            var right = new Vector3[count+3];
+            left[0] = right[0] = pivot.Position;
+            left[1] = pivot.Position - before*HalfWidth;
+            right[1] = pivot.Position + before*HalfWidth;
+            // Intersections of adjacent tangents enclose the arcs, including the
+            // thin region outside each chord. The two sectors carry no travel.
+            float outer = HalfWidth/Mathf.Cos(angle/(2*count));
+            for (int i = 0; i < count; i++)
+            {
+                var axis = Vector3.Slerp(before,after,(i+.5f)/count);
+                if (!Seat(pivot,axis,out _)) return false;
+                left[i+2] = pivot.Position - axis*outer;
+                right[i+2] = pivot.Position + axis*outer;
+            }
+            left[^1] = pivot.Position - after*HalfWidth;
+            right[^1] = pivot.Position + after*HalfWidth;
+            return Covers(pivot,new[] { left,right });
         }
 
         // Test a straight segment against the swept strip. A circle only describes the
@@ -104,20 +136,20 @@ namespace Blackheads.Gestures
                 Vector3.Lerp(left,leftEnd,t), Vector3.Lerp(right,rightEnd,t), Speed, Force, Array.Empty<int>());
         }
 
-        void Sweep(in Target a, in Target b, double from, double to, double seconds)
+        Vector3 Sweep(in Target a, in Target b, double from, double to, double seconds, Vector3 priorSide)
         {
             var delta = b.Position - a.Position;
             float distance = delta.magnitude;
-            if (distance <= EpsilonM) return;
+            if (distance <= EpsilonM) return priorSide;
             var direction = delta / distance;
             var across = Vector3.Cross(direction, b.Normal).normalized;
             if (distance > MaxGap || Vector3.Dot(a.Normal,b.Normal) < MinCosine ||
                 Mathf.Abs(Vector3.Dot(direction,b.Normal)) > .7f || across == Vector3.zero ||
                 !Seat(a, across, out var first) || !Seat(b, across, out var last) ||
-                !Supported(a, last, first))
+                !Turn(a,priorSide,across) || !Supported(a, last, first))
             {
                 Break(to);
-                return;
+                return Vector3.zero;
             }
             var strip = new Strip(a,b,first,last,across,from,to,seconds);
             At(to, strip.Pose(1));
@@ -126,20 +158,22 @@ namespace Blackheads.Gestures
                 var target = character.Layout[i];
                 var offset = target.Position - a.Position;
                 float along = Vector3.Dot(direction, offset), side = Vector3.Dot(across, offset);
-                float radius = character.Layout.SiteRadiiM[i];
+                if (!parts.TryGetValue(target.Id, out var part)) continue;
+                var shape = character.Loop.ShapeFor(target.Id);
+                var section = Section(part,shape,direction,character.Layout.SiteRadiiM[i]);
+                // A retained protrusion or active portion can exceed the placement.
+                float radius = float.IsFinite(section.RadiusM) ? Mathf.Max(0,section.RadiusM) : 0;
                 if (along < -radius-EpsilonM || along > distance+radius+EpsilonM ||
                     Mathf.Abs(side) > HalfWidth+radius+EpsilonM ||
                     Mathf.Abs(Vector3.Dot(b.Normal,offset)) > MaxGap ||
                     Vector3.Dot(b.Normal,target.Normal) < MinCosine) continue;
-                if (!parts.TryGetValue(target.Id, out var part)) continue;
-                var shape = character.Loop.ShapeFor(target.Id);
-                var section = Section(part,shape,direction,radius);
                 if (!Raycast(Pixel(target.Position), out var visible) ||
                     (visible.Position-target.Position).sqrMagnitude > .00005f*.00005f ||
                     !support.TryDistance(a, target, camera, out _)) continue;
                 Intersect(strip,target,part,shape,section,along,side);
             }
             OrderCrossings();
+            return across;
         }
 
         BladeSection Section(in PartState part, in Shape shape, Vector3 direction, float radius)

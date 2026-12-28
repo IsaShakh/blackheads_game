@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Blackheads.Session;
 using UnityEngine;
 using Phase = UnityEngine.InputSystem.TouchPhase;
@@ -17,6 +18,7 @@ namespace Blackheads.Gestures
         readonly MeshCollider rest;
         readonly Camera camera;
         readonly ToolDriver driver;
+        readonly List<float> stops = new();
 
         struct Sample
         {
@@ -53,7 +55,10 @@ namespace Blackheads.Gestures
                     null,default,default,default,null,null,0,0,false) };
                 return;
             }
-            if (phase != Phase.Stationary) measured = sample;
+            // A previously hidden apex can first become selectable during a real hold.
+            // A preview along a queued stroke must not advance the physical cursor.
+            if (phase != Phase.Stationary || sample.Pixel == measured.Pixel && sample.Index != measured.Index)
+                measured = sample;
             output.Poses = new[] { pose };
             if (phase == Phase.Ended && pose.Key is PartKey key &&
                 (span.To >= sample.Since + HoldSeconds || ToolDriver.SameStamp(span.To,sample.Since + HoldSeconds)))
@@ -78,15 +83,41 @@ namespace Blackheads.Gestures
             int steps = moving ? Mathf.CeilToInt(Vector3.Distance(start.Hit.Position,end.Position)/MarginM) : 1;
             if (steps > 1024) return false;
             steps = Math.Max(steps,1);
-            for (int i = 1; i <= steps; i++)
+            stops.Clear();
+            if (moving) AddApproaches(span.Character,start.Hit,end);
+            for (int i = 1; i < steps; i++) stops.Add((float)i/steps);
+            stops.Sort();
+            stops.Add(1);
+            foreach (float t in stops)
             {
-                var point = i == steps ? pixel : Vector2.Lerp(start.Pixel,pixel,(float)i/steps);
+                var point = t == 1 ? pixel : Vector2.Lerp(start.Pixel,pixel,t);
+                if (t < 1 && (point == sample.Pixel || point == pixel)) continue;
                 var hit = end;
-                if (i < steps && !Hit(mesh,point,out hit)) return false;
-                double at = i == steps ? span.To : start.At + (span.To-start.At)*i/steps;
+                if (t < 1 && !Hit(mesh,point,out hit)) return false;
+                double at = t == 1 ? span.To : start.At + (span.To-start.At)*t;
                 if (!Visit(span,ref sample,point,hit,at,out pose)) return false;
             }
             return true;
+        }
+
+        // A short chord can graze an inner radius or a neighboring base while both
+        // endpoints are outside. Visit each closest approach in time order. Visit
+        // still checks the actual hit and connected K6 distance, Entry refines time.
+        void AddApproaches(CharacterSession character, Target start, Target end)
+        {
+            var delta = end.Position-start.Position;
+            if (delta.sqrMagnitude <= EpsilonM*EpsilonM) return;
+            var layout = character.Layout;
+            for (int i = 0; i < layout.Count; i++)
+            {
+                var apex = layout[i];
+                if (!character.CanContinueAfterAccess(apex.Id)) continue;
+                float t = Vector3.Dot(apex.Position-start.Position,delta)/delta.sqrMagnitude;
+                if (t <= 0 || t >= 1) continue;
+                float radius = Mathf.Max(EnterM,layout.SiteRadiiM[i]);
+                if (Vector3.Distance(start.Position+t*delta,apex.Position) <= radius+EpsilonM)
+                    stops.Add(t);
+            }
         }
 
         bool Visit(in ToolSpan span, ref Sample sample, Vector2 pixel, Target hit, double at, out ToolPose pose)
@@ -107,9 +138,11 @@ namespace Blackheads.Gestures
             int best = -1;
             float nearest = float.PositiveInfinity;
             bool locked = sample.Index >= 0;
+            int under = DomeAt(span,hit);
+            if (locked && under >= 0 && under != sample.Index) return false;
             for (int i = 0; i < layout.Count; i++)
             {
-                if (locked && sample.Index != i) continue;
+                if (locked && sample.Index != i || under >= 0 && under != i) continue;
                 var apex = layout[i];
                 float limit = locked ? ExitM : EnterM;
                 if (Vector3.Distance(hit.Position,apex.Position) > limit+EpsilonM) continue;
@@ -144,6 +177,23 @@ namespace Blackheads.Gestures
             sample.Trail = trail;
             sample.At = at;
             return true;
+        }
+
+        // The outer tolerance can span the free space between two sites, but not
+        // a different dome. K7 guarantees that the two bases do not overlap.
+        int DomeAt(in ToolSpan span, Target hit)
+        {
+            var layout = span.Character.Layout;
+            for (int i = 0; i < layout.Count; i++)
+            {
+                var apex = layout[i];
+                if (!span.Character.CanContinueAfterAccess(apex.Id)) continue;
+                float radius = layout.SiteRadiiM[i];
+                if (Vector3.Distance(hit.Position,apex.Position) <= radius+EpsilonM &&
+                    span.Support.TryDistance(hit,apex,camera,out float d) && d <= radius+EpsilonM)
+                    return i;
+            }
+            return -1;
         }
 
         static bool Eligible(CharacterSession character, PartKey key)

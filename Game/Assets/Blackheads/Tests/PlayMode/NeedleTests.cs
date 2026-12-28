@@ -444,6 +444,62 @@ namespace Blackheads.Tests
             driver.AdvanceTo(.42);
             Assert.That(Part().AccessB,Is.True);
         }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void NeighborBaseEndsCaptureWithinOuterTolerance(bool reverse)
+        {
+            var a = Dome(5,-.36f,radius:.00025f);
+            var b = Dome(7,.36f,radius:.00025f);
+            Open(reverse ? new[] { b,a } : new[] { a,b });
+            Send(Phase.Began,0,-.36f);
+            Send(Phase.Ended,.70,.16f);
+            driver.AdvanceTo(.70);
+            Assert.That(Session.Transitions,Is.Empty);
+            Assert.That(Part().AccessB || Part(7).AccessB,Is.False);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void StationaryAcquisitionLocksOneKeyAndStartsANewClock(bool loseAgain)
+        {
+            Open(Dome(5,-.36f,radius:.00025f),Dome(7,.36f,radius:.00025f));
+            driver.NeedleClear = _ => false;
+            Send(Phase.Began,0);
+            driver.AdvanceTo(0);
+            Assert.That(poses.Last().Key.HasValue,Is.False);
+            driver.NeedleClear = null;
+            driver.AdvanceTo(.1);
+            Assert.That(poses.Last().Key?.Id,Is.EqualTo(5));
+            Assert.That(poses.Last().Factors[1],Is.Zero);
+            if (loseAgain) driver.NeedleClear = pose => pose.Key?.Id == 7;
+            driver.AdvanceTo(.35);
+            if (loseAgain) Assert.That(poses.Last().Valid,Is.False);
+            else Assert.That(poses.Last().Factors[1],Is.EqualTo(1));
+            Send(Phase.Ended,.36);
+            driver.AdvanceTo(.36);
+            Assert.That(Part().AccessB,Is.EqualTo(!loseAgain));
+            Assert.That(Part(7).AccessB,Is.False);
+        }
+
+        [TestCase(false,false)]
+        [TestCase(false,true)]
+        [TestCase(true,false)]
+        public void GrazingEntryBetweenTwoOutsidePoints(bool moved, bool preview)
+        {
+            Open(Dome());
+            Vector2 Point(float x) => camera.WorldToScreenPoint(new Vector3(x-10,.3995f-10,0)*.001f);
+            router.Handle(1,Phase.Began,Point(-.039f),0);
+            if (moved) router.Handle(1,Phase.Moved,Point(0),.35);
+            router.Handle(1,Phase.Ended,Point(.039f),.70);
+            if (preview)
+            {
+                driver.AdvanceTo(.35);
+                Assert.That(poses.Last().Key?.Id,Is.EqualTo(5));
+            }
+            driver.AdvanceTo(.70);
+            Assert.That(Part().AccessB,Is.True);
+        }
     }
 }
 #endif

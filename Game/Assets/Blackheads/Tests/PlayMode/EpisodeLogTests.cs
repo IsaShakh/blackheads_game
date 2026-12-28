@@ -60,11 +60,26 @@ namespace Blackheads.Tests
             files.Clear();
         }
 
-        static Row[] Read(EpisodeLog log)
+        static StreamReader OpenReader(EpisodeLog log)
         {
             log.Flush();
             Assert.That(log.FilePath, Does.StartWith(Application.persistentDataPath));
-            return File.ReadLines(log.FilePath).Select(line => JsonUtility.FromJson<Row>(line)).ToArray();
+            // Flush leaves the writer open. Windows requires the reader to share write access.
+            return new StreamReader(File.Open(log.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        }
+
+        static Row[] Read(EpisodeLog log)
+        {
+            using var reader = OpenReader(log);
+            var rows = new List<Row>();
+            while (reader.ReadLine() is string line) rows.Add(JsonUtility.FromJson<Row>(line));
+            return rows.ToArray();
+        }
+
+        static string ReadText(EpisodeLog log)
+        {
+            using var reader = OpenReader(log);
+            return reader.ReadToEnd();
         }
 
         static SessionTarget Tip(int id, bool direct = true) =>
@@ -76,6 +91,33 @@ namespace Blackheads.Tests
             var input = new Drive(key, ToolCode.Spatula, action: ActionKind.Cross, centerCrossed: true);
             Mount? seat = mounted ? new Mount(key, 7, V3.Zero, System.Numerics.Quaternion.Identity) : null;
             s.Timeline.Push(at, input, seat);
+        }
+
+        [Test]
+        public void ReaderAllowsOpeningTheJournalForAppend()
+        {
+            // Mono on macOS checks the share mode of the first handle.
+            // Open the reader first to catch a reader that denies write access.
+            var log = Begin(LoopSession.CreateParts(Tip(9)));
+            log.Dispose();
+            using var reader = OpenReader(log);
+            using var writer = File.Open(log.FilePath, FileMode.Append, FileAccess.Write, FileShare.Read);
+            Assert.That(reader.BaseStream.CanWrite, Is.False);
+            Assert.That(writer.CanWrite, Is.True);
+        }
+
+        [Test]
+        public void ReadingBetweenFlushesKeepsTheEpisodeOpen()
+        {
+            var s = LoopSession.CreateParts(Tip(9));
+            using var log = Begin(s);
+            Assert.That(Read(log).Single().type, Is.EqualTo("header"));
+            Cross(s, 0, .1);
+            s.Timeline.Flush(.2);
+            var rows = Read(log);
+            Assert.That(rows.Count(r => r.type == "header"), Is.EqualTo(1));
+            Assert.That(rows.Where(r => r.type == "transition").Select(r => r.Event),
+                Is.EqualTo(new[] { "Detached", "Completed", "Collected" }));
         }
 
         [Test]
@@ -105,7 +147,7 @@ namespace Blackheads.Tests
             Assert.That((facts[0].Previous.Linked, facts[0].State.Linked, facts[0].State.Origin), Is.EqualTo((true,false,"nose")));
             Assert.That((facts[0].CollectedCount, facts[0].snapshot.CollectedCount), Is.EqualTo((0,1)));
             Assert.That(facts.Count(f => f.Sound || f.Haptic), Is.EqualTo(1));
-            TestContext.WriteLine(File.ReadAllText(log.FilePath));
+            TestContext.WriteLine(ReadText(log));
         }
 
         [TestCase(true,true)]
@@ -206,7 +248,7 @@ namespace Blackheads.Tests
             s.Timeline.Push(.4, new Drive(s.Current.Parts[0].Key, ToolCode.Loop, double.NaN));
             s.Timeline.Flush(.5);
             Assert.That(Read(log).Single(r => r.type == "drive").reason, Is.EqualTo("support"));
-            string text = File.ReadAllText(log.FilePath);
+            string text = ReadText(log);
             Assert.That(text, Does.Not.Contain("NaN").And.Not.Contain("Infinity"));
             Assert.That(s.Score, Is.Zero);
         }
@@ -321,8 +363,8 @@ namespace Blackheads.Tests
             s.Timeline.Flush(.15);
             Assert.That(s.Current.SplitAfter.Single(), Is.EqualTo(key));
             using var log = Begin(s);
-            log.Flush();
-            var header = JsonUtility.FromJson<Metadata>(File.ReadLines(log.FilePath).First());
+            using var reader = OpenReader(log);
+            var header = JsonUtility.FromJson<Metadata>(reader.ReadLine());
             Assert.That(header.targets[0].SecondSeconds, Is.EqualTo(.6));
             Assert.That(header.targets[1].SeamSlackM, Is.EqualTo(.0002));
             Assert.That(header.targets[1].LengthsM, Is.EqualTo(lengths));

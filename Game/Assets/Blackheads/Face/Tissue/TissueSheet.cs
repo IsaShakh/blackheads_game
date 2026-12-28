@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Unity.Collections;
 using Unity.Jobs;
@@ -122,7 +123,10 @@ namespace Blackheads.Face
                 if (Mathf.Abs(det) < 1e-7f) continue;
                 float y = Cross(point-origin,v)/det, z = Cross(u,point-origin)/det;
                 if (y < -1e-5f || z < -1e-5f || y+z > 1.00001f) continue;
-                anchor = new TissueAnchor(i/3, new Vector3(1-y-z,y,z));
+                // A point exactly on a shared edge may round just outside it.
+                // K2 accepts only non-negative barycentric coordinates.
+                var w = Vector3.Max(Vector3.zero,new Vector3(1-y-z,y,z));
+                anchor = new TissueAnchor(i/3,w/(w.x+w.y+w.z));
                 return true;
             }
             return false;
@@ -140,6 +144,42 @@ namespace Blackheads.Face
             var c = job.output[job.indices[k+2]];
             normal = math.normalizesafe(a.normal*w.x+b.normal*w.y+c.normal*w.z);
             return a.position*w.x+b.position*w.y+c.position*w.z;
+        }
+
+        // Feed the existing four-ply contact solver in its own space (mm).
+        // SkinParts retains its full render mesh. The contact buffer has a
+        // fixed size, so sample longer ring grids across the entire body
+        // and retain both extreme heights, including the thin flake edges.
+        internal Vector3 FitBody(int slot,Quaternion local,List<Vector3> vertices,ref TissueDrape.Plug plug)
+        {
+            var min = Vector3.positiveInfinity;
+            var max = Vector3.negativeInfinity;
+            int low = 0, high = 0;
+            for (int i = 0; i < vertices.Count; ++i)
+            {
+                var p = local*vertices[i]*1000;
+                vertices[i] = p;
+                if (p.z < min.z) low = i;
+                if (p.z > max.z) high = i;
+                min = Vector3.Min(min,p);
+                max = Vector3.Max(max,p);
+            }
+            plug.thickness = max.z-min.z;
+            plug.span = Mathf.Max(.1f,max.x-min.x);
+            var pivot = new Vector3(Mathf.Lerp(min.x,max.x,.27f),(min.y+max.y)*.5f,min.z);
+            const int size = TissueDrape.PlugSize;
+            int start = slot*size;
+            for (int i = 0; i < size; ++i)
+            {
+                int k = vertices.Count <= size ? i%vertices.Count : i*(vertices.Count-1)/(size-1);
+                job.wax[start+i] = vertices[k]-pivot;
+            }
+            if (vertices.Count > size)
+            {
+                job.wax[start+1] = vertices[low]-pivot;
+                job.wax[start+size-2] = vertices[high]-pivot;
+            }
+            return pivot;
         }
 
         public void Dispose()

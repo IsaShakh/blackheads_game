@@ -50,6 +50,9 @@ namespace Blackheads.Face
     {
         ToolDriver driver;
         ToolPose? pendingPose;
+        internal SkinParts Parts => null;
+        internal bool TryOpenTools(CharacterProfile source,SkinCatalog catalog,Placement[] sites,
+            ScrapeLimits limits,float gap,IPathProbe probe) => false;
         FaceOrbit orbit;
         public ToolPresentation Presentation { get; private set; }
         public string ProfileError { get; private set; }

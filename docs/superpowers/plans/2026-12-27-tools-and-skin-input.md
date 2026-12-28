@@ -113,6 +113,14 @@
 
 После T4 для F4 остаётся дождаться F3. Калибровка сечений остаётся за F3, показ — за F4, повторы с рабочими формами — за V2, замеры на телефонах — за V4.
 
+### T4.1 · Центр захвата чешуйки
+
+**После T4, F3. Файлы** ~ `I/BladeEdge.cs`, ~ `P/BladePathTests.cs`. [Б5.3.4.1](../../tasks/romchik.md#task-t4-1) уточняет выбор рабочего сечения 10 по [пробе F4](https://github.com/IsaShakh/blackheads_game/pull/75).
+
+- [ ] Воспроизвести промах у смещённого края и ложное попадание у исходного центра. Проверить направление, перекрытие и потерю опоры K6.
+- [ ] Расширить `BladeSection` с сохранением прежних вызовов. Применить смещение в `Sweep` до отбора кандидатов и расчёта контакта. Не переносить якорь цели.
+- [ ] Прогнать `P BladePathTests`, целевые и полные наборы. Передать Исе систему координат, пример и ожидаемое поведение в F4.
+
 ### T5 · [Вакуум](../../technical/tools/04-vacuum.md)
 
 **После T1, K4, K5. Файлы** ~ `I/{VacuumInput,GestureRouter,ToolDriver,ToolPath,ToolPose}.cs`, + `I/VacuumContact.cs`, ~ `S/{ContactTimeline,LoopSession}.cs`, + `P/VacuumSelectionTests.cs`. **Вход** — ToolSpan и кольцо K6. **Выход** — VacuumInput.Process → Load, Reservoir при финале, совместимый VacuumSample.

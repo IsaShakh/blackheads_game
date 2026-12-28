@@ -109,8 +109,8 @@ namespace Blackheads.Gestures
             if (phase == Phase.Canceled) Driver?.Revoke(id, time);
             if (held.Contains(id) && phase is Phase.Moved or Phase.Ended)
             {
-                if (state == State.WaitForRelease && phase == Phase.Moved)
-                    Driver?.CompletePrefix(id, position, time, overUi);
+                if (state == State.WaitForRelease)
+                    Driver?.CompletePrefix(id,position,time,overUi,phase);
                 if (Working && Routed)
                 {
                     if (!Driver.Continue(id, phase, position, time, overUi))

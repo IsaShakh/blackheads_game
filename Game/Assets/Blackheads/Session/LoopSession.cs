@@ -121,6 +121,9 @@ namespace Blackheads.Session
         public IReadOnlyList<Transition> Transitions => Ledger.Transitions;
         public Snapshot Current => Ledger.Current;
         public bool TryRead(PartKey key, out PartState state) => Ledger.TryRead(key, out state);
+        public bool CanSeat(in Mount mount, Owner destination) =>
+            Ledger.TryRead(mount.Key,out var part) &&
+            PartLedger.ValidTransfer(new PartChange(part,destination,mount),false);
         public ContactTimeline Timeline => timeline ??= new ContactTimeline(this);
         public bool IsComplete => RemainingCount == 0;
         private bool soundEnabled = true;

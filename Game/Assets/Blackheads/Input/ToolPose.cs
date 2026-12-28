@@ -121,6 +121,8 @@ namespace Blackheads.Gestures
     {
         // Load over the measured movement preceding To, for a grip already active at From.
         public Drive? Travel;
+        // A newly seated nozzle may enter the aperture between two samples.
+        internal (double At, Drive Load, Mount Seat)? Entry;
         // First loss of the previous support on a measured movement, in active seconds.
         public double? LostAt;
         public Drive[] Drives = Array.Empty<Drive>();

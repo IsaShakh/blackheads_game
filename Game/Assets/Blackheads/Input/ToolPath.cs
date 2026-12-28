@@ -26,13 +26,13 @@ namespace Blackheads.Gestures
                 (Tool, View, Contacts, Points, At, Phase, Clipped, MeasuredAt) =
                 (tool, view, contacts, points, at, phase, clipped, measuredAt ?? at);
 
-            internal Knot Cancelled(double? through = null)
+            internal Knot Cancelled(double? through = null, bool measured = false)
             {
                 double at = through ?? At;
                 var contacts = (TouchSample[])Contacts.Clone();
                 for (int i = 0; i < contacts.Length; i++)
                     contacts[i] = new TouchSample(contacts[i].Id, Phase.Canceled, contacts[i].Px, at);
-                return new Knot(Tool, View, contacts, Points, at, Phase.Canceled);
+                return new Knot(Tool,View,contacts,Points,at,Phase.Canceled,measured,measured ? MeasuredAt : at);
             }
         }
 
@@ -95,7 +95,8 @@ namespace Blackheads.Gestures
                 // late stroke can commit only in the open interval after the last hold.
                 px = Vector2.Lerp(old.Px, px, visible);
                 measured = confirmed + (at - confirmed) * visible;
-                double from = tool is ToolCode.Tissue or ToolCode.Spatula ? Math.Max(confirmed, closed) : confirmed;
+                double from = tool is ToolCode.Tissue or ToolCode.Spatula or ToolCode.Vacuum
+                    ? Math.Max(confirmed, closed) : confirmed;
                 at = Math.Max(closed, from + (at - from) * visible);
                 phase = Phase.Canceled;
             }
@@ -125,9 +126,10 @@ namespace Blackheads.Gestures
 
         // A button can arrive before the last Moved in one input batch. Only a
         // measured movement on that very boundary may complete its visible prefix.
-        internal void CompletePrefix(int id, Vector2 px, double at, bool ui)
+        internal void CompletePrefix(int id, Vector2 px, double at, bool ui, Phase phase)
         {
-            if (Active || tool is not (ToolCode.Tissue or ToolCode.Spatula) || Pending.Count == 0) return;
+            if (phase == Phase.Ended && tool != ToolCode.Vacuum) return;
+            if (Active || tool is not (ToolCode.Tissue or ToolCode.Spatula or ToolCode.Vacuum) || Pending.Count == 0) return;
             var stop = Pending[^1];
             if (stop.Phase != Phase.Canceled || stop.Clipped || stop.Contacts[0].Id != id ||
                 !ToolDriver.SameStamp(at, stop.At)) return;
@@ -165,7 +167,9 @@ namespace Blackheads.Gestures
                 foreach (var touch in knot.Contacts)
                     if (!id.HasValue || touch.Id == id)
                     {
-                        Pending[i] = knot.Cancelled();
+                        // Ended can be the only measured movement. Cancelling its
+                        // endpoint must not turn the preceding interval into a hold.
+                        Pending[i] = knot.Cancelled(measured:knot.Tool == ToolCode.Vacuum);
                         break;
                     }
             }

@@ -392,23 +392,81 @@ namespace Blackheads.Gestures
         // back into local space, then clip potential blockers against the entire viewing beam.
         sealed class Visibility
         {
-            const int BlockSize = 32;
+            const int BlockSize = 8;
             readonly NoseLayout.Surface mesh;
             readonly Bounds[] blocks;
+            readonly int leaves, count;
+            readonly int[] faces;
+            readonly List<int> candidates = new();
             readonly List<Vector4> planes = new();
             readonly List<Vector3> outline = new(), polygon = new(), temp = new();
 
             internal Visibility(NoseLayout.Surface mesh)
             {
                 this.mesh = mesh;
-                blocks = new Bounds[(mesh.FaceCount + BlockSize - 1) / BlockSize];
-                for (int i = 0; i < blocks.Length; i++)
+                faces = new int[mesh.FaceCount];
+                for (int i = 0; i < faces.Length; i++) faces[i] = i;
+                if (faces.Length > BlockSize) SortSpatially();
+                count = (mesh.FaceCount + BlockSize - 1) / BlockSize;
+                leaves = Mathf.NextPowerOfTwo(Math.Max(1, count));
+                blocks = new Bounds[leaves*2];
+                for (int i = 0; i < count; i++)
                 {
                     int start = i*BlockSize, end = Math.Min(mesh.FaceCount, start+BlockSize);
-                    var bounds = new Bounds(mesh.Vertex(3*start), Vector3.zero);
-                    for (int j = start*3; j < end*3; j++) bounds.Encapsulate(mesh.Vertex(j));
+                    var bounds = new Bounds(mesh.Vertex(3*faces[start]), Vector3.zero);
+                    for (int j = start; j < end; j++)
+                        for (int k = 0; k < 3; k++) bounds.Encapsulate(mesh.Vertex(3*faces[j]+k));
+                    blocks[leaves+i] = bounds;
+                }
+                for (int i = leaves-1; i > 0; i--)
+                {
+                    var bounds = blocks[2*i];
+                    bounds.Encapsulate(blocks[2*i+1]);
+                    bounds.Expand(2*ToleranceM);
                     blocks[i] = bounds;
                 }
+            }
+
+            // Imported index order can interleave the two cheeks. Group nearby triangles
+            // by Morton code. Quantisation only orders the leaves, never bounds geometry.
+            void SortSpatially()
+            {
+                var box = new Bounds(mesh.Vertex(0), Vector3.zero);
+                for (int i = 0; i < faces.Length*3; i++) box.Encapsulate(mesh.Vertex(i));
+                var min = box.min;
+                var max = box.max;
+                var codes = new int[faces.Length];
+                for (int i = 0; i < faces.Length; i++)
+                {
+                    var p = (mesh.Vertex(3*i)+mesh.Vertex(3*i+1)+mesh.Vertex(3*i+2))/3;
+                    codes[i] = Spread(p.x,min.x,max.x) | (Spread(p.y,min.y,max.y)<<1) |
+                        (Spread(p.z,min.z,max.z)<<2);
+                }
+                Array.Sort(codes,faces);
+
+                static int Spread(float value, float low, float high)
+                {
+                    int x = (int)(Mathf.InverseLerp(low,high,value)*1023);
+                    x = (x | x<<16) & 0x030000ff;
+                    x = (x | x<<8) & 0x0300f00f;
+                    x = (x | x<<4) & 0x030c30c3;
+                    return (x | x<<2) & 0x09249249;
+                }
+            }
+
+            // A 3 mm sweep clips many tiny patches. Cull entire ranges before testing
+            // individual blocks, preserving the original face order and exact beam test.
+            void Visit(int node)
+            {
+                if (!Intersects(blocks[node])) return;
+                if (node >= leaves)
+                {
+                    int start = (node-leaves)*BlockSize;
+                    for (int j = start; j < Math.Min(start+BlockSize,faces.Length); j++) candidates.Add(faces[j]);
+                    return;
+                }
+                Visit(2*node);
+                Visit(2*node+1);
             }
 
             internal SupportResult Check(int face, Vector3 normal, List<Vector3> screen,
@@ -442,28 +500,26 @@ namespace Blackheads.Gestures
                     plane.w += ToleranceM * ((Vector3)plane).magnitude;
                     planes[i] = plane;
                 }
-                for (int block = 0; block < blocks.Length; block++)
+                candidates.Clear();
+                Visit(1);
+                candidates.Sort();
+                foreach (int j in candidates)
                 {
-                    if (!Intersects(blocks[block])) continue;
-                    int start = block*BlockSize, end = Math.Min(mesh.FaceCount, start+BlockSize);
-                    for (int j = start; j < end; j++)
+                    if (j == face) continue;
+                    polygon.Clear();
+                    for (int k = 3*j; k < 3*j+3; k++) polygon.Add(mesh.Vertex(k));
+                    // Depth in front of the support is linear on the clipped polygon.
+                    for (int k = 1; k < planes.Count && polygon.Count > 0; k++)
+                        Clip(polygon, temp, planes[k]);
+                    bool sameDepth = false;
+                    foreach (var p in polygon)
                     {
-                        if (j == face) continue;
-                        polygon.Clear();
-                        for (int k = 3*j; k < 3*j+3; k++) polygon.Add(mesh.Vertex(k));
-                        // Depth in front of the support is linear on the clipped polygon.
-                        for (int k = 1; k < planes.Count && polygon.Count > 0; k++)
-                            Clip(polygon, temp, planes[k]);
-                        bool sameDepth = false;
-                        foreach (var p in polygon)
-                        {
-                            float depth = Vector3.Dot(normal, p-a);
-                            if (depth > ToleranceM) return new SupportResult("occluded", j);
-                            if (depth >= -ToleranceM) sameDepth = true;
-                        }
-                        if (sameDepth && OverlapsInterior(face, normal))
-                            return new SupportResult("ambiguous", j);
+                        float depth = Vector3.Dot(normal, p-a);
+                        if (depth > ToleranceM) return new SupportResult("occluded", j);
+                        if (depth >= -ToleranceM) sameDepth = true;
                     }
+                    if (sameDepth && OverlapsInterior(face, normal))
+                        return new SupportResult("ambiguous", j);
                 }
                 return new SupportResult(null);
             }

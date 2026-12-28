@@ -26,12 +26,13 @@ namespace Blackheads.Gestures
                 (Tool, View, Contacts, Points, At, Phase, Clipped, MeasuredAt) =
                 (tool, view, contacts, points, at, phase, clipped, measuredAt ?? at);
 
-            internal Knot Cancelled()
+            internal Knot Cancelled(double? through = null)
             {
+                double at = through ?? At;
                 var contacts = (TouchSample[])Contacts.Clone();
                 for (int i = 0; i < contacts.Length; i++)
-                    contacts[i] = new TouchSample(contacts[i].Id, Phase.Canceled, contacts[i].Px, At);
-                return new Knot(Tool, View, contacts, Points, At, Phase.Canceled);
+                    contacts[i] = new TouchSample(contacts[i].Id, Phase.Canceled, contacts[i].Px, at);
+                return new Knot(Tool, View, contacts, Points, at, Phase.Canceled);
             }
         }
 
@@ -94,7 +95,7 @@ namespace Blackheads.Gestures
                 // late stroke can commit only in the open interval after the last hold.
                 px = Vector2.Lerp(old.Px, px, visible);
                 measured = confirmed + (at - confirmed) * visible;
-                double from = tool == ToolCode.Tissue ? Math.Max(confirmed, closed) : confirmed;
+                double from = tool is ToolCode.Tissue or ToolCode.Spatula ? Math.Max(confirmed, closed) : confirmed;
                 at = Math.Max(closed, from + (at - from) * visible);
                 phase = Phase.Canceled;
             }
@@ -126,7 +127,7 @@ namespace Blackheads.Gestures
         // measured movement on that very boundary may complete its visible prefix.
         internal void CompletePrefix(int id, Vector2 px, double at, bool ui)
         {
-            if (Active || tool != ToolCode.Tissue || Pending.Count == 0) return;
+            if (Active || tool is not (ToolCode.Tissue or ToolCode.Spatula) || Pending.Count == 0) return;
             var stop = Pending[^1];
             if (stop.Phase != Phase.Canceled || stop.Clipped || stop.Contacts[0].Id != id ||
                 !ToolDriver.SameStamp(at, stop.At)) return;
@@ -140,7 +141,7 @@ namespace Blackheads.Gestures
             // Ended may already be queued, leaving touches empty at the gap.
             int next = Pending.FindIndex(k => k.Phase == Phase.Began && k.At > at);
             Pending.RemoveRange(0, next < 0 ? Pending.Count : next);
-            if (last.HasValue) Pending.Insert(0, last.Value.Cancelled());
+            if (last.HasValue) Pending.Insert(0, last.Value.Cancelled(Math.Max(last.Value.At,closed)));
         }
 
         internal void Cancel(double at)

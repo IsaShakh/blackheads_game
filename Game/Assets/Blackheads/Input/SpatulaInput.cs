@@ -33,10 +33,8 @@ namespace Blackheads.Gestures
             blade.character = character;
             blade.stroke = stroke;
             blade.slide = obj.GetComponent<AudioSource>();
-            blade.slide.playOnAwake = false;
-            blade.slide.loop = true;
-            blade.slide.volume = 0;
-            blade.slide.clip = blade.scrape = CreateSlide();
+            PrepareSlide(blade.slide);
+            blade.scrape = blade.slide.clip;
             input.Router.SpatulaContact = blade.Contact;
             input.AddToolChoice(ToolKind.Spatula, "Лопатка");
             obj.SetActive(true);
@@ -55,12 +53,7 @@ namespace Blackheads.Gestures
         {
             moved = sample.Touching && sample.Speed > 0;
             if (!moved || !character.Loop.SoundEnabled) Silence();
-            else
-            {
-                slide.volume = .32f * sample.Force;
-                slide.pitch = .7f + .65f * sample.Force;
-                if (!slide.isPlaying) slide.Play();
-            }
+            else PlaySlide(slide, sample.Force);
             Sampled?.Invoke(sample);
         }
 
@@ -101,6 +94,21 @@ namespace Blackheads.Gestures
             if (input.Router.SelectedTool == ToolKind.Spatula) input.Router.SelectTool(ToolKind.Loop);
             input.Router.SpatulaContact = null;
             input.RemoveToolChoice(ToolKind.Spatula);
+        }
+
+        internal static void PrepareSlide(AudioSource source)
+        {
+            source.playOnAwake = false;
+            source.loop = true;
+            source.volume = 0;
+            source.clip = CreateSlide();
+        }
+
+        internal static void PlaySlide(AudioSource source, float force)
+        {
+            source.volume = .32f * force;
+            source.pitch = .7f + .65f * force;
+            if (!source.isPlaying) source.Play();
         }
 
         private static AudioClip CreateSlide()

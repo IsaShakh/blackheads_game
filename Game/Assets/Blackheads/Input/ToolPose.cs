@@ -88,6 +88,9 @@ namespace Blackheads.Gestures
         // Tissue uses one outline (16 points starting on Right) per stamp. The remaining
         // points correspond to these keys in K3 order. Factors: pressure, dx M, dy M, flip.
         public readonly PartKey[] PickupKeys;
+        // Blade: left and right tips, then contacts. Factors are force and covered fraction.
+        // Only confirmed 01 transfers appear in Blade.Ids. Read all cargo from Snapshot.Mounts.
+        public readonly SpatulaSample? Blade;
         public readonly float[] Factors;
         public readonly float Speed;
         public readonly int CarrierId;
@@ -95,7 +98,7 @@ namespace Blackheads.Gestures
 
         public ToolPose(long run, double at, ToolCode tool, PartKey? key, Vector3 center, Vector3 normal,
             Vector3 tangent, Vector3[] points, float[] factors, float speed, int carrierId, bool valid,
-            PartKey[] pickupKeys = null)
+            PartKey[] pickupKeys = null, SpatulaSample? blade = null)
         {
             Run = run;
             At = at;
@@ -105,6 +108,7 @@ namespace Blackheads.Gestures
             Normal = normal;
             Tangent = tangent;
             Points = points ?? Array.Empty<Vector3>();
+            Blade = blade;
             PickupKeys = pickupKeys ?? Array.Empty<PartKey>();
             Factors = factors ?? Array.Empty<float>();
             Speed = speed;

@@ -17,13 +17,15 @@ namespace Blackheads.Session
         public readonly bool Valid, CenterCrossed, EdgeReachable, FreeCorner;
         // Finite travel of 07, projected on each tangent over the same whole interval.
         public readonly double IntervalSeconds, DistanceAfterBM;
+        // Physical seconds per open K3 second for a measured blade segment delivered late.
+        public readonly double MeasuredRate;
         public readonly Vector3? Bend;
 
         public Drive(PartKey key, ToolCode tool, double p = 0, double t = 0, double c = 0,
             double distanceM = 0, ActionKind action = ActionKind.Load, bool valid = true,
             bool centerCrossed = false, bool edgeReachable = false, double rampSeconds = 0,
             double jawOpeningMeters = 0, double intervalSeconds = 0, double distanceAfterBM = 0,
-            Vector3? bend = null, bool freeCorner = false, double rampElapsed = 0)
+            Vector3? bend = null, bool freeCorner = false, double rampElapsed = 0, double measuredRate = 1)
         {
             Key = key;
             Tool = tool;
@@ -35,6 +37,7 @@ namespace Blackheads.Session
             DistanceAfterBM = distanceAfterBM;
             FreeCorner = freeCorner;
             Bend = bend;
+            MeasuredRate = measuredRate;
             Action = action;
             JawOpeningMeters = jawOpeningMeters;
             Valid = valid && jawOpeningMeters >= 0 && double.IsFinite(jawOpeningMeters) &&
@@ -42,6 +45,8 @@ namespace Blackheads.Session
                 distanceM >= 0 && double.IsFinite(distanceM) && rampSeconds >= 0 && double.IsFinite(rampSeconds) &&
                 rampElapsed >= 0 && rampElapsed <= rampSeconds && (rampElapsed == 0 || tool == ToolCode.Loop) &&
                 intervalSeconds >= 0 && double.IsFinite(intervalSeconds) &&
+                (measuredRate == 1 || tool == ToolCode.Spatula && action == ActionKind.Load &&
+                    measuredRate > 0 && double.IsFinite(measuredRate)) &&
                 distanceAfterBM >= 0 && double.IsFinite(distanceAfterBM) &&
                 (!bend.HasValue || float.IsFinite(bend.Value.LengthSquared()));
             CenterCrossed = centerCrossed;
@@ -127,7 +132,7 @@ namespace Blackheads.Session
                 shape = profile;
                 // Ask the same solver for the end of this constant/ramped load. A stall has no deadline.
                 completion = TargetMotion.Advance(part, start.Input, profile, double.MaxValue);
-                double ticks = completion.ConsumedSeconds * Hz;
+                double ticks = completion.ConsumedSeconds / start.Input.MeasuredRate * Hz;
                 Due = !completion.Destination.HasValue || ticks >= long.MaxValue - start.At ? long.MaxValue :
                     start.At + Math.Max(1L, (long)Math.Round(ticks, MidpointRounding.AwayFromZero));
             }
@@ -135,7 +140,7 @@ namespace Blackheads.Session
             // Only the timestamp is rounded. Reintegrating up to that rounded value can lose
             // a sub-nanosecond remainder and schedule the same deadline indefinitely.
             internal MotionStep Advance(long at) => at == Due ? completion :
-                TargetMotion.Advance(initial, Start.Input, shape, (at - Start.At) / Hz);
+                TargetMotion.Advance(initial, Start.Input, shape, (at - Start.At) / Hz * Start.Input.MeasuredRate);
 
             internal bool LosesSupport(in PartState part, in Sample next) =>
                 next.Input.Tool != Start.Input.Tool || ((next.Input.P > 0 || initial.Kind >= 7) &&

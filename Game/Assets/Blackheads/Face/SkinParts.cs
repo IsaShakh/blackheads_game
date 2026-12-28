@@ -176,19 +176,36 @@ namespace Blackheads.Face
             }
         }
 
+        // The free corner has its own travel samples, independent of the blade sections.
+        static Vector3 FlakeCenter(Grip[] grips, double travel)
+        {
+            Grip before = null, after = null;
+            foreach (var g in grips)
+            {
+                if (g.u <= travel && (before == null || g.u > before.u)) before = g;
+                if (g.u >= travel && (after == null || g.u < after.u)) after = g;
+            }
+            if (before == null) return after.center;
+            if (after == null || before.u == after.u) return before.center;
+            double t = (travel-before.u)/(after.u-before.u);
+            return Vector3.Lerp(before.center,after.center,(float)t);
+        }
+
         internal BladeSection Sample(int kind, double travel, Quaternion orientation)
         {
             var row = this[kind];
             var samples = row.sections;
-            if (samples.Length == 0) return default;
+            // Kind 10 has only part 0. Without its grip there is no contact at the anchor.
+            if (samples.Length == 0 || (kind == 10 && row.grips.Length == 0)) return default;
             var a = samples[0];
             foreach (var b in samples)
             {
                 if (b.u < travel) { a = b; continue; }
                 double t = a == b ? 0 : (travel-a.u)/(b.u-a.u);
                 float Mix(double x, double y) => (float)(x + (y-x)*t);
+                var offset = kind == 10 ? orientation*FlakeCenter(row.grips,travel) : default;
                 return new BladeSection(Mix(a.radiusM,b.radiusM), Mix(a.heightM,b.heightM),
-                    Mix(a.clearanceM,b.clearanceM), orientation*row.axis);
+                    Mix(a.clearanceM,b.clearanceM), orientation*row.axis, offset);
             }
             return default;
         }

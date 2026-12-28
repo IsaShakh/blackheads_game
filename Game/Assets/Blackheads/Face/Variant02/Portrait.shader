@@ -16,6 +16,11 @@ Shader "Blackheads/Portrait"
         [HideInInspector] _Reference("Full sampling", Float) = 0
         [HideInInspector] _Diagnostic("Inspect", Float) = 0
         [HideInInspector] _Part("Geometry", Float) = 0
+        [HideInInspector] _Contact("Loop centre and pressure", Vector) = (0,0,0,0)
+        [HideInInspector] _Axis("Loop normal", Vector) = (0,0,0,0)
+        [HideInInspector] _Blade("Blade centre and load", Vector) = (0,0,0,0)
+        [HideInInspector] _Across("Blade edge", Vector) = (0,0,0,0)
+        [HideInInspector] _Travel("Blade tangent", Vector) = (0,0,0,0)
     }
     SubShader
     {

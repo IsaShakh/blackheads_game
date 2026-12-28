@@ -21,6 +21,28 @@ namespace Blackheads.Face
         internal long Bytes => UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(state)+caps.Bytes+bodies.Bytes;
         bool dirty = true;
 
+        // ToolsV2 uses the same uncut Tip as Dense. Read it once, in the
+        // local frame (right, down, outward) used by the exported sections.
+        internal static Vector3[] ReadTip(WaxTemplate template, out Color[] colors, out int[] triangles)
+        {
+            var copy = template.Make(false,1);
+            try
+            {
+                var points = copy.vertices;
+                colors = copy.colors;
+                triangles = copy.triangles;
+                for (int i = 0; i < points.Length; i++)
+                {
+                    var p = template.InverseBasis * points[i];
+                    points[i] = new Vector3(p.x,-p.y,-p.z);
+                    // The matte cap and waxier side keep their imported pigment.
+                    colors[i].a = Mathf.Lerp(.12f,.58f,Mathf.InverseLerp(.05f,.52f,colors[i].r));
+                }
+                return points;
+            }
+            finally { LoopView.Free(copy); }
+        }
+
         internal DenseWax(LoopView view, WaxTemplate template, PoreMotion[] pores, Material material,
             Material skin, bool combined)
         {

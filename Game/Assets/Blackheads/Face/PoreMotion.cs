@@ -124,6 +124,21 @@ namespace Blackheads.Face
         Vector3 Offset(float x, float y, float z) => (Right * x + Up * y + Target.Normal * z) * .001f;
         internal static float Ease(float a, float b, float t) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, t));
 
+        // ToolsV2 keeps Tip's curved centreline, translating each section
+        // without squeezing it. K4 already converted travel into visible q.
+        // Contact pressure acts later, independently of the retained section.
+        internal static Vector3 RetainedTip(Vector3 point, in Shape shape, float q)
+        {
+            const float length = .00195f, radius = .00045f;
+            float scale = (float)shape.MouthDiameterMeters / (2 * radius);
+            float depth = (float)shape.DepthMeters;
+            float t = 1 + point.z / length;
+            float bend = Mathf.Clamp01(t);
+            float lean = .31f * bend * bend * q;
+            return new Vector3(point.x * scale - depth * t * lean,
+                (point.y - .001f * lean) * scale, depth * (point.z / length + q));
+        }
+
         internal void Apply(LoopResult result)
         {
             if (Detached) return;

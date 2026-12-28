@@ -45,6 +45,7 @@ namespace Blackheads.Gestures
         private readonly Dictionary<string, Zone> zonesById = new(StringComparer.Ordinal);
         private readonly Dictionary<int, string> poreZones = new();
 
+        internal GestureRouter Router => router;
         public LoopSession Loop { get; }
         public NoseLayout Layout { get; }
         public string MeshVersion { get; }
@@ -97,6 +98,7 @@ namespace Blackheads.Gestures
             if (zoneId == ActiveZoneId) return true;
             router.Cancel();
             ActiveZoneId = zoneId;
+            router.Driver?.RecordZone(zoneId);
             return true;
         }
 

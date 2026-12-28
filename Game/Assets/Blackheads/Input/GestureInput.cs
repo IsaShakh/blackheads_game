@@ -19,9 +19,20 @@ namespace Blackheads.Gestures
         private readonly Dictionary<int, Button> buttonPresses = new();
         private readonly Dictionary<Button, ToolKind> toolChoices = new();
         private GestureRouter router;
+        private readonly Vector3[] corners = new Vector3[4];
+        private bool paused, unfocused;
+        private double origin, suspension;
+        internal double ActiveTime => ActiveAt(Time.realtimeSinceStartupAsDouble);
+        private double ActiveAt(double realtime) => System.Math.Max(0, (paused || unfocused ? suspension : realtime) - origin);
+        internal void StartClock(double at)
+        {
+            Router.StartClock(at);
+            origin = (paused || unfocused ? suspension : Time.realtimeSinceStartupAsDouble) - at;
+        }
         private Rect safeArea;
         private Vector2Int resolution;
 
+        internal EpisodeLog Capture { get; set; }
         internal RectTransform SafeAreaPanel => safeAreaPanel;
 
         public GestureRouter Router => router ??= new GestureRouter(
@@ -29,6 +40,7 @@ namespace Blackheads.Gestures
 
         private void OnEnable()
         {
+            if (router?.Driver == null) StartClock(0);
             FitControls();
             Router.SelectionChanged += RefreshButtons;
             RefreshButtons();
@@ -49,20 +61,35 @@ namespace Blackheads.Gestures
             ResetInput();
         }
 
+        internal void ClearPresses() => buttonPresses.Clear();
+
         internal void ResetInput()
         {
             buttonPresses.Clear();
             router?.Reset();
+            router?.Driver?.Drain();
         }
 
         private void OnApplicationFocus(bool focused)
         {
-            if (!focused) ResetInput();
+            Suspend(paused, !focused, focused ? "focus" : "blur");
         }
 
         private void OnApplicationPause(bool paused)
         {
-            if (paused) ResetInput();
+            Suspend(paused, unfocused, paused ? "pause" : "resume");
+        }
+
+        private void Suspend(bool pause, bool blur, string reason)
+        {
+            bool before = paused || unfocused;
+            double now = Time.realtimeSinceStartupAsDouble;
+            paused = pause;
+            unfocused = blur;
+            if (!before && (pause || blur)) suspension = now;
+            if (before && !pause && !blur) origin += now - suspension;
+            Router.Driver?.Record(reason, ActiveTime);
+            if (!before && (pause || blur)) ResetInput();
         }
 
         private void ReadTouch(Finger finger)
@@ -77,29 +104,37 @@ namespace Blackheads.Gestures
 
         private void Forward(int id, Phase phase, Vector2 point, double time)
         {
+            if (paused || unfocused) return;
+            var target = InterfaceAt(point);
+            var button = target ? target.GetComponentInParent<Button>() : null;
+            bool diagnostics = button && button.GetComponentInParent<LoopDiagnostics>();
+            if (Router.Driver)
+            {
+                time = ActiveAt(time);
+                Router.Driver.Record("touch", time, new TouchSample(id, phase, point, time,
+                    target != null, diagnostics, Time.realtimeSinceStartupAsDouble));
+            }
+            if (Router.PredatesCapture(id, time)) return;
             // Resolve releases in input order. uGUI may also send onClick for a canceled touch.
             if (phase == Phase.Began)
             {
-                var target = InterfaceAt(point);
-                var button = target ? target.GetComponentInParent<Button>() : null;
-                bool diagnostics = button && button.GetComponentInParent<LoopDiagnostics>();
                 if (button && button.IsInteractable() &&
                     (diagnostics || button == cameraButton || button == toolButton || toolChoices.ContainsKey(button)))
                     buttonPresses[id] = button;
-                if (diagnostics) Router.BeginPassiveTouch(id);
+                if (diagnostics) Router.BeginPassiveTouch(id, time);
                 else Router.Handle(id, phase, point, time, overUi: target != null);
                 return;
             }
 
-            Router.Handle(id, phase, point, time);
+            Router.Handle(id, phase, point, time, target && !diagnostics);
             if (phase != Phase.Ended && phase != Phase.Canceled) return;
             if (!buttonPresses.Remove(id, out var pressed) || phase == Phase.Canceled) return;
-            var released = InterfaceAt(point);
+            var released = target;
             if (!pressed || !pressed.IsInteractable() || !released || released.GetComponentInParent<Button>() != pressed)
                 return;
-            if (pressed == cameraButton) Router.SetMode(GestureMode.Camera);
-            else if (pressed == toolButton) Router.SetMode(GestureMode.Tool);
-            else if (toolChoices.TryGetValue(pressed, out var tool)) Router.SelectTool(tool);
+            if (pressed == cameraButton) Router.SetMode(GestureMode.Camera, time);
+            else if (pressed == toolButton) Router.SetMode(GestureMode.Tool, time);
+            else if (toolChoices.TryGetValue(pressed, out var tool)) Router.SelectTool(tool, time);
             else pressed.GetComponentInParent<LoopDiagnostics>().Toggle();
         }
 
@@ -114,6 +149,41 @@ namespace Blackheads.Gestures
             return null;
         }
 
+        internal bool BlockingUi(Vector2 point)
+        {
+            var hit = InterfaceAt(point);
+            return hit && !hit.GetComponentInParent<LoopDiagnostics>();
+        }
+
+        // Clip the whole segment against the overlay, including a fast stroke across a narrow button.
+        internal float FirstButton(Vector2 from, Vector2 to)
+        {
+            float first = float.PositiveInfinity;
+            var delta = to - from;
+            var graphics = GraphicRegistry.GetGraphicsForCanvas(toolButton.image.canvas);
+            for (int i = 0; i < graphics.Count; i++)
+            {
+                var graphic = graphics[i];
+                if (!graphic || !graphic.raycastTarget || !graphic.isActiveAndEnabled) continue;
+                graphic.rectTransform.GetWorldCorners(corners);
+                float enter = 0, exit = 1;
+                if (!Slab(from.x, delta.x, corners[0].x, corners[2].x, ref enter, ref exit) ||
+                    !Slab(from.y, delta.y, corners[0].y, corners[2].y, ref enter, ref exit) ||
+                    enter >= first || !BlockingUi(from + delta * ((enter + exit) * .5f))) continue;
+                first = enter;
+            }
+            return first;
+        }
+
+        static bool Slab(float p, float d, float min, float max, ref float enter, ref float exit)
+        {
+            if (d == 0) return p >= min && p <= max;
+            float a = (min - p) / d, b = (max - p) / d;
+            enter = Mathf.Max(enter, Mathf.Min(a, b));
+            exit = Mathf.Min(exit, Mathf.Max(a, b));
+            return exit >= enter;
+        }
+
         private void Update()
         {
             FitControls();
@@ -121,7 +191,7 @@ namespace Blackheads.Gestures
             var mouse = Mouse.current;
             if (mouse == null) return;
             var point = mouse.position.ReadValue();
-            double now = Time.unscaledTimeAsDouble;
+            double now = Time.realtimeSinceStartupAsDouble;
             if (mouse.leftButton.wasPressedThisFrame) Forward(-1, Phase.Began, point, now);
             if (mouse.leftButton.isPressed && mouse.delta.ReadValue() != Vector2.zero)
                 Forward(-1, Phase.Moved, point, now);
@@ -139,11 +209,42 @@ namespace Blackheads.Gestures
             safeArea = area;
             safeAreaPanel.anchorMin = area.min / (Vector2)size;
             safeAreaPanel.anchorMax = area.max / (Vector2)size;
+            if (toolChoices.Count == 8) FitPalette();
+        }
+
+        internal void AddPalette()
+        {
+            AddToolChoice(ToolKind.Loop, "Петля");
+            AddToolChoice(ToolKind.Tissue, "Салфетка");
+            AddToolChoice(ToolKind.Spatula, "Лопатка");
+            AddToolChoice(ToolKind.Vacuum, "Вакуум");
+            AddToolChoice(ToolKind.Tweezers, "Пинцет");
+            AddToolChoice(ToolKind.Strip, "Полоска");
+            AddToolChoice(ToolKind.Fingers, "Пальцы");
+            AddToolChoice(ToolKind.VidalNeedle, "Игла");
+            FitPalette();
+        }
+
+        private void FitPalette()
+        {
+            float width = Mathf.Min(358, safeAreaPanel.rect.width - 12) / 4;
+            foreach (var entry in toolChoices)
+            {
+                var rect = (RectTransform)entry.Key.transform;
+                int index = (int)entry.Value;
+                rect.sizeDelta = new Vector2(width - 4, 44);
+                rect.anchoredPosition = new Vector2((index % 4 - 1.5f) * width, 102 + 50 * (index / 4));
+                var label = entry.Key.GetComponentInChildren<Text>();
+                label.resizeTextForBestFit = true;
+                label.resizeTextMaxSize = 17;
+                label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            }
         }
 
         // Only scenes that support multiple tools opt in. Keep the prefab's two mode buttons.
         internal void AddToolChoice(ToolKind tool, string label)
         {
+            if (toolChoices.ContainsValue(tool)) return;
             var button = Instantiate(toolButton, safeAreaPanel, false);
             button.name = $"{tool} Tool";
             button.GetComponentInChildren<Text>().text = label;
@@ -169,7 +270,11 @@ namespace Blackheads.Gestures
         internal void RemoveToolChoices()
         {
             foreach (var button in toolChoices.Keys)
-                if (button) Destroy(button.gameObject);
+                if (button)
+                {
+                    button.gameObject.SetActive(false);
+                    Destroy(button.gameObject);
+                }
             toolChoices.Clear();
         }
 

@@ -661,6 +661,10 @@ MonoBehaviour:
   view: {fileID: 111173175}
   surface: {fileID: 865518997}
   marker: {fileID: 518863481}
+  probeAnchors:
+  - {fileID: 1596277679}
+  - {fileID: 141239649}
+  - {fileID: 778235945}
 --- !u!1 &1150687500
 GameObject:
   m_ObjectHideFlags: 0

@@ -1,6 +1,10 @@
 Shader "Blackheads/Vellus"
 {
-    Properties { [HideInInspector] _Feather("Face contact", Float) = 1 }
+    Properties
+    {
+        [HideInInspector] _Feather("Face contact", Float) = 1
+        [HideInInspector] _Part("Geometry", Float) = 0
+    }
     SubShader
     {
         Tags { "Queue"="Transparent" "RenderType"="Transparent" "RenderPipeline"="UniversalPipeline" }
@@ -23,12 +27,14 @@ Shader "Blackheads/Vellus"
                 float3 ribbon : TEXCOORD0;
                 float glint : TEXCOORD1;
             };
-            Line Strand(float3 p:POSITION,float3 along:NORMAL,float2 uv:TEXCOORD0,float3 axis:TEXCOORD1)
+            Line Strand(float3 p:POSITION,float3 along:NORMAL,float2 uv:TEXCOORD0,
+                        float3 axis:TEXCOORD1,float3 root:TEXCOORD2)
             {
                 float3 tilt;
                 float shade;
-                float press = PressureAt(p,axis,tilt,shade);
-                p -= axis*(press*.001);
+                // F3 stores a common rest root on the three pairs of a strip.
+                // It follows the same tool indentation without stretching.
+                p += axis*ToolOffset(_Part > 6.5 ? root : p,axis,tilt,shade);
                 float3 w = TransformObjectToWorld(p);
                 float3 v = GetWorldSpaceNormalizeViewDir(w);
                 float3 t = TransformObjectToWorldDir(along);

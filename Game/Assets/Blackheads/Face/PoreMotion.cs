@@ -47,11 +47,12 @@ namespace Blackheads.Face
 
         // Only state and a transform per dense target. Shape keys and pigment
         // live once on the shared template, including the hidden taper.
-        internal PoreMotion(Blackheads.Gestures.NoseLayout.Target target, WaxTemplate source)
+        internal PoreMotion(Blackheads.Gestures.NoseLayout.Target target, WaxTemplate source,
+            Vector3? refinementCenter = null)
         {
             template = source;
             Target = new FaceBinding.Target(target.Id,target.Triangle,target.Weights,
-                target.Position,target.Normal,target.UV,null);
+                refinementCenter ?? target.Position,target.Normal,target.UV,null);
             uint seed = unchecked((uint)target.Id * 2654435761u);
             float Sample()
             {
@@ -123,6 +124,21 @@ namespace Blackheads.Face
 
         Vector3 Offset(float x, float y, float z) => (Right * x + Up * y + Target.Normal * z) * .001f;
         internal static float Ease(float a, float b, float t) => Mathf.SmoothStep(0, 1, Mathf.InverseLerp(a, b, t));
+
+        // ToolsV2 keeps Tip's curved centreline, translating each section
+        // without squeezing it. K4 already converted travel into visible q.
+        // Contact pressure acts later, independently of the retained section.
+        internal static Vector3 RetainedTip(Vector3 point, in Shape shape, float q)
+        {
+            const float length = .00195f, radius = .00045f;
+            float scale = (float)shape.MouthDiameterMeters / (2 * radius);
+            float depth = (float)shape.DepthMeters;
+            float t = 1 + point.z / length;
+            float bend = Mathf.Clamp01(t);
+            float lean = .31f * bend * bend * q;
+            return new Vector3(point.x * scale - depth * t * lean,
+                (point.y - .001f * lean) * scale, depth * (point.z / length + q));
+        }
 
         internal void Apply(LoopResult result)
         {

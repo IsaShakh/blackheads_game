@@ -11,8 +11,16 @@ namespace Blackheads.Gestures
     {
         public readonly float RadiusM, HeightM, ClearanceM;
         public readonly Vector3 Opening;
-        public BladeSection(float radiusM, float heightM, float clearanceM, Vector3 opening) =>
-            (RadiusM, HeightM, ClearanceM, Opening) = (radiusM, heightM, clearanceM, opening);
+        // From the anchor to the flake grip, in head-local metres. Only its
+        // tangent component moves the footprint on the resting skin.
+        public readonly Vector3 CenterOffsetM;
+
+        public BladeSection(float radiusM, float heightM, float clearanceM, Vector3 opening)
+            : this(radiusM,heightM,clearanceM,opening,default) { }
+
+        public BladeSection(float radiusM, float heightM, float clearanceM, Vector3 opening, Vector3 centerOffsetM) =>
+            (RadiusM, HeightM, ClearanceM, Opening, CenterOffsetM) =
+            (radiusM, heightM, clearanceM, opening, centerOffsetM);
     }
 
     internal sealed partial class SpatulaStroke

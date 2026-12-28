@@ -243,6 +243,58 @@ namespace Blackheads.Tests
             Assert.That(Part(4).Path, Is.EqualTo(f));
         }
 
+        static BladeSection Grip(Vector3 offsetM) =>
+            new(.0000972f,.00015f,.00015f,Vector3.right,offsetM);
+
+        [TestCase(.6f,1f)]
+        [TestCase(2.1f,.5f)]
+        [TestCase(2.2f,0f)]
+        public void FlakeCoverageUsesTheShiftedChord(float y, float fraction)
+        {
+            Open(Site(4,Shape.Flake(.2,.1,.3)));
+            // The elevation belongs to the grip, not to the skin support.
+            driver.BladeProfile = (_,_,_) => Grip(new Vector3(0,.0006f,-.0005f));
+            Pass(-.08f,.08f,duration:.004,y:y);
+            var loads = drives.Where(d => d.Input.Action == ActionKind.Load).ToArray();
+            Assert.That(loads.Length > 0, Is.EqualTo(fraction > 0));
+            foreach (var load in loads)
+                Assert.That(load.Input.T, Is.EqualTo(fraction).Within(.001));
+            Assert.That(Part(4).Path > .2, Is.EqualTo(fraction > 0));
+        }
+
+        [TestCase(-1,.004)]
+        [TestCase(1,.0016)]
+        public void ShiftedCornerStillRequiresOpeningAndModerateForce(int sign, double duration)
+        {
+            Open(Site(4,Shape.Flake(.2,.1,.3)));
+            driver.BladeProfile = (_,_,_) => Grip(Vector3.left*.0006f);
+            Pass(-.6f-sign*.08f,-.6f+sign*.08f,duration:duration);
+            Assert.That(Part(4).Path, Is.EqualTo(.2));
+            Assert.That(drives, Is.Empty);
+        }
+
+        [Test]
+        public void InvalidFlakeCenterDoesNotFallBackToTheAnchor()
+        {
+            Open(Site(4,Shape.Flake(.2,.1,.3)));
+            driver.BladeProfile = (_,_,_) => Grip(new Vector3(float.NaN,0,0));
+            Pass(-.08f,.08f,duration:.004);
+            Assert.That(drives, Is.Empty);
+            Assert.That(Part(4).Path, Is.EqualTo(.2));
+        }
+
+        [TestCase(1)]
+        [TestCase(9)]
+        public void FlakeOffsetDoesNotMoveOtherKinds(int kind)
+        {
+            Open(Site(4,kind == 1 ? Plug : Strand));
+            driver.BladeProfile = (_,_,_) => Grip(Vector3.left*.0006f);
+            Pass(-.68f,-.52f,duration:.004);
+            Assert.That(drives, Is.Empty);
+            Pass(-.08f,.08f,.1,.004);
+            Assert.That(drives, Is.Not.Empty);
+        }
+
         [TestCase(0)]
         [TestCase(30)]
         [TestCase(60)]
@@ -455,9 +507,21 @@ namespace Blackheads.Tests
             Assert.That(poses.Take(poses.Count-1).Any(p => !p.Valid), Is.True);
         }
 
+        [TestCase(6.125f,false)]
+        [TestCase(5.9f,true)]
+        public void GripMustStayConnectedToItsAnchorAcrossTheMask(float y, bool connected)
+        {
+            // Both the stroke and the anchor are clear. Only the segment between
+            // the grip and its anchor crosses cell (50,322) at y = 6.125 mm.
+            Open(Site(4,Shape.Flake(.2,.1,.3),.7f,y));
+            driver.BladeProfile = (_,_,_) => Grip(Vector3.left*.0012f);
+            Pass(-.58f,-.42f,duration:.004,y:y);
+            Assert.That(poses.Any(p => p.Valid && p.Speed > 0), Is.True);
+            Assert.That(Part(4).Path > .2, Is.EqualTo(connected));
+        }
+
         // Use the accepted F1 geometry without running the view or changing the scene.
-        // Control shapes only. The real F3 profile and its route proof belong to V1.
-        void OnFace(int blockedId)
+        void OnFace(int blockedId, Shape? special = null)
         {
             const string root = "Assets/Blackheads/Face/Variant02/";
             var profile = AssetDatabase.LoadAssetAtPath<CharacterProfile>(root+"Character.asset");
@@ -480,7 +544,7 @@ namespace Blackheads.Tests
                 var t = layout[i];
                 Assert.True(source.TryGetPoreZone(t.Id,out var zone));
                 var site = new Placement(t.Id,zone,new Anchor(t.Triangle,t.Weights),i,.0005f,
-                    layout.Support.SupportHash,t.Id == blockedId ? Deep : Plug);
+                    layout.Support.SupportHash,t.Id == blockedId ? special ?? Deep : Plug);
                 sites.Add(site);
                 targets.Add(site.Definition(gauges));
             }
@@ -488,6 +552,37 @@ namespace Blackheads.Tests
             Assert.That(Session.InitialCount, Is.EqualTo(22));
             driver.Bind(input,live,surface,camera,layout.Support);
             driver.Posed += poses.Add;
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void Face02FlakeUsesExportedGripAtHalfTravel(bool atCorner)
+        {
+            OnFace(4,Shape.Flake(.2,.25,.5));
+            var catalog = new Face.SkinCatalog(AssetDatabase.LoadAssetAtPath<TextAsset>(
+                "Assets/Blackheads/Face/Variant02/SkinShapes.json"),live.MeshVersion,surface.sharedMesh);
+            var grip = catalog.Grips(10).Single(g => g.Travel == .5);
+            var local = (grip.Left+grip.Right)*.5f;
+            Assert.That(local.x*1000, Is.EqualTo(-.626628f).Within(.0001f));
+            var tip = Enumerable.Range(0,live.Layout.Count).Select(i => live.Layout[i]).Single(t => t.Id == 4);
+            var right = Vector3.Cross(tip.Normal,Vector3.up).normalized;
+            var offset = Quaternion.LookRotation(tip.Normal,Vector3.Cross(tip.Normal,right))*local;
+            var key = Part(4).Key;
+            Session.Timeline.Push(.01,new Drive(key,Tool.Spatula,t:1,c:1,freeCorner:true),
+                new Mount(key,0,default,System.Numerics.Quaternion.Identity));
+            Session.Timeline.Push(.21,new Drive(key,Tool.Spatula,action:ActionKind.Release));
+            driver.AdvanceTo(1);
+            Assert.That(Part(4).Path, Is.EqualTo(.6).Within(1e-6));
+            poses.Clear();
+            driver.BladeProfile = (part,_,_) => part.Kind == 10 ? Grip(offset) : default;
+            var center = tip.Position + (atCorner ? Vector3.ProjectOnPlane(offset,tip.Normal) : default);
+            float x = center.x*1000+10;
+            Pass(x-.08f,x+.08f,2,.004,center.y*1000+10);
+            Assert.That(poses.Any(p => p.Valid && p.Blade.HasValue), Is.True);
+            Assert.That(poses.Any(p => p.Blade.HasValue && p.Points.Length > 2), Is.EqualTo(atCorner));
+            Assert.That(Part(4).Path > .600001, Is.EqualTo(atCorner));
+            Assert.That((Part(4).Key,Part(4).Owner), Is.EqualTo((key,Owner.Target)));
+            Assert.That(Session.Current.Mounts, Is.Empty);
         }
 
         [TestCase(1,false,false)]

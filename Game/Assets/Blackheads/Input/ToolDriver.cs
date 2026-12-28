@@ -22,6 +22,9 @@ namespace Blackheads.Gestures
         SupportQuery support;
         ToolPath path;
         LoopSession loop;
+        TissueStroke tissue;
+        TissueRustle rustle;
+        float tissueTravel, tissueSeconds;
         Vector2 offset;
         float gain = 1;
         double through, watermark;
@@ -31,6 +34,8 @@ namespace Blackheads.Gestures
         bool probe, restoreMerging, fixedCorrection;
         ScreenOrientation orientation;
 
+        public delegate bool BindCarrier(PartKey key, Vector2 sheetM, out Mount mount);
+        public BindCarrier TissueCarrier { get; set; }
         public event Action<ToolPose> Posed;
         public ToolPose? LastPose { get; private set; }
         public Snapshot Current => loop?.Current;
@@ -64,6 +69,9 @@ namespace Blackheads.Gestures
             this.character = character;
             support = new SupportQuery(rest, package);
             SetHandler(ToolCode.Loop, new LoopContact(input, rest, camera));
+            tissue = new TissueStroke(loop, rest, camera, input, support, package.Geometry);
+            SetHandler(ToolCode.Tissue, tissue);
+            loop.AudioStopped += SilenceTissue;
             RecordZone(character.ActiveZoneId);
         }
 
@@ -158,6 +166,10 @@ namespace Blackheads.Gestures
         }
 
         internal void Revoke(int id, double at) => path.Revoke(id, at);
+        internal void CompletePrefix(int id, Vector2 px, double at, bool ui)
+        {
+            if (!Changed && !Stale(at)) path.CompletePrefix(id, px, at, ui);
+        }
         internal void Cancel(double at) => path.Cancel(at);
         internal void Drain() => AdvanceTo(Math.Max(Now, input.Router.ContactTime));
 
@@ -167,6 +179,9 @@ namespace Blackheads.Gestures
             Record("gap", at);
             input.ClearPresses();
             input.Router.Reset(through);
+            path.BreakHistory(held, at);
+            travelStart = null;
+            tissue?.StopFlip();
             AdvanceTo(at);
         }
 
@@ -196,7 +211,12 @@ namespace Blackheads.Gestures
         {
             if (!input || advancing) return;
             advancing = true;
-            try { Advance(activeSeconds); }
+            tissueTravel = tissueSeconds = 0;
+            try
+            {
+                Advance(activeSeconds);
+                if (tissue != null) Friction();
+            }
             finally
             {
                 advancing = false;
@@ -241,6 +261,21 @@ namespace Blackheads.Gestures
                 Commit(at, cancel);
             }
             queue.RemoveRange(0, index);
+            if (queue.Count > 0 && held is Knot stroke && stroke.Tool == ToolCode.Tissue &&
+                handlers[stroke.Tool] == tissue && (queue[0].HasTravel || queue[0].Phase == Phase.Ended) &&
+                stroke.Points[0] != queue[0].Points[0] && activeSeconds > through &&
+                !SameStamp(activeSeconds, through) && !SameStamp(activeSeconds, queue[0].At))
+            {
+                var end = queue[0];
+                float t = (float)((activeSeconds - stroke.At) / (end.At - stroke.At));
+                var point = Vector2.Lerp(stroke.Points[0], end.Points[0], t);
+                var pixel = Vector2.Lerp(stroke.Contacts[0].Px, end.Contacts[0].Px, t);
+                var touch = new TouchSample(stroke.Contacts[0].Id, Phase.Moved, pixel, activeSeconds);
+                double measured = tissue.LastSample + (end.MeasuredAt - tissue.LastSample) * t;
+                Process(new Knot(stroke.Tool, stroke.View, new[] { touch }, new[] { point }, activeSeconds,
+                    Phase.Moved, measuredAt:measured), preview:true);
+                Commit(activeSeconds, false);
+            }
             // During replay, motion already recorded beyond this presentation frame is
             // not a hold. Keep the physical endpoints and visit each subdivision just once.
             if (queue.Count > 0 && held is Knot prior && prior.Tool == ToolCode.Loop &&
@@ -288,14 +323,31 @@ namespace Blackheads.Gestures
             }
         }
 
-        void Process(in Knot knot)
+        void Process(in Knot knot, bool preview = false)
         {
             bool cancel = knot.Phase == Phase.Canceled;
             bool ending = cancel || knot.Phase == Phase.Ended;
             var span = new ToolSpan(held?.At ?? knot.At, knot.At, held?.Contacts ?? Array.Empty<TouchSample>(),
-                knot.Contacts, knot.View, knot.Tool, cancel, knot.Points, character, support);
+                knot.Contacts, knot.View, knot.Tool, cancel, knot.Points, character, support, knot.Clipped,
+                preview, knot.MeasuredAt);
             var output = new ToolFrame();
             handlers[knot.Tool].Process(span, output);
+            bool cloth = tissue != null && handlers[knot.Tool] == tissue;
+            if (!cloth) tissue?.StopFlip();
+            if (cloth)
+            {
+                if (ending || output.Poses.Length == 0) SilenceTissue();
+                else if (output.Poses[0].Speed > 0)
+                {
+                    float elapsed = (float)(span.To - span.From);
+                    tissueTravel += output.Poses[0].Speed * elapsed;
+                    tissueSeconds += elapsed;
+                }
+                if (ending) poses.AddRange(output.Poses);
+                else if (output.Poses.Length == 0)
+                    poses.Add(new ToolPose(Current.Run, knot.At, knot.Tool, null, default, default, default,
+                        null, null, 0, 0, false));
+            }
             if (output.Reason != null) Record("miss", knot.At, zone: output.Reason);
             if (!probe && !cancel)
             {
@@ -334,7 +386,13 @@ namespace Blackheads.Gestures
         // K3 integrates each hold from its original knot and splits at every calculated deadline.
         void Commit(double at, bool cancel)
         {
+            int mounted = Current.Mounts.Count;
+            tissue?.Submit(TissueCarrier, closed ? through : -1);
             if (!probe) loop.Timeline.Flush(at, cancel ? at : null);
+            tissue?.Publish(poses, mounted);
+            if (cancel || input.Router.SelectedTool != ToolKind.Tissue || input.Router.Mode != GestureMode.Tool)
+                tissue?.StopFlip();
+            else if (poses.Count == 0 && tissue?.Flip(at) is ToolPose flip) poses.Add(flip);
             through = at;
             closed = true;
             foreach (var pose in poses)
@@ -345,6 +403,25 @@ namespace Blackheads.Gestures
                 Posed?.Invoke(published);
             }
             poses.Clear();
+        }
+
+        // A trailing display hold in the same frame must not silence its measured motion.
+        void Friction()
+        {
+            if (tissueTravel <= 0 || !loop.SoundEnabled) { SilenceTissue(); return; }
+            if (!rustle)
+            {
+                var voice = new GameObject("Tissue Rustle");
+                voice.transform.SetParent(transform, false);
+                rustle = voice.AddComponent<TissueRustle>();
+            }
+            rustle.Tick(tissueTravel, tissueSeconds, loop.SoundEnabled);
+        }
+
+        void SilenceTissue()
+        {
+            tissueTravel = tissueSeconds = 0;
+            if (rustle) rustle.Stop();
         }
 
         public bool Register(in LandingData landing)
@@ -392,6 +469,10 @@ namespace Blackheads.Gestures
             input.RemoveToolChoices();
             if (restoreMerging) InputSystem.settings.disableRedundantEventsMerging = false;
             handlers.Clear();
+            loop.AudioStopped -= SilenceTissue;
+            SilenceTissue();
+            tissue = null;
+            TissueCarrier = null;
             Posed = null;
             LastPose = null;
             travelStart = null;

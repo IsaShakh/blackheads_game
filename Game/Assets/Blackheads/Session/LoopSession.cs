@@ -18,7 +18,10 @@ namespace Blackheads.Session
         private readonly FeedbackWindow feedback = new();
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly List<(double At, Action Invoke)> pending = new();
-        private readonly HashSet<PartKey> pendingLandings = new();
+        private readonly Dictionary<PartKey, LandingData> pendingLandings = new();
+        // A measured stroke can cross L between two samples. These are candidates only,
+        // never ownership evidence. K3 still requires Landed at the actual pickup stamp.
+        public IEnumerable<LandingData> ScheduledLandings => pendingLandings.Values;
         private bool notifying, draining, restarted;
         private Action afterPublication;
         private LoopState active;
@@ -241,10 +244,10 @@ namespace Blackheads.Session
 
         public bool TryLand(in LandingData landing)
         {
-            if (!double.IsFinite(landing.At) || pendingLandings.Contains(landing.Key)) return false;
+            if (!double.IsFinite(landing.At) || pendingLandings.ContainsKey(landing.Key)) return false;
             if (notifying || timeline?.IsFuture(landing.At) == true)
             {
-                if (restarted || !Ledger.CanLand(landing) || !pendingLandings.Add(landing.Key)) return false;
+                if (restarted || !Ledger.CanLand(landing) || !pendingLandings.TryAdd(landing.Key, landing)) return false;
                 var copy = landing;
                 Defer(() =>
                 {

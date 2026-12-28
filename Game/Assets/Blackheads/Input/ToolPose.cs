@@ -49,13 +49,16 @@ namespace Blackheads.Gestures
         public readonly ViewSample View;
         public readonly ToolCode Tool;
         public readonly bool Cancel;
+        internal readonly bool VisiblePrefix, Preview;
+        internal readonly double MeasuredTo;
         public readonly Vector2[] WorkingPx;
         public readonly CharacterSession Character;
         public readonly SupportQuery Support;
 
         internal ToolSpan(double from, double to, TouchSample[] previous, TouchSample[] current,
             ViewSample view, ToolCode tool, bool cancel, Vector2[] workingPx,
-            CharacterSession character, SupportQuery support)
+            CharacterSession character, SupportQuery support, bool visiblePrefix = false,
+            bool preview = false, double? measuredTo = null)
         {
             From = from;
             To = to;
@@ -64,6 +67,9 @@ namespace Blackheads.Gestures
             View = view;
             Tool = tool;
             Cancel = cancel;
+            VisiblePrefix = visiblePrefix;
+            Preview = preview;
+            MeasuredTo = measuredTo ?? to;
             WorkingPx = workingPx;
             Character = character;
             Support = support;
@@ -79,13 +85,17 @@ namespace Blackheads.Gestures
         public readonly PartKey? Key;
         public readonly Vector3 Center, Normal, Tangent;
         public readonly Vector3[] Points;
+        // Tissue uses one outline (16 points starting on Right) per stamp. The remaining
+        // points correspond to these keys in K3 order. Factors: pressure, dx M, dy M, flip.
+        public readonly PartKey[] PickupKeys;
         public readonly float[] Factors;
         public readonly float Speed;
         public readonly int CarrierId;
         public readonly bool Valid;
 
         public ToolPose(long run, double at, ToolCode tool, PartKey? key, Vector3 center, Vector3 normal,
-            Vector3 tangent, Vector3[] points, float[] factors, float speed, int carrierId, bool valid)
+            Vector3 tangent, Vector3[] points, float[] factors, float speed, int carrierId, bool valid,
+            PartKey[] pickupKeys = null)
         {
             Run = run;
             At = at;
@@ -95,6 +105,7 @@ namespace Blackheads.Gestures
             Normal = normal;
             Tangent = tangent;
             Points = points ?? Array.Empty<Vector3>();
+            PickupKeys = pickupKeys ?? Array.Empty<PartKey>();
             Factors = factors ?? Array.Empty<float>();
             Speed = speed;
             CarrierId = carrierId;

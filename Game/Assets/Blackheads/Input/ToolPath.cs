@@ -16,13 +16,15 @@ namespace Blackheads.Gestures
             internal readonly TouchSample[] Contacts;
             internal readonly Vector2[] Points;
             internal readonly double At;
+            internal readonly double MeasuredAt;
             internal readonly Phase Phase;
             internal readonly bool Clipped;
             internal bool HasTravel => Phase == Phase.Moved || Clipped;
 
             internal Knot(ToolCode tool, ViewSample view, TouchSample[] contacts, Vector2[] points,
-                double at, Phase phase, bool clipped = false) => (Tool, View, Contacts, Points, At, Phase, Clipped) =
-                (tool, view, contacts, points, at, phase, clipped);
+                double at, Phase phase, bool clipped = false, double? measuredAt = null) =>
+                (Tool, View, Contacts, Points, At, Phase, Clipped, MeasuredAt) =
+                (tool, view, contacts, points, at, phase, clipped, measuredAt ?? at);
 
             internal Knot Cancelled()
             {
@@ -85,16 +87,20 @@ namespace Blackheads.Gestures
                 visible = Mathf.Min(visible, button);
                 lost = true;
             }
+            double? measured = null;
             if (lost)
             {
-                // A cancellation still carries the visible prefix, never an off-screen Ended.
+                // Preserve both clocks. Geometry sees the measured crossing, while a
+                // late stroke can commit only in the open interval after the last hold.
                 px = Vector2.Lerp(old.Px, px, visible);
-                at = Math.Max(closed, confirmed + (at - confirmed) * visible);
+                measured = confirmed + (at - confirmed) * visible;
+                double from = tool == ToolCode.Tissue ? Math.Max(confirmed, closed) : confirmed;
+                at = Math.Max(closed, from + (at - from) * visible);
                 phase = Phase.Canceled;
             }
             touches[index] = new TouchSample(id, phase, px, at);
             confirmed = at;
-            if (tool != ToolCode.Fingers || touches.Count == 2) Save(at, phase, lost);
+            if (tool != ToolCode.Fingers || touches.Count == 2) Save(at, phase, lost, measured);
             if (phase is Phase.Ended or Phase.Canceled) touches.Clear();
             return !lost;
         }
@@ -107,14 +113,35 @@ namespace Blackheads.Gestures
             return Mathf.Clamp01(t);
         }
 
-        void Save(double at, Phase phase, bool clipped = false)
+        void Save(double at, Phase phase, bool clipped = false, double? measured = null)
         {
             var points = new Vector2[touches.Count];
             for (int i = 0; i < points.Length; i++) points[i] = Frozen.WorkingPoint(starts[i], touches[i].Px);
-            Pending.Add(new Knot(tool, Frozen, touches.ToArray(), points, at, phase, clipped));
+            Pending.Add(new Knot(tool, Frozen, touches.ToArray(), points, at, phase, clipped, measured));
         }
 
         internal void HoldThrough(double at) => closed = at;
+
+        // A button can arrive before the last Moved in one input batch. Only a
+        // measured movement on that very boundary may complete its visible prefix.
+        internal void CompletePrefix(int id, Vector2 px, double at, bool ui)
+        {
+            if (Active || tool != ToolCode.Tissue || Pending.Count == 0) return;
+            var stop = Pending[^1];
+            if (stop.Phase != Phase.Canceled || stop.Clipped || stop.Contacts[0].Id != id ||
+                !ToolDriver.SameStamp(at, stop.At)) return;
+            Pending.RemoveAt(Pending.Count - 1);
+            touches.Add(stop.Contacts[0]);
+            if (Continue(id, Phase.Moved, px, at, ui)) Cancel(at);
+        }
+
+        internal void BreakHistory(Knot? last, double at)
+        {
+            // Ended may already be queued, leaving touches empty at the gap.
+            int next = Pending.FindIndex(k => k.Phase == Phase.Began && k.At > at);
+            Pending.RemoveRange(0, next < 0 ? Pending.Count : next);
+            if (last.HasValue) Pending.Insert(0, last.Value.Cancelled());
+        }
 
         internal void Cancel(double at)
         {

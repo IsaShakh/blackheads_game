@@ -42,6 +42,26 @@ namespace Blackheads.Session
             return hits;
         }
 
+        // Inclusive interval inside a swept sphere. Use double precision at the tangent
+        // so a short or zero-length stroke has the same edge as the diagnostic sweep.
+        public static bool Interval(Vector3 from, Vector3 to, Vector3 point, float radius,
+            out double enter, out double exit)
+        {
+            enter = 0;
+            exit = 1;
+            var segment = new Segment(from, to, radius);
+            if (!segment.Touches(point)) return false;
+            double x = (double)to.X - from.X, y = (double)to.Y - from.Y, z = (double)to.Z - from.Z;
+            double length = x*x + y*y + z*z;
+            if (length == 0) return true;
+            double a = (double)point.X - from.X, b = (double)point.Y - from.Y, c = (double)point.Z - from.Z;
+            double along = a*x + b*y + c*z;
+            double half = Math.Sqrt(Math.Max(0, along*along - length*(a*a + b*b + c*c - (double)radius*radius)));
+            enter = Math.Clamp((along-half)/length, 0, 1);
+            exit = Math.Clamp((along+half)/length, 0, 1);
+            return true;
+        }
+
         // Shared geometry for detached plug diagnostics and part-aware session pickup.
         internal readonly struct Segment
         {

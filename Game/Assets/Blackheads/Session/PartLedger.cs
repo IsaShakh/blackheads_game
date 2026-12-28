@@ -161,13 +161,27 @@ namespace Blackheads.Session
         public readonly EventKind Event;
         public readonly Mount? Mount;
         internal readonly bool OpenOnDetach;
+        internal readonly ToolCode? Tool;
+
+        internal bool ConflictsWith(in PartChange other) => OpenOnDetach != other.OpenOnDetach ||
+            Event != other.Event || After.Owner != other.After.Owner || !Nullable.Equals(Mount, other.Mount);
 
         public PartChange(PartState before, Owner destination, Mount? mount = null)
             : this(before, destination, mount, false) { }
 
-        internal PartChange(PartState before, Owner destination, Mount? mount, bool openOnDetach)
+        internal PartChange(PartState before, Owner destination, Mount? mount, bool openOnDetach, ToolCode? tool = null)
         {
             Before = before;
+            Tool = tool ?? destination switch
+            {
+                Owner.Tissue => ToolCode.Tissue,
+                Owner.Tray => ToolCode.Spatula,
+                Owner.Reservoir => ToolCode.Vacuum,
+                Owner.Strip => ToolCode.Strip,
+                Owner.Jaws => ToolCode.Tweezers,
+                Owner.InFlight when before.Owner == Owner.Jaws => ToolCode.Tweezers,
+                _ => null
+            };
             OpenOnDetach = openOnDetach && destination == Owner.Jaws;
             After = before.Transfer(destination, mount?.CarrierId ?? 0);
             Mount = mount;
@@ -178,6 +192,7 @@ namespace Blackheads.Session
         internal PartChange(PartState before)
         {
             Before = before;
+            Tool = ToolCode.VidalNeedle;
             OpenOnDetach = false;
             After = new PartState(before.Key, before.Kind, before.Origin, volume: before.Volume,
                 path: before.Path, accessB: true, limitPending: before.LimitPending);
@@ -400,7 +415,7 @@ namespace Blackheads.Session
             landings[data.Key] = data;
             parts[i] = before.Transfer(Owner.Landed);
             snapshot = null;
-            if (before.Owner == Owner.InFlight) Record(EventKind.Landed, before.Owner, parts[i]);
+            if (before.Owner == Owner.InFlight) Record(EventKind.Landed, before, parts[i]);
             else sequence++;
             return true;
         }
@@ -462,19 +477,19 @@ namespace Blackheads.Session
             if (IsLoose(after.Owner)) LooseCount++;
 
             if (change.Event == EventKind.AccessConfirmed)
-                Record(change.Event, before.Owner, after);
+                Record(change.Event, before, after, change.Tool);
             else if (before.Linked)
             {
                 if (--links[before.Key.Id] == 0)
                 {
                     Score++;
-                    Record(EventKind.Detached, before.Owner, after);
-                    if (Score == first.Count) Record(EventKind.Completed, before.Owner, after);
+                    Record(EventKind.Detached, before, after, change.Tool);
+                    if (Score == first.Count) Record(EventKind.Completed, before, after, change.Tool);
                 }
-                else Record(EventKind.PartReleased, before.Owner, after);
+                else Record(EventKind.PartReleased, before, after, change.Tool);
             }
             else if (change.Event == EventKind.FlightStarted)
-                Record(EventKind.FlightStarted, before.Owner, after);
+                Record(EventKind.FlightStarted, before, after, change.Tool);
 
             if (change.Mount.HasValue)
             {
@@ -482,13 +497,13 @@ namespace Blackheads.Session
                 slots.TryGetValue(carrier, out int slot);
                 mounts.Add(change.Mount.Value.AtSlot(slot));
                 slots[carrier] = slot + 1;
-                Record(EventKind.Collected, before.Owner, after);
+                Record(EventKind.Collected, before, after, change.Tool);
             }
             return true;
         }
 
-        void Record(EventKind kind, Owner before, in PartState state) =>
+        void Record(EventKind kind, in PartState before, in PartState state, ToolCode? tool = null) =>
             transitions.Add(new Transition(++sequence, At, kind, before, state, Score,
-                mounts.Count, first.Count - Score, LooseCount));
+                mounts.Count, first.Count - Score, LooseCount, tool));
     }
 }

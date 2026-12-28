@@ -8,18 +8,21 @@ namespace Blackheads.Session
         public readonly double At;
         public readonly PartKey Key;
         public readonly EventKind Event;
+        public readonly ToolCode? Tool;
         public readonly Owner Before, After;
-        public readonly PartState State;
+        public readonly PartState Previous, State;
         public readonly int Score, CollectedCount, RemainingCount, LooseCount;
 
-        internal Transition(long sequence, double at, EventKind kind, Owner before, PartState state,
-            int score, int collected, int remaining, int loose)
+        internal Transition(long sequence, double at, EventKind kind, PartState before, PartState state,
+            int score, int collected, int remaining, int loose, ToolCode? tool)
         {
             Sequence = sequence;
             At = at;
             Key = state.Key;
             Event = kind;
-            Before = before;
+            Tool = tool;
+            Previous = before;
+            Before = before.Owner;
             After = state.Owner;
             State = state;
             Score = score;
@@ -36,6 +39,8 @@ namespace Blackheads.Session
     {
         public readonly SessionEventKind Kind;
         public readonly long ElapsedMilliseconds;
+        public readonly double At;
+        public readonly long Sequence;
         public readonly PartKey Key;
         public readonly int InitialCount, Score, CollectedCount, LooseCount;
         public int PoreId => Key.Id;
@@ -46,6 +51,8 @@ namespace Blackheads.Session
         {
             Kind = kind;
             ElapsedMilliseconds = elapsedMilliseconds;
+            At = transition.At;
+            Sequence = transition.Sequence;
             Key = transition.Key;
             InitialCount = initialCount;
             Score = transition.Score;

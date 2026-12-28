@@ -89,7 +89,7 @@ namespace Blackheads.Session
         private long closed = -1;
         private bool stopped, flushing;
         internal bool HasHistory { get; private set; }
-        internal double ActiveSeconds => Math.Max(0, closed) / Hz;
+        public double ActiveSeconds => Math.Max(0, closed) / Hz;
         public event Action<DriveTrace> DriveRecorded;
         public event Action<double> Cancelled;
 

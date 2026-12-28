@@ -12,24 +12,24 @@ using Tool = Blackheads.Session.ToolCode;
 
 namespace Blackheads.Tests
 {
-    public sealed class RouteValidatorTests : IPathProbe
+    public abstract class RouteFixture : IPathProbe
     {
         Mesh mesh;
-        MeshCollider surface;
-        Camera camera;
+        protected MeshCollider surface;
+        protected Camera camera;
         Texture2D mask;
         CharacterProfile profile;
         TextAsset bindings, support, eligibility;
-        CharacterSession live;
-        GestureRouter router;
-        string version;
-        ScrapeLimits limits;
-        static readonly Anchor Tip = new(0, new Vector3(.5f, .25f, .25f));
-        static readonly Anchor Other = new(0, new Vector3(.25f, .25f, .5f));
-        static readonly Shape Plug = new(.001, .5, false, .0008);
-        static readonly Shape Closed = Shape.Closed(.001, .5, .002, .1, .3);
-        static readonly Shape Macro = Shape.Macro(.001, .5, .002, .1, .3, .5, 2, .2, .4);
-        static readonly Shape Pair = Shape.Bundle(new[] { .003, .003, .003, .003, .003 }, .0005, .0001,
+        protected CharacterSession live;
+        protected GestureRouter router;
+        protected string version;
+        protected ScrapeLimits limits;
+        protected static readonly Anchor Tip = new(0, new Vector3(.5f, .25f, .25f));
+        protected static readonly Anchor Other = new(0, new Vector3(.25f, .25f, .5f));
+        protected static readonly Shape Plug = new(.001, .5, false, .0008);
+        protected static readonly Shape Closed = Shape.Closed(.001, .5, .002, .1, .3);
+        protected static readonly Shape Macro = Shape.Macro(.001, .5, .002, .1, .3, .5, 2, .2, .4);
+        protected static readonly Shape Pair = Shape.Bundle(new[] { .003, .003, .003, .003, .003 }, .0005, .0001,
             new StrandGroup(.4, .001, .2, .3, 0, 1), new StrandGroup(.6, .001, .2, .4, 2, 3, 4));
 
         [SetUp]
@@ -100,8 +100,8 @@ namespace Blackheads.Tests
                 Object.DestroyImmediate(asset);
         }
 
-        Func<PartState, Snapshot, bool> blocked;
-        bool hidden;
+        protected Func<PartState, Snapshot, bool> blocked;
+        protected bool hidden;
 
         // Model only the tool input. The validator must check coverage and actually run K1–K5.
         public bool Replay(in RouteStep step, in PartState part, Snapshot state, out Drive drive, out Mount? mount)
@@ -120,7 +120,7 @@ namespace Blackheads.Tests
             return blocked == null || !blocked(part, state);
         }
 
-        Footprint Patch(Anchor a, bool pair = false, bool outside = false)
+        protected Footprint Patch(Anchor a, bool pair = false, bool outside = false)
         {
             Vector3 p = mesh.vertices[0]*a.Weights.x + mesh.vertices[1]*a.Weights.y + mesh.vertices[2]*a.Weights.z;
             Vector3 d = Vector3.right * (outside ? .1f : .001f);
@@ -129,7 +129,7 @@ namespace Blackheads.Tests
             return new Footprint(a, pair ? new[] { Box(p-d), Box(p+d) } : new[] { Box(outside ? p+d : p) }, .0001f);
         }
 
-        RouteStep Step(Tool tool, double seconds = 2, int part = 0, Anchor? at = null,
+        protected RouteStep Step(Tool tool, double seconds = 2, int part = 0, Anchor? at = null,
             bool one = false, bool outside = false, bool seat = true)
         {
             var a = at ?? Tip;
@@ -137,12 +137,16 @@ namespace Blackheads.Tests
             return new RouteStep(tool, part, seconds, camera, Patch(a, pair, outside), seat ? Patch(a) : null);
         }
 
-        Placement Target(Shape shape, params RouteStep[] steps) => new(4, "nose", Tip, 1, .0005f,
+        protected Placement Target(Shape shape, params RouteStep[] steps) => new(4, "nose", Tip, 1, .0005f,
             version, shape, new Route(4, steps));
 
-        Validation Start(params Placement[] sites) =>
+        protected Validation Start(params Placement[] sites) =>
             profile.TryStart(surface, router, sites, limits, .0002f, this, ref live);
 
+    }
+
+    public sealed class RouteValidatorTests : RouteFixture
+    {
         void Reject(Placement target)
         {
             var previous = live;

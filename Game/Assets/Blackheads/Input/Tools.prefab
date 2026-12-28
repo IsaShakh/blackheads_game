@@ -10,6 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 6960781956880683297}
   - component: {fileID: 5569484862912437216}
+  - component: {fileID: 5569484862912437217}
   m_Layer: 0
   m_Name: Tools
   m_TagString: Untagged
@@ -49,6 +50,18 @@ MonoBehaviour:
   cameraButton: {fileID: 5182981547987293890}
   toolButton: {fileID: 4311774125465801055}
   safeAreaPanel: {fileID: 6404661572900961845}
+--- !u!114 &5569484862912437217
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 622593647622318417}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1e602033da9647178f89cae3c9ea2258, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Blackheads.Input::Blackheads.Gestures.ToolDriver
 --- !u!1 &2004502110303944268
 GameObject:
   m_ObjectHideFlags: 0

@@ -1,0 +1,146 @@
+using System;
+using System.Collections.Generic;
+using Blackheads.Session;
+using UnityEngine;
+using Phase = UnityEngine.InputSystem.TouchPhase;
+
+namespace Blackheads.Gestures
+{
+    // Keep ownership and the frozen projection at input time, even across a skipped display frame.
+    internal sealed class ToolPath
+    {
+        internal readonly struct Knot
+        {
+            internal readonly ToolCode Tool;
+            internal readonly ViewSample View;
+            internal readonly TouchSample[] Contacts;
+            internal readonly Vector2[] Points;
+            internal readonly double At;
+            internal readonly Phase Phase;
+
+            internal Knot(ToolCode tool, ViewSample view, TouchSample[] contacts, Vector2[] points,
+                double at, Phase phase) => (Tool, View, Contacts, Points, At, Phase) =
+                (tool, view, contacts, points, at, phase);
+
+            internal Knot Cancelled()
+            {
+                var contacts = (TouchSample[])Contacts.Clone();
+                for (int i = 0; i < contacts.Length; i++)
+                    contacts[i] = new TouchSample(contacts[i].Id, Phase.Canceled, contacts[i].Px, At);
+                return new Knot(Tool, View, contacts, Points, At, Phase.Canceled);
+            }
+        }
+
+        readonly GestureInput input;
+        readonly List<TouchSample> touches = new(2);
+        readonly Vector2[] starts = new Vector2[2];
+        internal readonly List<Knot> Pending = new();
+        internal ViewSample Frozen { get; private set; }
+        internal bool Active => touches.Count != 0;
+        ToolCode tool;
+        double confirmed;
+
+        internal ToolPath(GestureInput input) => this.input = input;
+
+        internal bool Begin(ToolCode code, int id, Vector2 px, double at, ViewSample view)
+        {
+            if (!Active)
+            {
+                Frozen = view;
+                tool = code;
+            }
+            if (!Frozen.Equals(view) || !Inside(px) || !Inside(px + Frozen.OffsetPx) ||
+                input.BlockingUi(px) || input.BlockingUi(px + Frozen.OffsetPx)) return false;
+            starts[touches.Count] = px;
+            touches.Add(new TouchSample(id, Phase.Began, px, at));
+            confirmed = at;
+            if (tool != ToolCode.Fingers || touches.Count == 2) Save(at, Phase.Began);
+            return true;
+        }
+
+        bool Inside(Vector2 p) => Frozen.Rect.Contains(p) && Frozen.SafeArea.Contains(p);
+
+        internal bool Continue(int id, Phase phase, Vector2 px, double at, bool ui)
+        {
+            if (!Active) return false;
+            int index = touches[0].Id == id ? 0 : 1;
+            var old = touches[index];
+            var start = starts[index];
+            var a = Frozen.WorkingPoint(start, old.Px);
+            var b = Frozen.WorkingPoint(start, px);
+            float visible = 1;
+            bool lost = !Inside(px) || !Inside(b) || ui;
+            if (lost)
+            {
+                visible = Mathf.Min(Exit(Frozen.Rect, old.Px, px), Exit(Frozen.SafeArea, old.Px, px),
+                    Exit(Frozen.Rect, a, b), Exit(Frozen.SafeArea, a, b));
+            }
+            float button = input.FirstButton(a, b);
+            if (a != old.Px || b != px) button = Mathf.Min(button, input.FirstButton(old.Px, px));
+            if (button <= 1)
+            {
+                visible = Mathf.Min(visible, button);
+                lost = true;
+            }
+            if (lost)
+            {
+                // A cancellation still carries the visible prefix, never an off-screen Ended.
+                px = Vector2.Lerp(old.Px, px, visible);
+                at = confirmed + (at - confirmed) * visible;
+                phase = Phase.Canceled;
+            }
+            touches[index] = new TouchSample(id, phase, px, at);
+            confirmed = at;
+            if (tool != ToolCode.Fingers || touches.Count == 2) Save(at, phase);
+            if (phase is Phase.Ended or Phase.Canceled) touches.Clear();
+            return !lost;
+        }
+
+        static float Exit(Rect rect, Vector2 a, Vector2 b)
+        {
+            float t = 1;
+            if (b.x != a.x) t = Mathf.Min(t, ((b.x > a.x ? rect.xMax : rect.xMin) - a.x) / (b.x - a.x));
+            if (b.y != a.y) t = Mathf.Min(t, ((b.y > a.y ? rect.yMax : rect.yMin) - a.y) / (b.y - a.y));
+            return Mathf.Clamp01(t);
+        }
+
+        void Save(double at, Phase phase)
+        {
+            var points = new Vector2[touches.Count];
+            for (int i = 0; i < points.Length; i++) points[i] = Frozen.WorkingPoint(starts[i], touches[i].Px);
+            Pending.Add(new Knot(tool, Frozen, touches.ToArray(), points, at, phase));
+        }
+
+        internal void HoldThrough(double at)
+        {
+            if (Active) confirmed = Math.Max(confirmed, at);
+        }
+
+        internal void Cancel(double at)
+        {
+            if (Active && (tool != ToolCode.Fingers || touches.Count == 2))
+            {
+                Save(Math.Max(confirmed, at), Phase.Canceled);
+                Pending[^1] = Pending[^1].Cancelled();
+            }
+            touches.Clear();
+            Revoke(null, at);
+        }
+
+        internal void Revoke(int? id, double at)
+        {
+            for (int i = Pending.Count - 1; i >= 0; i--)
+            {
+                var knot = Pending[i];
+                if (!ToolDriver.SameStamp(knot.At, at)) break;
+                if (knot.Phase != Phase.Ended) continue;
+                foreach (var touch in knot.Contacts)
+                    if (!id.HasValue || touch.Id == id)
+                    {
+                        Pending[i] = knot.Cancelled();
+                        break;
+                    }
+            }
+        }
+    }
+}

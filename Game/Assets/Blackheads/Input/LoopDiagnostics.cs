@@ -16,6 +16,7 @@ namespace Blackheads.Gestures
         private LoopSession session;
         private PerformanceRun performance;
         private EpisodeLog episode;
+        private GestureInput source;
 
         public EpisodeLog BeginEpisode(string caseId, string profile, string sha, CharacterSession character = null,
             string parameters = "")
@@ -23,11 +24,12 @@ namespace Blackheads.Gestures
             if (!isActiveAndEnabled || performance != null)
                 throw new System.InvalidOperationException("Capture an episode separately from performance measurement.");
             EndEpisode();
-            return episode = new EpisodeLog(session, caseId, profile, sha, character: character, parameters: parameters);
+            return source.Capture = episode = new EpisodeLog(session, caseId, profile, sha, character: character, parameters: parameters);
         }
 
         public void EndEpisode()
         {
+            if (source && source.Capture == episode) source.Capture = null;
             episode?.Dispose();
             episode = null;
         }
@@ -56,6 +58,7 @@ namespace Blackheads.Gestures
             root.anchorMin = root.anchorMax = root.pivot = new Vector2(0.5f, 1);
             root.gameObject.SetActive(false);
             var diagnostics = root.gameObject.AddComponent<LoopDiagnostics>();
+            diagnostics.source = input;
             diagnostics.session = session;
             diagnostics.PerformanceConfig = Resources.Load<TextAsset>("BlackheadsPerformance")?.text;
             diagnostics.router = input.Router;

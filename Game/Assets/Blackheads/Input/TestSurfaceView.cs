@@ -1,17 +1,17 @@
 using Blackheads.Session;
 using UnityEngine;
-using UnityEngine.InputSystem;
 using Phase = UnityEngine.InputSystem.TouchPhase;
 
 namespace Blackheads.Gestures
 {
     // Only the calibration scene owns this camera. The shared scene provides its own view.
     [RequireComponent(typeof(GestureInput))]
-    public sealed class TestSurfaceView : MonoBehaviour
+    public sealed class TestSurfaceView : MonoBehaviour, IToolHandler
     {
         [SerializeField] private Camera view;
         [SerializeField] private Collider surface;
         [SerializeField] private Transform marker;
+        [SerializeField] private Transform[] probeAnchors;
         [SerializeField, Range(2f, 4.5f), Tooltip("Радиус подбора на сфере в мм. Действует со следующего касания.")]
         private float tissueRadiusMm = 4f;
 
@@ -31,7 +31,7 @@ namespace Blackheads.Gestures
         private float tissueTravel;
         private Vector3? previousContact;
         private Vector2 previousScreen;
-        private InputSettings changedSettings;
+        private ToolDriver driver;
         public LoopSession Session => loop.Session;
         public LoopResult LastStep => Session.LastStep;
         public float Alignment => loop.Alignment;
@@ -43,7 +43,9 @@ namespace Blackheads.Gestures
             GetComponent<GestureInput>().ResetInput();
             StopTissue();
             HideMarker();
+            driver.Unbind();
             loop.Restart();
+            ConnectProbe();
             GetComponent<LoopFeedback>().Bind(Session);
             diagnostics.Bind(Session);
         }
@@ -60,8 +62,7 @@ namespace Blackheads.Gestures
             distance = Vector3.Distance(view.transform.position, pivot);
             var input = GetComponent<GestureInput>();
             router = input.Router;
-            input.AddToolChoice(ToolKind.Loop, "Петля");
-            input.AddToolChoice(ToolKind.Tissue, "Салфетка");
+            driver = GetComponent<ToolDriver>();
             diagnostics = LoopDiagnostics.Attach(input, Session);
         }
 
@@ -75,13 +76,7 @@ namespace Blackheads.Gestures
 
         private void OnEnable()
         {
-            // Touchscreen can merge consecutive moves before EnhancedTouch sees a turn or a miss.
-            var settings = InputSystem.settings;
-            if (!settings.disableRedundantEventsMerging)
-            {
-                changedSettings = settings;
-                settings.disableRedundantEventsMerging = true;
-            }
+            ConnectProbe();
             router.Rotate += Orbit;
             router.Zoom += Zoom;
             router.Focus += Focus;
@@ -90,8 +85,7 @@ namespace Blackheads.Gestures
 
         private void OnDisable()
         {
-            if (changedSettings) changedSettings.disableRedundantEventsMerging = false;
-            changedSettings = null;
+            if (driver) driver.Unbind();
             StopTissue();
             loop.Release();
             router.Rotate -= Orbit;
@@ -100,6 +94,48 @@ namespace Blackheads.Gestures
             router.ToolContact -= Mark;
             zoomRatio = 1f;
             HideMarker();
+        }
+
+        private void ConnectProbe()
+        {
+            driver.BindProbe(GetComponent<GestureInput>(), Session, surface.transform, view, this);
+            driver.Posed += ShowProbe;
+        }
+
+        // Calibration only. Use the same authored supports as TestLoop and never change the score.
+        public void Process(in ToolSpan span, ToolFrame output)
+        {
+            if (span.Cancel || !view || !surface || !marker) return;
+            var points = new Vector3[span.WorkingPx.Length];
+            Vector3 normal = default;
+            bool valid = true;
+            for (int i = 0; i < points.Length; i++)
+            {
+                if (!Hit(span.WorkingPx[i], out var hit)) { valid = false; break; }
+                points[i] = hit.point - surface.transform.position;
+                normal += hit.normal;
+            }
+            Vector3 center = (points[0] + points[^1]) * .5f;
+            normal.Normalize();
+            var tangent = Vector3.Cross(view.transform.up, normal).normalized;
+            PartKey? key = null;
+            if (valid)
+            {
+                for (int i = 0; i < probeAnchors.Length; i++)
+                    if (Vector3.Distance(probeAnchors[i].position, center + surface.transform.position) <= .006f)
+                        key = new PartKey(Session.Current.Run, i + 1, 0);
+            }
+            else output.Reason = "outside";
+            output.Poses = new[] { new ToolPose(Session.Current.Run, span.To, span.Tool, key, center,
+                normal, tangent, points, null, 0, 0, valid) };
+        }
+
+        private void ShowProbe(ToolPose pose)
+        {
+            if (!marker || !surface || !pose.Valid) { HideMarker(); return; }
+            marker.position = surface.transform.position + pose.Center;
+            tissueOutline.gameObject.SetActive(false);
+            marker.gameObject.SetActive(true);
         }
 
         private void OnApplicationFocus(bool focused)
@@ -133,6 +169,7 @@ namespace Blackheads.Gestures
 
         private void Update()
         {
+            driver.AdvanceTo(driver.Now);
             loop.Tick(Time.deltaTime);
             rustle.Tick(tissueTravel, Time.deltaTime, Session.SoundEnabled);
             tissueTravel = 0;

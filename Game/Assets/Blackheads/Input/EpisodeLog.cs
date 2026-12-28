@@ -125,6 +125,31 @@ namespace Blackheads.Gestures
                     HapticsEnabled = cue.HapticsEnabled, Sound = cue.Sound });
         }
 
+        internal void WriteInput(string kind, double at, GestureRouter router, in ViewSample view,
+            in TouchSample touch, string detail)
+        {
+            Append(new Gesture {
+                type = kind, run = session.Current.Run, At = at, detail = detail,
+                arrival = touch.Arrival == 0 ? Time.realtimeSinceStartupAsDouble : touch.Arrival,
+                id = touch.Id, phase = touch.Phase.ToString(), px = touch.Px, ui = touch.Ui, passive = touch.Passive,
+                mode = router.Mode.ToString(), tool = router.SelectedTool.ToString(), view = view.View,
+                projection = view.Projection, headToWorld = view.HeadToWorld, rect = view.Rect,
+                safeArea = view.SafeArea, dpi = view.Dpi, offsetPx = view.OffsetPx, gain = view.Gain
+            });
+        }
+
+        [Serializable] sealed class Gesture : Entry
+        {
+            public string mode, tool, phase, detail;
+            public double arrival;
+            public int id;
+            public bool ui, passive;
+            public Vector2 px, offsetPx;
+            public Matrix4x4 view, projection, headToWorld;
+            public Rect rect, safeArea;
+            public float dpi, gain;
+        }
+
         void Append(Entry row)
         {
             if (disposed || Incomplete) return;

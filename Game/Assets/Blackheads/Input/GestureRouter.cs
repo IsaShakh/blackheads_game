@@ -6,12 +6,12 @@ using Phase = UnityEngine.InputSystem.TouchPhase;
 namespace Blackheads.Gestures
 {
     public enum GestureMode { Camera, Tool }
-    public enum ToolKind { Loop, Tissue, Spatula, Vacuum }
+    public enum ToolKind { Loop = 0, Tissue = 1, Spatula = 2, Vacuum = 3, Tweezers, Strip, Fingers, VidalNeedle }
 
     /// <summary>Routes screen-space input. Time is monotonic, in seconds.</summary>
     public sealed class GestureRouter
     {
-        private enum State { Idle, Drag, Pinch, Contact, WaitForRelease }
+        private enum State { Idle, Drag, Pinch, Contact, Pair, WaitForRelease }
 
         private const double MaxTapTime = 0.3;
         private readonly HashSet<int> held = new();
@@ -27,6 +27,10 @@ namespace Blackheads.Gestures
         public GestureMode Mode { get; private set; }
         public ToolKind SelectedTool { get; private set; } = ToolKind.Loop;
         internal event Action SelectionChanged;
+        internal ToolDriver Driver { get; set; }
+        private bool Routed => Driver && Driver.Routes(SelectedTool);
+        private bool Working => state == State.Contact || state == State.Pair;
+        private double Now => Math.Max(ContactTime, Driver ? Driver.Now : 0);
         public event Action<Vector2> Rotate;
         public event Action<float> Zoom;
         public event Action<Vector2> Focus;
@@ -38,39 +42,50 @@ namespace Blackheads.Gestures
         internal Action<int, Phase, Vector2> SpatulaContact { get; set; }
         internal Action<int, Phase, Vector2> VacuumContact { get; set; }
         internal double ContactTime { get; private set; }
+        internal void StartClock(double at) => ContactTime = at;
         private Action<int, Phase, Vector2> Contact => SelectedTool switch
         {
             ToolKind.Vacuum => VacuumContact,
             ToolKind.Spatula => SpatulaContact,
             ToolKind.Tissue when TissueContact != null => TissueContact,
-            _ => ToolContact
+            ToolKind.Loop or ToolKind.Tissue => ToolContact,
+            _ => null
         };
 
         public GestureRouter(float tapRadiusPixels = 16f) => tapRadius = tapRadiusPixels;
 
-        public void SetMode(GestureMode mode)
+        public void SetMode(GestureMode mode) => SetMode(mode, Now);
+
+        internal void SetMode(GestureMode mode, double at)
         {
             if (mode == Mode) return;
-            Cancel();
+            Cancel(at);
             Mode = mode;
+            Driver?.Record("mode", at);
             SelectionChanged?.Invoke();
         }
 
-        public void SelectTool(ToolKind tool)
+        public void SelectTool(ToolKind tool) => SelectTool(tool, Now);
+
+        internal void SelectTool(ToolKind tool, double at)
         {
+            if (tool < ToolKind.Loop || tool > ToolKind.VidalNeedle) throw new ArgumentOutOfRangeException(nameof(tool));
             if (tool == SelectedTool) return;
             // Deliver Canceled while the subscriber still sees the old tool.
-            if (Mode == GestureMode.Tool) Cancel();
+            if (Mode == GestureMode.Tool) Cancel(at);
             SelectedTool = tool;
+            Driver?.Record("tool", at);
             SelectionChanged?.Invoke();
         }
 
         // Focus loss or device reset can discard the matching finger-up events.
-        public void Reset()
+        public void Reset() => Reset(Now);
+
+        internal void Reset(double at)
         {
             held.Clear();
             passiveUi.Clear();
-            Cancel();
+            Cancel(at);
         }
 
         // Diagnostics do not interrupt a gesture, but cannot bypass a pending release.
@@ -83,6 +98,20 @@ namespace Blackheads.Gestures
         public void Handle(int id, Phase phase, Vector2 position, double time, bool overUi = false)
         {
             ContactTime = time;
+            if (phase == Phase.Canceled) Driver?.Revoke(id, time);
+            if (held.Contains(id) && phase is Phase.Moved or Phase.Ended)
+            {
+                if (Working && Routed)
+                {
+                    if (!Driver.Continue(id, phase, position, time, overUi))
+                    {
+                        if (phase == Phase.Ended) held.Remove(id);
+                        Wait();
+                        return;
+                    }
+                }
+                else if (overUi && Working) Cancel(time);
+            }
             switch (phase)
             {
                 case Phase.Began:
@@ -95,7 +124,7 @@ namespace Blackheads.Gestures
                 case Phase.Canceled:
                     if (passiveUi.Remove(id)) return;
                     if (!held.Remove(id)) return;
-                    if (phase == Phase.Canceled) Cancel();
+                    if (phase == Phase.Canceled) Cancel(time);
                     else End(id, position, time);
                     break;
             }
@@ -105,9 +134,17 @@ namespace Blackheads.Gestures
         {
             // UI fingers still count towards the all-fingers-released barrier.
             if (state == State.WaitForRelease) return;
-            if (overUi || state == State.Contact || state == State.Pinch)
+            if (overUi || state == State.Pair || state == State.Pinch ||
+                state == State.Contact && (SelectedTool != ToolKind.Fingers || !Routed))
             {
-                Cancel();
+                Cancel(time);
+                return;
+            }
+
+            if (state == State.Contact)
+            {
+                if (Driver.Begin(SelectedTool, id, point, time)) state = State.Pair;
+                else Cancel(time);
                 return;
             }
 
@@ -124,7 +161,9 @@ namespace Blackheads.Gestures
             startTime = time;
             dragging = false;
             state = Mode == GestureMode.Camera ? State.Drag : State.Contact;
-            if (state == State.Contact) Contact?.Invoke(id, Phase.Began, point);
+            if (state != State.Contact) return;
+            if (!Routed) Contact?.Invoke(id, Phase.Began, point);
+            else if (!Driver.Begin(SelectedTool, id, point, time)) Cancel(time);
         }
 
         private void Move(int id, Vector2 point)
@@ -134,7 +173,7 @@ namespace Blackheads.Gestures
             {
                 case State.Contact:
                     primary = point;
-                    Contact?.Invoke(id, Phase.Moved, point);
+                    if (!Routed) Contact?.Invoke(id, Phase.Moved, point);
                     break;
                 case State.Drag:
                     primary = point;
@@ -157,7 +196,7 @@ namespace Blackheads.Gestures
         {
             var ended = state;
             state = held.Count == 0 ? State.Idle : State.WaitForRelease;
-            if (ended == State.Contact)
+            if (ended == State.Contact && !Routed)
                 Contact?.Invoke(id, Phase.Ended, point);
 
             if (ended != State.Drag) return;
@@ -179,17 +218,29 @@ namespace Blackheads.Gestures
             }
         }
 
-        internal void Cancel()
+        internal void Cancel() => Cancel(Now);
+
+        internal void Cancel(double at)
+        {
+            bool legacy = Working && !Routed;
+            Driver?.Cancel(at);
+            Wait();
+            if (legacy)
+            {
+                ContactTime = at;
+                Contact?.Invoke(primaryId, Phase.Canceled, primary);
+            }
+        }
+
+        private void Wait()
         {
             if (passiveUi.Count > 0)
             {
                 held.UnionWith(passiveUi);
                 passiveUi.Clear();
             }
-            bool active = state == State.Contact;
             state = held.Count == 0 ? State.Idle : State.WaitForRelease;
             lastTapTime = double.NegativeInfinity;
-            if (active) Contact?.Invoke(primaryId, Phase.Canceled, primary);
         }
     }
 }

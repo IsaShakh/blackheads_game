@@ -49,14 +49,26 @@ namespace Blackheads.Face
     public sealed partial class LoopView : IToolView
     {
         ToolDriver driver;
-        ToolPose? pendingPose;
+        TissueView cloth;
+        CarrierSlots carriers;
+        System.Func<bool> reopen;
+        ToolPose? loopContact;
+        bool rimDirty;
+        internal SkinParts Parts { get; private set; }
+        internal SkinSite Site(int id) => carriers.Site(id);
+        internal float PlacementRadius(int id) => carriers?.Radius(id) ?? 0;
         FaceOrbit orbit;
         public ToolPresentation Presentation { get; private set; }
         public string ProfileError { get; private set; }
         Vector2? correction;
         float gain = 1;
 
-        public bool TryOpenTools(CharacterProfile source)
+        public bool TryOpenTools(CharacterProfile source) =>
+            TryOpenTools(source,null,System.Array.Empty<Placement>(),default,0,null);
+
+        // Explicit K7 input for a reviewed layout. The launch profile still has no targets.
+        internal bool TryOpenTools(CharacterProfile source,SkinCatalog catalog,Placement[] sites,
+            ScrapeLimits limits,float gap,IPathProbe probe)
         {
             if (!tools) return false;
             if (!source || !input.TryGetComponent<ToolDriver>(out var nextDriver))
@@ -64,16 +76,40 @@ namespace Blackheads.Face
             if (!surface.transform.localToWorldMatrix.Equals(transform.localToWorldMatrix))
                 return Refuse(0,"Положение головы и коллайдера различается");
 
-            var next = Character;
-            var result = source.TryStart(surface,input.Router,System.Array.Empty<Placement>(),default,0,null,ref next);
-            if (!result.Valid) return Refuse(result.Id,result.Reason);
-            var cameraPath = new FaceOrbit(this,next);
-            if (cameraPath.Count == 0) return Refuse(0,"Нет видимых опор");
+            if (sites == null || sites.Length != 0 && (catalog == null || rim == null))
+                return Refuse(0,"Нет комплекта форм");
+            CharacterSession next = null;
+            SkinParts parts = null;
+            FaceOrbit cameraPath;
+            if (sites.Length == 0)
+            {
+                var result = source.TryStart(surface,input.Router,sites,limits,gap,probe,ref next);
+                if (!result.Valid) return Refuse(result.Id,result.Reason);
+                cameraPath = new FaceOrbit(this,next);
+                if (cameraPath.Count == 0) return Refuse(0,"Нет видимых опор");
+            }
+            else
+            {
+                sites = (Placement[])sites.Clone();
+                if (!PrepareSkin(source,catalog,sites,limits,gap,probe,out parts,out cameraPath)) return false;
+                next = parts.Session;
+            }
 
             // Nothing in the active scene is replaced until both the profile and views are valid.
             var previous = orbit;
             bool resume = previous != null && next.Layout.Support.SupportHash == Layout.Support.SupportHash;
             Disconnect();
+            ReleaseParts();
+            Parts = parts;
+            if (parts != null)
+            {
+                // Disposing the previous F3 field restores its material switches.
+                skin.SetFloat("_Part",7);
+                hair.SetFloat("_Part",7);
+                carriers = new CarrierSlots(this,catalog,sites);
+                parts.Receiver = carriers.Receive;
+                reopen = () => TryOpenTools(source,catalog,sites,limits,gap,probe);
+            }
             driver = nextDriver;
             toolsProfile = source;
             Character = next;
@@ -93,6 +129,66 @@ namespace Blackheads.Face
             return true;
         }
 
+        MeshFilter skinFilter, fuzzFilter;
+        Mesh originalFuzz;
+        float skinMode, fuzzMode;
+
+        // SkinParts binds the display and vellus copies as a pair. Always build from the
+        // originals, including on restart. A failed validation leaves the live pair in place.
+        bool PrepareSkin(CharacterProfile source,SkinCatalog catalog,Placement[] sites,ScrapeLimits limits,
+            float gap,IPathProbe probe,out SkinParts next,out FaceOrbit cameraPath)
+        {
+            next = null;
+            cameraPath = null;
+            if (Parts == null)
+            {
+                skinFilter = SkinFilter();
+                fuzzFilter = fibres.GetComponent<MeshFilter>();
+                originalFuzz = fuzzFilter.sharedMesh;
+                skinMode = skin.GetFloat("_Part");
+                fuzzMode = hair.GetFloat("_Part");
+            }
+            var oldSkin = skinFilter.sharedMesh;
+            var oldFuzz = fuzzFilter.sharedMesh;
+            float oldSkinMode = skin.GetFloat("_Part"), oldFuzzMode = hair.GetFloat("_Part");
+            bool accepted = false;
+            try
+            {
+                skinFilter.sharedMesh = display;
+                fuzzFilter.sharedMesh = originalFuzz;
+                skin.SetFloat("_Part",skinMode);
+                hair.SetFloat("_Part",fuzzMode);
+                var result = SkinParts.TryCreate(this,catalog,source,input.Router,sites,limits,gap,probe,out next);
+                if (!result.Valid) return Refuse(result.Id,result.Reason);
+                cameraPath = new FaceOrbit(this,next.Session);
+                if (cameraPath.Count == 0) return Refuse(0,"Нет видимых опор");
+                accepted = true;
+                return true;
+            }
+            catch (System.IO.InvalidDataException e) { return Refuse(0,e.Message); }
+            finally
+            {
+                if (!accepted)
+                {
+                    next?.Dispose();
+                    skinFilter.sharedMesh = oldSkin;
+                    fuzzFilter.sharedMesh = oldFuzz;
+                    skin.SetFloat("_Part",oldSkinMode);
+                    hair.SetFloat("_Part",oldFuzzMode);
+                }
+            }
+        }
+
+        void ReleaseParts()
+        {
+            reopen = null;
+            carriers = null;
+            if (Parts == null) return;
+            Parts.Receiver = null;
+            Parts.Dispose();
+            Parts = null;
+        }
+
         void ConnectTools()
         {
             // Unbind inside Posed completes after the entire batch. TickTools retries
@@ -102,7 +198,14 @@ namespace Blackheads.Face
             input.Router.Reset();
             driver.Bind(input,Character,surface,view,Layout.Support);
             if (correction.HasValue) driver.SetCorrection(correction.Value,gain);
+            if (cloth) cloth.InitializeCarrier();
+            driver.TissueCarrier = BindCloth;
+            driver.BladeCarrier = BindTray;
+            if (Parts != null) driver.BladeProfile = Parts.BladeProfile;
             driver.Posed += Present;
+            Session.GroupCommitted -= Committed;
+            Session.GroupCommitted += Committed;
+            carriers?.Observe(driver.Current,driver,Session.Timeline.ActiveSeconds);
             Presentation.Restore(driver.Current);
             Presentation.View = driver.View;
             if (driver.LastPose is ToolPose pose) Present(pose);
@@ -118,6 +221,36 @@ namespace Blackheads.Face
             Presentation.View = driver.View;
         }
 
+        void Committed(Snapshot current)
+        {
+            if (current.Run != Session.Current.Run || driver.Current?.Run != current.Run) return;
+            carriers?.Observe(current,driver);
+        }
+
+        TissueView Cloth
+        {
+            get
+            {
+                if (!cloth)
+                {
+                    cloth = GetComponent<TissueView>();
+                    cloth.InitializeCarrier();
+                }
+                return cloth;
+            }
+        }
+
+        SpatulaView Tray => Blade ??= new SpatulaView(this,input.Router,rim,metal,hair);
+
+        bool BindCloth(PartKey key,Vector2 point,out Mount mount)
+        {
+            mount = default;
+            return connected && key.Run == Session.Current.Run && Cloth.BindCarrier(key,point,out mount);
+        }
+
+        Mount? BindTray(PartKey key) =>
+            connected && key.Run == Session.Current.Run ? Tray.BladeCarrier(key) : null;
+
         void Present(ToolPose pose)
         {
             // GestureInput may drain the last cancellation after the scene camera is gone.
@@ -128,6 +261,7 @@ namespace Blackheads.Face
 
         void DisconnectTools()
         {
+            Session.GroupCommitted -= Committed;
             if (zoneLabel) zoneLabel.transform.parent.gameObject.SetActive(false);
             if (driver)
             {
@@ -145,12 +279,28 @@ namespace Blackheads.Face
             return true;
         }
 
-        void IToolView.Apply(in ToolPose pose, in Snapshot current) => pendingPose = pose;
+        void IToolView.Apply(in ToolPose pose, in Snapshot current)
+        {
+            // Consume each section synchronously, including breaks and the last section
+            // of a released stroke. Only tessellation waits for the render tick.
+            if (pose.Tool == ToolCode.Loop || loopContact.HasValue)
+            {
+                loopContact = pose.Valid && pose.Tool == ToolCode.Loop ? pose : null;
+                rimDirty = true;
+            }
+            if (pose.Tool == ToolCode.Tissue) Cloth.Apply(pose,current);
+            if (pose.Tool == ToolCode.Spatula) Tray.Apply(pose,current);
+            carriers?.Apply(pose);
+        }
 
         void IToolView.Clear(long run)
         {
             if (Presentation.Current?.Run != run) return;
-            pendingPose = null;
+            loopContact = null;
+            rimDirty = false;
+            if (cloth) cloth.Clear(run);
+            Blade?.Clear(run);
+            carriers?.Hide(run);
             touching = wire.enabled = false;
             Pressure = 0;
             point = axis = default;
@@ -160,7 +310,7 @@ namespace Blackheads.Face
         void TickTools(float seconds)
         {
             UpdateProfileControls();
-            if (!driver || !driver.isActiveAndEnabled)
+            if (!driver || !driver.isActiveAndEnabled || !view || !surface)
             {
                 if (Presentation.LastPose.HasValue) Presentation.Hide();
                 return;
@@ -176,14 +326,26 @@ namespace Blackheads.Face
             else orbit.Stop();
             Presentation.View = driver.View;
             Presentation.Restore(driver.Current);
-            if (pendingPose is not ToolPose pose) return;
-            pendingPose = null;
-            // Reuse the accepted rim for surface contact. No picking, correction or Session.Step here.
-            point = pose.Center;
-            axis = pose.Normal;
-            touching = wire.enabled = pose.Valid && pose.Tool == ToolCode.Loop && rim.Fit(point,axis);
-            Pressure = touching && pose.Factors.Length > 2 ? pose.Factors[2] : 0;
-            Draw();
+            bool selected = input.Router.Mode == GestureMode.Tool;
+            var tool = input.Router.SelectedTool;
+            if (!selected || tool != ToolKind.Loop) loopContact = null;
+            if (rimDirty || touching && !loopContact.HasValue)
+            {
+                touching = loopContact is ToolPose pose && rim.Fit(pose);
+                wire.enabled = touching;
+                point = loopContact?.Center ?? default;
+                axis = loopContact?.Normal ?? default;
+                Pressure = touching ? loopContact.Value.Factors[2] : 0;
+                rimDirty = false;
+                Draw();
+            }
+
+            carriers?.Retry(driver);
+            var snapshot = driver.Current;
+            double active = Session.Timeline.ActiveSeconds;
+            if (cloth) cloth.Advance(seconds,active,selected && tool == ToolKind.Tissue,snapshot);
+            Blade?.Advance(seconds,active,selected && tool == ToolKind.Spatula,snapshot);
+            carriers?.Render(snapshot,active,cloth,Blade);
         }
 
         Text errorLabel, zoneLabel;

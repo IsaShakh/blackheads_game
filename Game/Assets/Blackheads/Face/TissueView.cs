@@ -1,4 +1,5 @@
 using Blackheads.Gestures;
+using Blackheads.Session;
 using UnityEngine;
 using Unity.Mathematics;
 
@@ -21,6 +22,10 @@ namespace Blackheads.Face
         Material material;
         internal TissueSheet Sheet { get; private set; }
         internal TissueTransfer Transfer { get; private set; }
+        TissueMounts mounts;
+        ToolPose contact;
+        double began, ended;
+        float flip, resumedPressure;
         internal const float Radius = .0035f;
         Vector3 centre;
         Quaternion orientation;
@@ -48,8 +53,13 @@ namespace Blackheads.Face
             tissue = input.GetComponentInChildren<TissueInput>(true);
             if (!tissue) tissue = TissueInput.Attach(input,loop.Session,loop.transform,surface,loop.Camera,radiusMeters);
             loop.AttachBlade();
-            Sheet = new TissueSheet(sheet,surface.sharedMesh,loop.Count);
+            CreateSheet(loop.Count);
             Transfer = new TissueTransfer(loop,Sheet,surface,tissue);
+        }
+
+        void CreateSheet(int capacity)
+        {
+            Sheet = new TissueSheet(sheet,surface.sharedMesh,capacity);
             var obj = new GameObject(Sheet.Mesh.name);
             obj.transform.SetParent(transform,false);
             obj.AddComponent<MeshFilter>().sharedMesh = Sheet.Mesh;
@@ -58,6 +68,117 @@ namespace Blackheads.Face
             material = new Material(cotton);
             cloth.sharedMaterial = material;
             SetMarker();
+        }
+
+        // ToolsV2 drives this disabled component explicitly. Never attach a
+        // second gesture listener or change the camera used for sampling.
+        internal void InitializeCarrier()
+        {
+            var current = loop.Session.Current;
+            if (mounts?.Run == current.Run) return;
+            if (mounts != null) Clear(mounts.Run);
+            if (Sheet != null && (Transfer != null || Sheet.job.plugs.Length < current.Parts.Count))
+                DisposeCopies();
+            surface = loop.Rest;
+            // Four slots minimum selects the indexed, per-vertex shadow pass.
+            if (Sheet == null) CreateSheet(Mathf.Max(4,current.Parts.Count));
+            mounts = new TissueMounts(loop,Sheet,current.Run);
+        }
+
+        internal bool BindCarrier(PartKey key,Vector2 sheetM,out Mount mount)
+        {
+            mount = default;
+            const float limit = Radius + 1e-8f; // Same round-off as TissueStroke.TryPickup.
+            return mounts != null && key.Run == mounts.Run && sheetM.sqrMagnitude <= limit*limit &&
+                TryBind(sheetM,out var anchor) && mounts.TryBind(key,sheetM,anchor,out mount);
+        }
+
+        internal void Apply(in ToolPose pose,in Snapshot current)
+        {
+            if (pose.Tool != ToolCode.Tissue || pose.Run != current.Run || mounts?.Run != pose.Run) return;
+            if (!pose.Valid)
+            {
+                if (pose.Factors.Length == 4 && pose.Factors[3] > 0) flip = pose.Factors[3];
+                // Ended publishes its last contact and an empty pose at the
+                // same stamp. Only a subsequent Flip sustains the inspection.
+                else if (contact.Valid && System.Math.Abs(contact.At-pose.At) <= 1e-9) ended = pose.At;
+                else Hide();
+                return;
+            }
+            if (pose.Points.Length != 16+pose.PickupKeys.Length || pose.Factors.Length != 4) { Hide(); return; }
+            if (!contact.Valid || ended >= 0 || flip > 0)
+            {
+                mounts.Finish();
+                // A close new stroke during the first peel can keep the
+                // existing compression. A turned pad has to enter again.
+                bool resume = Visible && lift < .05f && (pose.Center-centre).sqrMagnitude < .008f*.008f;
+                began = pose.At-(resume ? .18 : 0);
+                resumedPressure = resume ? pressure : 0;
+                ended = -1;
+                flip = 0;
+                drift = default;
+            }
+            else
+            {
+                float step = Mathf.Max(.0001f,(float)(pose.At-contact.At));
+                var motion = new Vector2(pose.Factors[1],pose.Factors[2]);
+                var speed = Vector2.ClampMagnitude(motion/(.023f*step),1);
+                drift = Vector2.Lerp(drift,speed,1-Mathf.Exp(-step/.056f));
+            }
+            contact = pose;
+            mounts.Accept(pose,current,began+.18);
+        }
+
+        internal void Advance(float dt,double active,bool selected,Snapshot current)
+        {
+            if (mounts?.Run != current.Run) return;
+            if (!selected || (ended >= 0 && active > ended+1e-9 && flip == 0) || flip >= 1)
+            {
+                Hide();
+                return;
+            }
+            if (!contact.Valid) return;
+            if (marker != showRegistration) SetMarker();
+            bool moving = mounts.Moving(current);
+            var waypoint = mounts.Prepare(current,active);
+            var pose = waypoint ?? contact;
+            var rotation = Quaternion.LookRotation(-pose.Normal,Vector3.Cross(pose.Tangent,pose.Normal));
+            bool refresh = !Visible || !centre.Equals(pose.Center) || !orientation.Equals(rotation);
+            cloth.enabled = true;
+            centre = pose.Center;
+            orientation = rotation;
+            arrival = (float)(active-began);
+            float f = waypoint.HasValue || flip == 0 ? 0 : 48+136*flip;
+            if (f > 0) drift *= Mathf.Exp(-dt/.065f);
+            if (drift.sqrMagnitude < 1e-6f) drift = default;
+            float press = Mathf.Max(pose.Factors[0],resumedPressure*(1-Ease(.3f,.56f,arrival)));
+            pressure = press*(1-Ease(48,64,f));
+            lift = 4.5f*Mathf.Max(1-Ease(0,.12f,arrival),Ease(55,73,f));
+            if (f < 73) lift = Mathf.Max(lift,mounts.Clearance(current,centre));
+            // T3 clips individual sectors near a fold. A narrower supported
+            // patch leaves more curl in the free hem, never another pickup.
+            float width = 0;
+            for (int i = 0; i < 16; ++i) width += Vector3.Distance(pose.Center,pose.Points[i]);
+            float curl = .35f*Mathf.Clamp01(1-width/(16*Radius));
+            ref var job = ref Sheet.job;
+            if (!moving && !refresh && f == 0 && !job.free && arrival >= .18f &&
+                math.lengthsq(job.approach) == 0 && math.lengthsq(job.velocity) == 0 &&
+                drift == Vector2.zero && pressure == job.pressure && lift == job.lift && curl == job.peel) return;
+            Draw(refresh,Mathf.Max(curl,press*Ease(48,58,f))*(1-Ease(58,73,f)),f);
+        }
+
+        internal Pose? ResolveCarrier(in Mount mount,SkinSite site,PartState part,Snapshot current) =>
+            Visible && mounts?.Run == current.Run && site.Id == part.Key.Id && part.Owner == Owner.Tissue &&
+            part.Key.Equals(mount.Key) ? mounts.Resolve(mount) : null;
+
+        internal void Clear(long run)
+        {
+            if (mounts?.Run != run) return;
+            Hide();
+            mounts.Clear();
+            mounts = null;
+            centre = default;
+            orientation = Quaternion.identity;
         }
 
         void SetMarker()
@@ -76,7 +197,7 @@ namespace Blackheads.Face
 
         internal void Tick(float dt)
         {
-            if (Sheet == null) return;
+            if (Transfer == null) return;
             if (marker != showRegistration) SetMarker();
             bool landed = tissue && Transfer.Register();
             if (!tissue || !tissue.isActiveAndEnabled || !input.isActiveAndEnabled ||
@@ -241,7 +362,16 @@ namespace Blackheads.Face
                 job.rotation = new float3x3(rotation*Vector3.right,rotation*Vector3.back,rotation*Vector3.up);
                 job.origin += height*job.axis + (1.6f*Ease(73,88,f)-9.5f*turn+.85f*settle)*job.right
                     + 2.2f*turn*job.up;
-                if (loop.Character != null)
+                if (mounts != null)
+                {
+                    // The T3 camera stays fixed. Centre the inspection on
+                    // the sampled ray instead of moving the camera to the pad.
+                    var eye = transform.InverseTransformPoint(loop.Camera.transform.position);
+                    var towards = (eye-centre).normalized;
+                    var aim = Vector3.Slerp((Vector3)job.axis,towards,rise);
+                    job.origin = job.centre + (float3)(height*aim + 1000*ExitOffset(f));
+                }
+                else if (loop.Character != null)
                 {
                     // Bring the airborne sheet down into the approved cheek
                     // band before rotating it towards the portrait camera.
@@ -251,7 +381,7 @@ namespace Blackheads.Face
                 job.frame = Mathf.Clamp(f-73,0,72);
             }
             Sheet.Upload();
-            if (Transfer.Count > 0) Transfer.Show(material);
+            if (Transfer != null && Transfer.Count > 0) Transfer.Show(material);
             loop.TissueShadow(centre,(1-Ease(0,7,lift))*(1-Ease(73,92,f))*(1-enter));
         }
 
@@ -263,6 +393,14 @@ namespace Blackheads.Face
 
         void Hide(bool interrupt = true)
         {
+            if (mounts != null)
+            {
+                mounts.Finish();
+                contact = default;
+                resumedPressure = flip = 0;
+                began = ended = -1;
+                drift = default;
+            }
             interruption = 0;
             if (interrupt && Transfer != null && (Visible || Transfer.Pending)) Transfer.Hide();
             if (!Visible) return;
@@ -271,8 +409,11 @@ namespace Blackheads.Face
             if (loop && loop.Camera)
             {
                 loop.TissueShadow(default,0);
-                if (inspecting) loop.InspectTissue(default,0);
-                loop.Camera.nearClipPlane = nearClip;
+                if (Transfer != null)
+                {
+                    if (inspecting) loop.InspectTissue(default,0);
+                    loop.Camera.nearClipPlane = nearClip;
+                }
             }
             inspecting = false;
         }
@@ -286,7 +427,8 @@ namespace Blackheads.Face
         {
             Hide();
             if (Sheet == null) return;
-            Transfer.Disconnect();
+            Transfer?.Disconnect();
+            mounts = null;
             Sheet.Dispose();
             Sheet = null;
             Transfer = null;

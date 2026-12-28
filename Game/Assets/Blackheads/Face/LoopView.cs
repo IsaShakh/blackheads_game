@@ -293,7 +293,7 @@ namespace Blackheads.Face
 
         void OnDestroy()
         {
-            if (tools) RemoveProfileControls();
+            if (tools) { ReleaseParts(); RemoveProfileControls(); }
             DisposeCopies();
         }
         internal void DisposeCopies()
@@ -568,7 +568,12 @@ namespace Blackheads.Face
         [ContextMenu("Restart dense session")]
         public void RestartSession()
         {
-            if (tools) { TryOpenTools(toolsProfile); return; }
+            if (tools)
+            {
+                if (reopen == null) TryOpenTools(toolsProfile);
+                else reopen();
+                return;
+            }
             if (Layout == null || restarting || Session == null) return;
             input.Router.Reset();
             Release();
@@ -602,12 +607,14 @@ namespace Blackheads.Face
             if (!Application.isPlaying) { tissue.Initialize(); return; }
             BindSession();
             // TissueInput owns the router callback until OnDestroy.
+            long run = Session.Current.Run;
             restarting = true;
             StartCoroutine(Reattach());
 
             System.Collections.IEnumerator Reattach()
             {
                 yield return null;
+                if (Session.Current.Run != run) yield break;
                 tissue.Initialize();
                 restarting = false;
             }

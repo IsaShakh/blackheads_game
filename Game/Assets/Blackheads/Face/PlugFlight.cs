@@ -1,4 +1,6 @@
+using Blackheads.Session;
 using UnityEngine;
+using V3 = System.Numerics.Vector3;
 
 namespace Blackheads.Face
 {
@@ -57,5 +59,90 @@ namespace Blackheads.Face
         }
 
         static float Out(float t) => 1-(1-t)*(1-t)*(1-t);
+    }
+
+    // One trajectory per released key. Only the session can confirm the proposed
+    // landing. Sampling the visual pose never advances a clock or changes an owner.
+    internal sealed class PartFlight
+    {
+        const double Duration = 14d/60;
+        readonly double start;
+        readonly Pose first, rest;
+        readonly Vector3 lift;
+        internal LandingData Seat { get; }
+
+        PartFlight(SkinSite site,PartState part,double start,in LandingData seat)
+        {
+            this.start = start;
+            Seat = seat;
+            first = First(site,part);
+            rest = Rest(site,part,seat);
+            lift = (site.Normal+Local(seat.Normal)).normalized * Mathf.Max(.00055f,.65f*(float)site.Data.landingRadiusM);
+        }
+
+        internal static bool TryPlan(LoopView loop,SkinSite site,PartState part,Snapshot current,double start,
+            out PartFlight flight)
+        {
+            flight = null;
+            if (!loop || !loop.Rest || !loop.Camera || loop.Layout?.Support == null ||
+                current == null || site == null || !site.Active || part.Kind != site.Kind ||
+                part.Owner != Owner.InFlight || part.Key.Id != site.Id || part.Key.Run != current.Run ||
+                !double.IsFinite(start) || start < 0 ||
+                !PartLanding.Find(loop,site,part.Key,current,start+Duration,out var seat)) return false;
+            flight = new PartFlight(site,part,start,seat);
+            return true;
+        }
+
+        internal Pose Evaluate(double active)
+        {
+            if (active <= start) return first;
+            if (active >= Seat.At) return rest;
+            float t = (float)((active-start)/(Seat.At-start));
+            // Lift before tilting, finish the turn by frame 10/14, then lose the
+            // remaining motion at the support. Both position derivatives vanish at L.
+            float tilt = Mathf.SmoothStep(0,1,1.4f*t);
+            float slide = Mathf.SmoothStep(0,1,t);
+            float arc = 6.75f*t*(1-t)*(1-t);
+            return new Pose(Vector3.Lerp(first.position,rest.position,slide)+arc*lift,
+                Quaternion.Slerp(first.rotation,rest.rotation,tilt));
+        }
+
+        internal static Pose First(SkinSite site,PartState part)
+        {
+            var root = site.Position;
+            if (site.Kind == 5 && part.Owner == Owner.InFlight)
+                root += site.Normal*(SkinRelief.ExitM(site,part)+(float)site.Data.bridgeLengthM);
+            return new Pose(root,site.Rotation);
+        }
+
+        static Vector3 Local(V3 v) => new(v.X,v.Y,v.Z);
+
+        // +Z is the exit axis of F3, +X the long axis of its landing outline.
+        // Lay curved strands in the tangent plane and preserve the flake's two sides.
+        internal static Quaternion Orientation(SkinSite site,PartState part,Vector3 normal,Vector3 tangent)
+        {
+            if (site.Kind == 10) return Quaternion.LookRotation(normal,Vector3.Cross(normal,tangent));
+            if (site.Kind == 6) return Quaternion.LookRotation(tangent,Vector3.Cross(tangent,normal));
+            if (site.Kind == 1 || site.Kind == 8 && part.Key.Part == 0)
+                return Quaternion.LookRotation(tangent,-normal);
+            var side = Quaternion.LookRotation(tangent,normal);
+            if (site.Kind != 9) return side;
+            var bend = Local(part.Bend);
+            float angle = Mathf.Atan2(Vector3.Dot(bend,site.Down),Vector3.Dot(bend,site.Right));
+            return side*Quaternion.AngleAxis(-angle*Mathf.Rad2Deg,Vector3.forward);
+        }
+
+        internal static Pose Rest(SkinSite site,PartState part,in LandingData seat)
+        {
+            var point = Local(seat.PointM);
+            var normal = Local(seat.Normal);
+            var tangent = Local(seat.Tangent);
+            var rotation = Orientation(site,part,normal,tangent);
+            // K6 retains the anchor on the rest mesh and checks the whole supporting
+            // plane at the height of the highest patch. Reuse it even on re-entry.
+            float rise = Mathf.Max(0,Vector3.Dot(Local(seat.FootprintM[0])-point,normal));
+            var offset = PoreMotion.LandingOffset(site,part);
+            return new Pose(point+normal*(rise+.000004f)-rotation*offset,rotation);
+        }
     }
 }

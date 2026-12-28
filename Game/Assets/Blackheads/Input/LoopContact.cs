@@ -17,6 +17,7 @@ namespace Blackheads.Gestures
         PartKey? captured;
         double since;
         float alignment;
+        Vector2 lastPixel;
         bool detached;
 
         public LoopContact(GestureInput input, MeshCollider rest, Camera camera) =>
@@ -57,7 +58,12 @@ namespace Blackheads.Gestures
             var old = captured;
             var previous = seat;
             float priorAim = alignment;
-            if (!TrySeat(span, out string reason))
+            var pixel = span.WorkingPx[0];
+            bool valid = TrySeat(span, pixel, out var next, out var nextKey, out float aim, out string reason);
+            if (old.HasValue && (!valid || !Nullable.Equals(old, nextKey)) &&
+                span.Current[0].Phase == Phase.Moved && span.To > span.From && pixel != lastPixel)
+                LocateBreak(span, old.Value, output);
+            if (!valid)
             {
                 output.Reason = reason;
                 if (old.HasValue) output.Drives = new[] { Lost(old.Value) };
@@ -67,6 +73,10 @@ namespace Blackheads.Gestures
                 return;
             }
 
+            seat = next;
+            captured = nextKey;
+            alignment = aim;
+            lastPixel = pixel;
             float speed = previous == null || span.To <= span.From ? 0 :
                 (float)(Vector3.Distance(previous.Center.Position, seat.Center.Position) / (span.To - span.From));
             bool changed = previous == null || !Nullable.Equals(old, captured);
@@ -116,34 +126,73 @@ namespace Blackheads.Gestures
             return pose;
         }
 
-        bool TrySeat(in ToolSpan span, out string reason)
+        // Refine loss before the endpoint reaches K3. A deadline inside the final
+        // unsupported fraction of a short movement must not produce an extraction.
+        void LocateBreak(in ToolSpan span, PartKey key, ToolFrame output)
         {
+            double duration = span.To - span.From;
+            double low = 0, high = 1;
+            var edge = seat;
+            float edgeAim = alignment;
+            while ((high - low) * duration > 1e-9)
+            {
+                double mid = (low + high) * .5;
+                Vector2 pixel = Vector2.Lerp(lastPixel, span.WorkingPx[0], (float)mid);
+                if (TrySeat(span, pixel, out var sample, out var selected, out float aim, out _) &&
+                    selected.HasValue && selected.Value.Equals(key))
+                {
+                    low = mid;
+                    edge = sample;
+                    edgeAim = aim;
+                }
+                else high = mid;
+            }
+            output.LostAt = Math.Min(span.To, Math.Max(span.From + 1e-9, span.From + duration * high));
+            if (low <= 0) return;
+            float speed = (float)(Vector3.Distance(seat.Center.Position, edge.Center.Position) / (duration * low));
+            output.Travel = Press(key, .5f * (alignment + edgeAim), speed, span.From - since);
+        }
+
+        bool TrySeat(in ToolSpan span, Vector2 pixel, out LoopSupport next, out PartKey? selected,
+            out float aim, out string reason)
+        {
+            next = seat;
+            selected = captured;
+            aim = alignment;
             reason = "support";
             if (!rest || !rest.enabled || !camera || rest.sharedMesh != span.Character.Layout.RestMesh) return false;
+            // The camera may have moved after input collection but before this batch ran.
+            // Never project an old screen coordinate through a different view or head transform.
+            if (!camera.worldToCameraMatrix.Equals(span.View.View) ||
+                !camera.projectionMatrix.Equals(span.View.Projection) || !camera.pixelRect.Equals(span.View.Rect) ||
+                !rest.transform.localToWorldMatrix.Equals(span.View.HeadToWorld))
+            {
+                reason = "view";
+                return false;
+            }
             if (span.Current[0].Phase == Phase.Stationary) return seat != null && seat.Clear(span.View);
-            var ray = camera.ScreenPointToRay(span.WorkingPx[0]);
+            var ray = camera.ScreenPointToRay(pixel);
             if (!rest.Raycast(ray, out var contact, camera.farClipPlane)) return false;
             var layout = span.Character.Layout;
             var mesh = layout.Support.Geometry;
             var raw = LoopSupport.Resolve(mesh, contact);
             var center = raw;
-            alignment = 0;
+            aim = 0;
             if (layout.PickLoop(raw, captured, span.Character.Loop, span.Support, camera,
                 out var target, out var key, out float distance))
             {
-                alignment = 1 - Mathf.SmoothStep(0, 1, distance / HoldRadiusM);
-                var point = Vector3.Lerp(raw.Position, target.Position, alignment);
-                var axis = Vector3.Slerp(raw.Normal, target.Normal, alignment);
+                aim = 1 - Mathf.SmoothStep(0, 1, distance / HoldRadiusM);
+                var point = Vector3.Lerp(raw.Position, target.Position, aim);
+                var axis = Vector3.Slerp(raw.Normal, target.Normal, aim);
                 if (!LoopSupport.Project(rest, mesh, point, axis, out center) ||
                     !span.Support.TryDistance(raw, center, camera, out _)) return false;
-                captured = key;
+                selected = key;
             }
-            else captured = null;
+            else selected = null;
 
-            var next = new LoopSupport(rest, camera, input, mesh, center);
+            next = new LoopSupport(rest, camera, input, mesh, center);
             if (!next.Seat(span.Support, seat, out reason)) return false;
             if (!next.Clear(span.View)) { reason = "ui"; return false; }
-            seat = next;
             return true;
         }
 

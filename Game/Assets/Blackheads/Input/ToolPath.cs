@@ -17,10 +17,12 @@ namespace Blackheads.Gestures
             internal readonly Vector2[] Points;
             internal readonly double At;
             internal readonly Phase Phase;
+            internal readonly bool Clipped;
+            internal bool HasTravel => Phase == Phase.Moved || Clipped;
 
             internal Knot(ToolCode tool, ViewSample view, TouchSample[] contacts, Vector2[] points,
-                double at, Phase phase) => (Tool, View, Contacts, Points, At, Phase) =
-                (tool, view, contacts, points, at, phase);
+                double at, Phase phase, bool clipped = false) => (Tool, View, Contacts, Points, At, Phase, Clipped) =
+                (tool, view, contacts, points, at, phase, clipped);
 
             internal Knot Cancelled()
             {
@@ -92,7 +94,7 @@ namespace Blackheads.Gestures
             }
             touches[index] = new TouchSample(id, phase, px, at);
             confirmed = at;
-            if (tool != ToolCode.Fingers || touches.Count == 2) Save(at, phase);
+            if (tool != ToolCode.Fingers || touches.Count == 2) Save(at, phase, lost);
             if (phase is Phase.Ended or Phase.Canceled) touches.Clear();
             return !lost;
         }
@@ -105,11 +107,11 @@ namespace Blackheads.Gestures
             return Mathf.Clamp01(t);
         }
 
-        void Save(double at, Phase phase)
+        void Save(double at, Phase phase, bool clipped = false)
         {
             var points = new Vector2[touches.Count];
             for (int i = 0; i < points.Length; i++) points[i] = Frozen.WorkingPoint(starts[i], touches[i].Px);
-            Pending.Add(new Knot(tool, Frozen, touches.ToArray(), points, at, phase));
+            Pending.Add(new Knot(tool, Frozen, touches.ToArray(), points, at, phase, clipped));
         }
 
         internal void HoldThrough(double at) => closed = at;

@@ -218,6 +218,80 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void CoTimedBeginAndMoveUseOneLoadAtTheFinalPoint()
+        {
+            Open();
+            router.Handle(1, Phase.Began, At(.625f), .1);
+            router.Handle(1, Phase.Moved, At(), .1);
+            driver.AdvanceTo(.78);
+            Assert.That(Part.Volume, Is.EqualTo(.425).Within(1e-6));
+        }
+
+        [Test]
+        public void CameraChangeCannotRetargetQueuedContact()
+        {
+            Open();
+            router.Handle(1, Phase.Began, At(4), 0);
+            camera.transform.position -= Vector3.right * .004f;
+            driver.AdvanceTo(1);
+            Assert.That((Part.Path, live.Loop.Score), Is.EqualTo((0d, 0)));
+        }
+
+        [TestCase(0)]
+        [TestCase(30)]
+        [TestCase(60)]
+        public void RecordedMoveRetainsItsPhysicalStartAcrossDisplayFrames(int fps)
+        {
+            Open();
+            router.Handle(1, Phase.Began, At(), .016);
+            router.Handle(1, Phase.Moved, At(4), .955);
+            if (fps > 0)
+                for (int i = 1; (double)i / fps < .955; i++) driver.AdvanceTo((double)i / fps);
+            driver.AdvanceTo(1);
+            Assert.That((Part.Path, live.Loop.Score), Is.EqualTo((0d, 0)));
+        }
+
+        [Test]
+        public void OuterEdgeBreakPrecedesDeadlineWithinOneShortStep()
+        {
+            Open(Site(4, -7.5f));
+            Touch(Phase.Began, 0, -8.05f);
+            driver.AdvanceTo(1.430);
+            Assert.That(Part.Linked, Is.True);
+            Touch(Phase.Moved, 1.450, -8.16f);
+            Assert.That(Pose.Valid, Is.False);
+            Assert.That((Part.Owner, live.Loop.Score), Is.EqualTo((Owner.Target, 0)));
+            Assert.That(Part.Path, Is.InRange(.97, .99999));
+        }
+
+        [TestCase(true, .930, 0)]
+        [TestCase(false, .930, 0)]
+        [TestCase(true, .931, 1)]
+        [TestCase(false, .931, 1)]
+        public void RevokedReleaseCarriesNoFictitiousStroke(bool buttonFirst, double at, int expected)
+        {
+            Open();
+            router.Handle(1, Phase.Began, At(), 0);
+            if (buttonFirst) router.Handle(2, Phase.Began, At(), at, true);
+            router.Handle(1, Phase.Ended, At(4), at);
+            if (!buttonFirst) router.Handle(2, Phase.Began, At(), at, true);
+            driver.AdvanceTo(1);
+            Assert.That(live.Loop.Score, Is.EqualTo(expected));
+            Assert.That(Part.LimitPending, Is.EqualTo(at == .930));
+        }
+
+        [Test]
+        public void CameraChangeCannotRetargetQueuedRelease()
+        {
+            Open();
+            router.Handle(1, Phase.Began, At(4), 0);
+            router.Handle(1, Phase.Ended, At(4), 1);
+            camera.transform.position -= Vector3.right * .004f;
+            driver.AdvanceTo(1);
+            Assert.That((Part.Path, live.Loop.Score), Is.EqualTo((0d, 0)));
+        }
+
+        [Test]
         public void HoldAndTransferAtTip()
         {
             Open();

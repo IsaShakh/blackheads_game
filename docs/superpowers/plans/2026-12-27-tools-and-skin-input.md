@@ -63,7 +63,7 @@
 
 ### T2 · [Петля](../../technical/tools/01-loop.md)
 
-**После T1, K4, K5. Файлы** + `I/{LoopContact,LoopSupport}.cs`, ~ `I/{NoseLayout,SupportQuery,ToolDriver,ToolPose,EpisodeLog}.cs`, ~ `S/{ContactTimeline,TargetMotion,FragmentMotion}.cs`, + `P/LoopContactTests.cs`. **Вход** — ToolSpan и проверенный обод через K6. **Выход** — LoopContact.Process → Load, при отделении InFlight.
+**После T1, K4, K5. Файлы** + `I/{LoopContact,LoopSupport}.cs`, ~ `I/{NoseLayout,SupportQuery,ToolDriver,ToolPath,ToolPose,EpisodeLog}.cs`, ~ `S/{ContactTimeline,TargetMotion,FragmentMotion}.cs`, + `P/LoopContactTests.cs`. **Вход** — ToolSpan и проверенный обод через K6. **Выход** — LoopContact.Process → Load, при отделении InFlight.
 
 - [x] В `HoldAndTransferAtTip` воспроизвести ID 4 без Moved. Для полного совмещения при 0,430 с T достигнут, u=0. В 0,680 с `Assert.That(q, Is.EqualTo(.425).Within(1e-6))`. Проверить промах, равноправных соседей в обоих порядках, дрожание и потерю края.
 - [x] Выполнить `P LoopContactTests`. Сейчас выбор и ход зависят от Tick в Face, раздельного удержания нет.
@@ -73,6 +73,8 @@
 - [x] Коммит «Отделить контакт петли от показа». Передать F4 обод и T6 состояние в 0,680.
 
 **Передача T2.** [Порядок опор и выступ ID 4](../../tasks/romchik.md#task-t2). В ToolsV2 `LoopContact` устанавливается в `Bind`. `LoopSupport` проверяет через K6 центр и непрерывную полосу по 96 секторам. Вход 1,00 мм, удержание 1,25 мм. Для записанного перемещения `ToolFrame.Travel` уточняет скорость на интервале от последней закрытой метки. `ContinueLoop` работает только с уже активным удержанием. `RampElapsed` в секундах сохраняет разгон между отсчётами. Поза для F4 использует долю после фиксации группы K3.
+
+При воспроизведении заранее положи в очередь обе физические метки движения. `AdvanceTo` проходит отрезок от исходной точки независимо от частоты показа. В живом вводе без будущего отсчёта рассчитывается удержание на последней подтверждённой опоре, уже закрытые метки не пересчитываются. На перемещении `LostAt` указывает первую потерю прежней опоры внутри шага. При смене матриц непроверенный луч отклоняется. У отозванного кнопкой `Ended` нет добавочного движения. У выхода за экран сохраняется видимый префикс пути.
 
 ### T3 · [Салфетка](../../technical/tools/02-tissue.md)
 

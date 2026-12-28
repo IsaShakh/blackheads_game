@@ -27,7 +27,7 @@ namespace Blackheads.Gestures
         double through, watermark;
         bool closed, advancing, unbindRequested, disconnecting;
         ViewSample? recorded;
-        Knot? held;
+        Knot? held, travelStart;
         bool probe, restoreMerging, fixedCorrection;
         ScreenOrientation orientation;
 
@@ -223,15 +223,35 @@ namespace Blackheads.Gestures
                 do
                 {
                     var knot = queue[index++];
-                    if (knot.Tool == ToolCode.Loop && held is Knot start &&
-                        knot.Phase is Phase.Moved or Phase.Canceled && handlers[knot.Tool] is LoopContact contact)
-                        Travel(start, knot, contact);
+                    if (knot.Tool == ToolCode.Loop && handlers[knot.Tool] is LoopContact contact)
+                    {
+                        // Only the last position on a zero-duration interval can start a load.
+                        // Leave releases, cancellations and other contacts in their original order.
+                        if (knot.Phase is Phase.Began or Phase.Moved)
+                            while (index < queue.Count && SameStamp(queue[index].At, at) &&
+                                queue[index].Tool == knot.Tool && queue[index].Phase == Phase.Moved &&
+                                queue[index].Contacts[0].Id == knot.Contacts[0].Id) knot = queue[index++];
+                        if (held is Knot start && knot.HasTravel)
+                            Travel(travelStart ?? start, knot, contact, at);
+                        travelStart = null;
+                    }
                     cancel |= knot.Phase == Phase.Canceled;
                     Process(knot);
                 } while (index < queue.Count && SameStamp(queue[index].At, at));
                 Commit(at, cancel);
             }
             queue.RemoveRange(0, index);
+            // During replay, motion already recorded beyond this presentation frame is
+            // not a hold. Keep the physical endpoints and visit each subdivision just once.
+            if (queue.Count > 0 && held is Knot prior && prior.Tool == ToolCode.Loop &&
+                queue[0].HasTravel && prior.Points[0] != queue[0].Points[0] &&
+                handlers[prior.Tool] is LoopContact replay)
+            {
+                travelStart ??= prior;
+                Travel(travelStart.Value, queue[0], replay, activeSeconds);
+                path.HoldThrough(through);
+                return;
+            }
             if (activeSeconds > through && !SameStamp(activeSeconds, through))
             {
                 if (held is Knot last)
@@ -249,13 +269,16 @@ namespace Blackheads.Gestures
             path.HoldThrough(activeSeconds);
         }
 
-        void Travel(in Knot start, in Knot end, LoopContact contact)
+        void Travel(in Knot start, in Knot end, LoopContact contact, double until)
         {
-            int steps = contact.Steps(start.Points[0], end.Points[0]);
+            if (start.Points[0] == end.Points[0]) return;
+            int steps = Math.Max(contact.Steps(start.Points[0], end.Points[0]),
+                (int)Math.Min(128, Math.Ceiling((end.At - start.At) * 60)));
             for (int i = 1; i < steps; i++)
             {
                 double at = start.At + (end.At - start.At) * i / steps;
-                if (SameStamp(through, at) || SameStamp(at, end.At)) continue;
+                if (at > until) break;
+                if (at <= through || SameStamp(through, at) || SameStamp(at, end.At)) continue;
                 float t = (float)i / steps;
                 Vector2 pixel = Vector2.Lerp(start.Contacts[0].Px, end.Contacts[0].Px, t);
                 Vector2 point = Vector2.Lerp(start.Points[0], end.Points[0], t);
@@ -284,7 +307,8 @@ namespace Blackheads.Gestures
                     Mount? mount = null;
                     foreach (var seat in output.Mounts)
                         if (seat.Key.Equals(drive.Key)) { mount = seat; break; }
-                    loop.Timeline.Push(knot.At, drive, mount);
+                    double at = !drive.Valid && output.LostAt.HasValue ? output.LostAt.Value : knot.At;
+                    loop.Timeline.Push(at, drive, mount);
                     if (drive.Action == ActionKind.Release || !drive.Valid) loads.Remove(drive.Key);
                     else if (drive.Action == ActionKind.Load) loads.Add(drive.Key);
                 }
@@ -370,6 +394,7 @@ namespace Blackheads.Gestures
             handlers.Clear();
             Posed = null;
             LastPose = null;
+            travelStart = null;
             path = null;
             input = null;
             character = null;

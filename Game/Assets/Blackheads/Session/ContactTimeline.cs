@@ -105,9 +105,10 @@ namespace Blackheads.Session
             internal readonly double InputAt;
             internal readonly Drive Input;
             internal readonly Mount? Mount;
+            internal readonly Func<Mount?> Bind;
 
-            internal Sample(long at, double inputAt, Drive input, Mount? mount) =>
-                (At, InputAt, Input, Mount) = (at, inputAt, input, mount);
+            internal Sample(long at, double inputAt, Drive input, Mount? mount, Func<Mount?> bind = null) =>
+                (At, InputAt, Input, Mount, Bind) = (at, inputAt, input, mount, bind);
         }
 
         // Evaluate the integral from the original knot, never from the previous display frame.
@@ -154,7 +155,15 @@ namespace Blackheads.Session
         internal static double Normalize(double seconds) =>
             seconds >= 0 && seconds * Hz < long.MaxValue ? Stamp(seconds) / Hz : double.NaN;
 
-        public void Push(double at, in Drive input, Mount? mount = null)
+        public void Push(double at, in Drive input, Mount? mount = null) => Push(at, input, mount, null);
+
+        // Ask the sheet for a provisional mount only once the input group is complete.
+        // Registration at L is drained first and cancellation on the same stamp wins.
+        public void PushPickup(double at, PartKey key, Func<Mount?> bind) =>
+            Push(at, new Drive(key, ToolCode.Tissue, action: ActionKind.Pickup), null,
+                bind ?? throw new ArgumentNullException(nameof(bind)));
+
+        void Push(double at, in Drive input, Mount? mount, Func<Mount?> bind)
         {
             if (stopped) return;
             long stamp = Stamp(at);
@@ -165,7 +174,7 @@ namespace Blackheads.Session
             // A listener can insert a new boundary before already queued future samples.
             int index = inputs.Count;
             while (index > 0 && inputs[index - 1].At > stamp) index--;
-            inputs.Insert(index, new Sample(stamp, at, input, mount));
+            inputs.Insert(index, new Sample(stamp, at, input, mount, bind));
         }
 
         // Once the next position is known, integrate its travel from the last committed
@@ -281,6 +290,8 @@ namespace Blackheads.Session
                     var drive = sample.Input;
                     if (lost.Contains(drive.Key) || drive.Action == ActionKind.Load) continue;
                     if (!session.Ledger.TryRead(drive.Key, out var part)) continue;
+                    if (sample.Bind != null && part.Owner == Owner.Landed)
+                        inputs[i] = sample = new Sample(at, sample.InputAt, drive, sample.Bind());
                     Discrete(part, sample, out var change);
                     if (change.HasValue) changes.Add(change.Value);
                 }

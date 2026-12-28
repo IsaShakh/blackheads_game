@@ -49,13 +49,14 @@ namespace Blackheads.Gestures
         public readonly ViewSample View;
         public readonly ToolCode Tool;
         public readonly bool Cancel;
+        internal readonly bool VisiblePrefix;
         public readonly Vector2[] WorkingPx;
         public readonly CharacterSession Character;
         public readonly SupportQuery Support;
 
         internal ToolSpan(double from, double to, TouchSample[] previous, TouchSample[] current,
             ViewSample view, ToolCode tool, bool cancel, Vector2[] workingPx,
-            CharacterSession character, SupportQuery support)
+            CharacterSession character, SupportQuery support, bool visiblePrefix = false)
         {
             From = from;
             To = to;
@@ -64,6 +65,7 @@ namespace Blackheads.Gestures
             View = view;
             Tool = tool;
             Cancel = cancel;
+            VisiblePrefix = visiblePrefix;
             WorkingPx = workingPx;
             Character = character;
             Support = support;

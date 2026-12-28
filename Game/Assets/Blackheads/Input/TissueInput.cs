@@ -10,6 +10,9 @@ namespace Blackheads.Gestures
     // The face owns the session, camera and collider. Attach once after LoopView.Awake.
     public sealed class TissueInput : MonoBehaviour
     {
+        // ToolsV2 follows TissueView.Radius in Nose. Keep the smaller diagnostic Attach default.
+        public const float NoseRadiusM = .0035f;
+        public const float DiagnosticRadiusM = .002f;
         private GestureInput input;
         private LoopSession session;
         private TissueStroke stroke;
@@ -21,7 +24,7 @@ namespace Blackheads.Gestures
         public event Action<IReadOnlyList<TissuePickup>> Collected;
 
         public static TissueInput Attach(GestureInput input, LoopSession session, Transform head,
-            MeshCollider surface, Camera view, float radiusMeters = .002f)
+            MeshCollider surface, Camera view, float radiusMeters = DiagnosticRadiusM)
         {
             if (!input || session == null || !head || !surface || !view)
                 throw new ArgumentException("Tissue requires input, session, head, skin collider and camera.");

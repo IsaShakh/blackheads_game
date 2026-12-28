@@ -35,7 +35,7 @@ namespace Blackheads.Gestures
     }
 
     // All distances and normals are in the head frame, even if the face moves in the scene.
-    internal sealed class TissueStroke
+    internal sealed partial class TissueStroke
     {
         private const float MinNormalDot = .7f; // Same side of a fold as in FaceBinding.Pick.
         private const float SurfaceTolerance = .00005f;

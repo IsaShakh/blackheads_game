@@ -24,6 +24,7 @@ namespace Blackheads.Tests
         protected GestureRouter router;
         protected string version;
         protected ScrapeLimits limits;
+        protected virtual CoveragePlane Exclusion => new(2, 2, new byte[1]);
         protected static readonly Anchor Tip = new(0, new Vector3(.5f, .25f, .25f));
         protected static readonly Anchor Other = new(0, new Vector3(.25f, .25f, .5f));
         protected static readonly Shape Plug = new(.001, .5, false, .0008);
@@ -57,8 +58,7 @@ namespace Blackheads.Tests
                 new[] { "nose", "cheek" }, new[] { 0, 1 });
             var gates = new byte[] { 1, 0 };
             var all = new CoveragePlane(2, 2, new byte[] { 15 });
-            var data = SurfacePackage.Encode(header, gates, new[] { -1, -1, -1 }, all, all, all,
-                new CoveragePlane(2, 2, new byte[1]));
+            var data = SurfacePackage.Encode(header, gates, new[] { -1, -1, -1 }, all, all, all, Exclusion);
             Assert.That(SurfacePackage.TryOpen(mesh, header, data, gates, out var package).Valid, Is.True);
             version = package.SupportHash;
             limits = new ScrapeLimits(version, .0008, .001, .5);

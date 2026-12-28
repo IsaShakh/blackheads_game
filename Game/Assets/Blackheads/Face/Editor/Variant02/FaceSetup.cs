@@ -203,6 +203,7 @@ namespace Blackheads.Face.Editor
             Assign("fibres",FacialHair.Install(col.transform.parent));
             Assign("variantSurface",col);
             Assign("profile",Load<CharacterProfile>("Character.asset"));
+            Assign("toolsProfile",MakeToolsProfile(col));
             Assign("variantLight",Load<TextAsset>("Visibility.bytes"));
             Assign("variantSkin",skin);
             Assign("eligibility",Load<TextAsset>("Eligibility.bytes"));
@@ -217,6 +218,49 @@ namespace Blackheads.Face.Editor
             Require(EditorSceneManager.SaveScene(scene),"Save");
             Debug.Log("A416 Saved "+scene.path);
             void Assign(string name,Object value) => data.FindProperty(name).objectReferenceValue = value;
+        }
+
+        // Update just the ToolsV2 entry point without rebaking any of the approved art.
+        public static void InstallTools()
+        {
+            Require(Application.isBatchMode, "Use a clean batch session");
+            var scene = EditorSceneManager.OpenScene(NoseSceneBuilder.ScenePath);
+            var data = new SerializedObject(Object.FindFirstObjectByType<LoopView>());
+            var rest = (MeshCollider)data.FindProperty("variantSurface").objectReferenceValue;
+            data.FindProperty("toolsProfile").objectReferenceValue = MakeToolsProfile(rest);
+            if (data.ApplyModifiedPropertiesWithoutUndo()) Require(EditorSceneManager.SaveScene(scene),"Save");
+        }
+
+        static CharacterProfile MakeToolsProfile(MeshCollider rest)
+        {
+            const string path = Root+"ToolsProfile.asset";
+            var bindings = Load<TextAsset>("Bindings.json");
+            var table = JsonUtility.FromJson<Table>(bindings.text);
+            Require(table.zones.All(z => z.targets.Length == 0),"Expected controls only");
+            var profile = AssetDatabase.LoadAssetAtPath<CharacterProfile>(path);
+            if (!profile)
+            {
+                profile = ScriptableObject.CreateInstance<CharacterProfile>();
+                AssetDatabase.CreateAsset(profile,path);
+            }
+            var data = new SerializedObject(profile);
+            data.FindProperty("mesh").objectReferenceValue = rest.sharedMesh;
+            data.FindProperty("mode").intValue = (int)CharacterProfile.ProfileMode.ToolsV2;
+            data.FindProperty("bindings").objectReferenceValue = bindings;
+            data.FindProperty("support").objectReferenceValue = Load<TextAsset>("Support.bytes");
+            data.FindProperty("eligibility").objectReferenceValue = Load<TextAsset>("Eligibility.bytes");
+            data.FindProperty("masksVersion").stringValue = table.masksVersion;
+            var masks = data.FindProperty("masks");
+            masks.arraySize = table.zones.Length;
+            foreach (var zone in table.zones)
+                masks.GetArrayElementAtIndex(zone.maskIndex).objectReferenceValue = Load<Texture2D>(zone.id+".png");
+            data.ApplyModifiedPropertiesWithoutUndo();
+            CharacterSession session = null;
+            var result = profile.TryStart(rest,new GestureRouter(),Array.Empty<Placement>(),default,0,null,ref session);
+            Require(result.Valid, $"ID {result.Id} {result.Reason}");
+            AssetDatabase.SaveAssetIfDirty(profile);
+            Debug.Log($"ToolsV2 {session.Layout.Support.SupportHash}, {session.Loop.InitialCount} targets");
+            return profile;
         }
 
         public static void Profile()

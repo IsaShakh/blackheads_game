@@ -8,6 +8,7 @@ namespace Blackheads.Face
 {
     // One instance for the shared scene. The collider remains at rest. Only the
     // display copies receive deformation. LoopSession owns every extraction.
+    [DefaultExecutionOrder(50)]
     public sealed partial class LoopView : MonoBehaviour
     {
         [SerializeField] GestureInput input;
@@ -36,15 +37,14 @@ namespace Blackheads.Face
         internal PoreMotion At(int slot) => pores[slot];
         internal int Slot(int id) => slots[id];
         Landing landing;
-        bool launch, restarting;
+        bool launch, restarting, tools, connected;
 
 #if UNITY_EDITOR
         // Explicit opt-in for programmatic Editor loads (e.g. a truncated
         // table for checking the last extraction). Consumed exactly once.
         public static string EditorLayoutForNextLoad { get; set; }
         public static bool EditorFaceForNextLoad { get; set; }
-        // Run the same tool registration as a direct Play from Nose. A bare
-        // EditorFaceForNextLoad still lets callers supply their own tool inputs.
+        // Combine with EditorFaceForNextLoad to run the diagnostic blade registration.
         internal static bool EditorLaunchForNextLoad { get; set; }
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         static void MarkLaunchScene()
@@ -101,7 +101,9 @@ namespace Blackheads.Face
             EditorLayoutForNextLoad = null;
 #endif
             bool fullFace = mode == LayoutMode.Face || (mode == LayoutMode.GameOnLaunch && dense);
+            bool diagnostic = mode == LayoutMode.Face;
 #if UNITY_EDITOR
+            diagnostic |= EditorFaceForNextLoad;
             fullFace = (fullFace || EditorFaceForNextLoad) && table == null;
             EditorFaceForNextLoad = false;
 #endif
@@ -110,7 +112,11 @@ namespace Blackheads.Face
             if (System.Array.IndexOf(args,"-denseBench") >= 0 ||
                 System.Array.IndexOf(args,"-legacy") >= 0) fullFace = false;
             reference = System.Array.IndexOf(args,"-reference") >= 0;
+            diagnostic |= reference || System.Array.IndexOf(args,"-faceBench") >= 0 ||
+                System.Array.IndexOf(args,"-bladeProbe") >= 0;
 #endif
+            tools = fullFace && !diagnostic;
+            if (tools) GetComponent<TissueView>().enabled = false; // ToolDriver owns the V2 handlers.
             Initialize(dense || table != null,table,useFace:fullFace,reference:reference);
             BindSession();
         }
@@ -144,11 +150,15 @@ namespace Blackheads.Face
                 dense = true;
                 gates = eligibility.bytes;
                 Physics.SyncTransforms();
-                Character = OpenCharacter();
-                Session = Character.Loop;
-                Layout = Character.Layout;
-                width = .023f;
-                Navigate(Control(2).Position, width, true);
+                if (tools) TryOpenTools(toolsProfile);
+                else
+                {
+                    Character = OpenCharacter();
+                    Session = Character.Loop;
+                    Layout = Character.Layout;
+                    width = .023f;
+                    Navigate(Control(2).Position, width, true);
+                }
             }
             rim = new LoopRim(surface);
             skin = new Material(skin);
@@ -173,18 +183,21 @@ namespace Blackheads.Face
                     Layout.TryCreateSession(out var session);
                     Session = session;
                 }
-                pores = new PoreMotion[Layout.Count];
+                pores = new PoreMotion[Layout?.Count ?? 0];
                 for (int i = 1; i <= face.Count; i++)
                 {
                     face.TryGetTarget(i,out var marker);
                     marker.Plug.GetComponent<MeshRenderer>().enabled = false;
                 }
-                face.TryGetTarget(2,out var tip);
-                var template = new WaxTemplate(tip);
-                for (int i = 0; i < Layout.Count; i++)
-                    pores[i] = new PoreMotion(Layout[i],template);
-                Dense = new DenseWax(this,template,pores,denseMaterial,skin,merge ?? combined);
-                landing = new Landing(surface,pores);
+                if (!tools)
+                {
+                    face.TryGetTarget(2,out var tip);
+                    var template = new WaxTemplate(tip);
+                    for (int i = 0; i < Layout.Count; i++)
+                        pores[i] = new PoreMotion(Layout[i],template);
+                    Dense = new DenseWax(this,template,pores,denseMaterial,skin,merge ?? combined);
+                    landing = new Landing(surface,pores);
+                }
             }
             else InitializeControls();
             for (int i = 0; i < pores.Length; i++) slots.Add(pores[i].Target.Id,i);
@@ -242,9 +255,12 @@ namespace Blackheads.Face
         void OnEnable() => Connect();
         internal void Connect()
         {
+            if (connected || (tools && Character == null)) return;
+            connected = true;
             input.Router.Rotate += Orbit;
             input.Router.Zoom += Zoom;
             input.Router.Focus += Focus;
+            if (tools) { ConnectTools(); return; }
             input.Router.ToolContact += Contact;
             if (Session != null) Session.Stepped += Apply;
         }
@@ -252,6 +268,7 @@ namespace Blackheads.Face
         void OnDisable()
         {
             if (rim == null) return;
+            if (tools) { Disconnect(); return; }
             Blade?.Hide();
             Release();
             retreat = 0;
@@ -264,14 +281,21 @@ namespace Blackheads.Face
 
         internal void Disconnect()
         {
+            if (!connected) return;
+            connected = false;
             input.Router.Rotate -= Orbit;
             input.Router.Zoom -= Zoom;
             input.Router.Focus -= Focus;
+            if (tools) { DisconnectTools(); return; }
             input.Router.ToolContact -= Contact;
             if (Session != null) Session.Stepped -= Apply;
         }
 
-        void OnDestroy() => DisposeCopies();
+        void OnDestroy()
+        {
+            if (tools) RemoveProfileControls();
+            DisposeCopies();
+        }
         internal void DisposeCopies()
         {
             if (rim == null) return;
@@ -297,6 +321,7 @@ namespace Blackheads.Face
 
         void Orbit(Vector2 delta)
         {
+            if (tools) { orbit.Rotate(delta); return; }
             if (Character != null)
             {
                 float move = width / Mathf.Max(1,view.pixelWidth);
@@ -309,11 +334,16 @@ namespace Blackheads.Face
             UpdateCamera();
         }
 
-        void Zoom(float ratio) => zoom *= ratio;
+        void Zoom(float ratio)
+        {
+            if (tools) orbit?.Zoom(ratio);
+            else zoom *= ratio;
+        }
 
         void Focus(Vector2 screen)
         {
             if (!surface.Raycast(view.ScreenPointToRay(screen), out var hit, view.farClipPlane)) return;
+            if (tools) { orbit.Focus(hit); return; }
             if (Character != null) { Navigate(transform.InverseTransformPoint(hit.point),width); return; }
             pivot = transform.InverseTransformPoint(hit.point);
             UpdateCamera();
@@ -367,9 +397,14 @@ namespace Blackheads.Face
         void UpdateCamera()
         {
             lastAspect = view.aspect;
-            float distance = Character != null ? .116f : Mathf.Min(.146f, width / .4f);
+            float distance = orbit?.Radius ?? (Character != null ? .116f : Mathf.Min(.146f, width / .4f));
             var rotation = transform.rotation * Quaternion.Euler(pitch, yaw, 0);
             view.transform.SetPositionAndRotation(transform.TransformPoint(pivot) - rotation * Vector3.forward * distance, rotation);
+            // The chord between cheek anchors runs behind the tip. Use the first visible
+            // surface for the projection so it keeps the requested number of pixels per mm.
+            if (tools && surface.Raycast(new Ray(view.transform.position,view.transform.forward),
+                    out var hit,view.farClipPlane))
+                distance = hit.distance;
             view.fieldOfView = Camera.FocalLengthToFieldOfView(distance, width / lastAspect);
         }
 
@@ -484,6 +519,11 @@ namespace Blackheads.Face
 
         internal void Tick(float seconds)
         {
+            if (tools)
+            {
+                if (connected) TickTools(seconds);
+                return;
+            }
             if (Character != null) MoveCamera(seconds);
             else if (zoom != 1 || lastAspect != view.aspect)
             {
@@ -528,6 +568,7 @@ namespace Blackheads.Face
         [ContextMenu("Restart dense session")]
         public void RestartSession()
         {
+            if (tools) { TryOpenTools(toolsProfile); return; }
             if (Layout == null || restarting || Session == null) return;
             input.Router.Reset();
             Release();

@@ -262,6 +262,21 @@ namespace Blackheads.Tests
             Assert.That(Part(4).Path > .2, Is.EqualTo(fraction > 0));
         }
 
+        [Test]
+        public void ShiftedFlakeLoadsOnlyBetweenEntryAndExit()
+        {
+            Open(Site(4,Shape.Flake(.2,.1,.3)));
+            driver.BladeProfile = (_,_,_) => Grip(new Vector3(.0006f,-.00035f,0));
+            Pass(-.5f,1.5f,duration:.04);
+            // 50 mm/s, center at +0.6 mm and radius 0.0972 mm.
+            Assert.That(drives.First().At, Is.EqualTo(.01+(1.1-.0972)/50).Within(1e-6));
+            Assert.That(drives.Single(d => d.Input.Action == ActionKind.Release).At,
+                Is.EqualTo(.01+(1.1+.0972)/50).Within(1e-6));
+            var contact = poses.First(p => p.Blade.HasValue && p.Points.Length > 2).Points[2];
+            Assert.That(contact.x*1000+10, Is.EqualTo(.6-.0972).Within(.0001));
+            Assert.That(contact.y*1000+10, Is.EqualTo(-.35).Within(.0001));
+        }
+
         [TestCase(-1,.004)]
         [TestCase(1,.0016)]
         public void ShiftedCornerStillRequiresOpeningAndModerateForce(int sign, double duration)
@@ -574,13 +589,17 @@ namespace Blackheads.Tests
             driver.AdvanceTo(1);
             Assert.That(Part(4).Path, Is.EqualTo(.6).Within(1e-6));
             poses.Clear();
-            driver.BladeProfile = (part,_,_) => part.Kind == 10 ? Grip(offset) : default;
+            driver.BladeProfile = (part,_,_) => part.Kind == 10
+                ? new BladeSection(.0000972f,.00015f,.00015f,right,offset) : default;
             var center = tip.Position + (atCorner ? Vector3.ProjectOnPlane(offset,tip.Normal) : default);
             float x = center.x*1000+10;
             Pass(x-.08f,x+.08f,2,.004,center.y*1000+10);
             Assert.That(poses.Any(p => p.Valid && p.Blade.HasValue), Is.True);
             Assert.That(poses.Any(p => p.Blade.HasValue && p.Points.Length > 2), Is.EqualTo(atCorner));
-            Assert.That(Part(4).Path > .600001, Is.EqualTo(atCorner));
+            if (atCorner) Assert.That(Part(4).Path, Is.GreaterThan(.600001));
+            else Assert.That(Part(4).Path, Is.EqualTo(.6).Within(1e-6));
+            TestContext.WriteLine(System.FormattableString.Invariant(
+                $"Face02 grip x={local.x*1000:R} mm, atCorner={atCorner}, path={Part(4).Path:R}"));
             Assert.That((Part(4).Key,Part(4).Owner), Is.EqualTo((key,Owner.Target)));
             Assert.That(Session.Current.Mounts, Is.Empty);
         }

@@ -164,20 +164,31 @@ namespace Blackheads.Gestures
             for (int i = 0; i < character.Layout.Count; i++)
             {
                 var target = character.Layout[i];
-                var offset = target.Position - a.Position;
-                float along = Vector3.Dot(direction, offset), side = Vector3.Dot(across, offset);
                 if (!parts.TryGetValue(target.Id, out var part)) continue;
                 var shape = character.Loop.ShapeFor(target.Id);
                 var section = Section(part,shape,direction,character.Layout.SiteRadiiM[i]);
+                var shift = part.Kind == 10 ? Vector3.ProjectOnPlane(section.CenterOffsetM,target.Normal) : default;
+                if (!float.IsFinite(shift.sqrMagnitude)) continue;
+                var center = target.Position + shift;
+                var offset = center - a.Position;
+                float along = Vector3.Dot(direction, offset), side = Vector3.Dot(across, offset);
                 // A retained protrusion or active portion can exceed the placement.
                 float radius = float.IsFinite(section.RadiusM) ? Mathf.Max(0,section.RadiusM) : 0;
                 if (along < -radius-EpsilonM || along > distance+radius+EpsilonM ||
                     Mathf.Abs(side) > HalfWidth+radius+EpsilonM ||
                     Mathf.Abs(Vector3.Dot(b.Normal,offset)) > MaxGap ||
                     Vector3.Dot(b.Normal,target.Normal) < MinCosine) continue;
-                if (!Raycast(Pixel(target.Position), out var visible) ||
-                    (visible.Position-target.Position).sqrMagnitude > .00005f*.00005f ||
-                    !support.TryDistance(a, target, camera, out _)) continue;
+                // The circle stays in the tangent frame. Resolve its support on
+                // the rest mesh only for candidates within reach of the blade.
+                var contact = target;
+                if (shift.sqrMagnitude > EpsilonM*EpsilonM &&
+                    (!LoopSupport.Project(rest, Mesh, center, target.Normal, out contact) ||
+                     (contact.Position-center).sqrMagnitude > MaxGap*MaxGap ||
+                     Vector3.Dot(b.Normal,contact.Normal) < MinCosine ||
+                     !support.TryDistance(target,contact,camera,out _))) continue;
+                if (!Raycast(Pixel(contact.Position), out var visible) ||
+                    (visible.Position-contact.Position).sqrMagnitude > .00005f*.00005f ||
+                    !support.TryDistance(a, contact, camera, out _)) continue;
                 Intersect(strip,target,part,shape,section,along,side);
             }
             OrderCrossings();

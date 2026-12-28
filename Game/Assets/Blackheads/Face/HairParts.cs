@@ -114,14 +114,16 @@ namespace Blackheads.Face
                 curve[0] -= travel * embedded;
             }
             int collar = last;
-            float turn = -.7f * Mathf.Sin(2.3f * strand + 2.4f);
+            float turn = -.93f * Mathf.Sin(2.3f * strand + 2.4f);
+            float bow = -.34f * Mathf.Cos(2.8f * strand + .85f);
             int steps = Mathf.Min(Segments - last, Mathf.CeilToInt(free / .00005f - 1e-5f));
             for (int i = 0; i < steps; ++i)
             {
                 // Rotate only the azimuth, preserving each link's axial rise
                 // and length from skin_shapes.bundle in both detail levels.
                 float spread = .22f + .073f * Mathf.Min(i / 2, 5) * (1 + .26f * Mathf.Sin(2.4f * strand));
-                float a = turn * PoreMotion.Ease(grip ? 2 : 0, steps, i + .5f);
+                float t = PoreMotion.Ease(grip ? 2 : 0, steps, i + .5f);
+                float a = t * turn + 4 * t * (1 - t) * bow;
                 var heading = Mathf.Cos(a) * radial + Mathf.Sin(a) * across;
                 var direction = spread * heading + Mathf.Sqrt(1 - spread * spread) * Vector3.forward;
                 curve[last + 1] = curve[last] + direction * (free / steps);
@@ -339,6 +341,7 @@ namespace Blackheads.Face
         readonly int siteIndex, hollowIndex;
         readonly Vector3[] arch;
         readonly bool[] linked;
+        readonly Vector3[] bundleSectors;
         PartState part;
         float pressure, stretch, flatten, retained, tipX;
         Vector3 projection;
@@ -362,7 +365,21 @@ namespace Blackheads.Face
                 arch = new Vector3[33];
                 Range = Mathf.Max(Range, (float)site.Data.spanM + .0013f);
             }
-            if (site.Kind == 8) linked = new bool[site.Shape.Groups.Count];
+            if (site.Kind == 8)
+            {
+                linked = new bool[site.Shape.Groups.Count];
+                bundleSectors = new Vector3[linked.Length];
+                Range = Mathf.Max(Range, 1.25f * (float)site.Data.depthM + 1.4f * radius);
+                // Centre of area of each circular sector in the mouth plane.
+                float start = 0;
+                for (int i = 0; i < linked.Length; ++i)
+                {
+                    float half = Mathf.PI * (float)site.Shape.Groups[i].Share;
+                    float r = (float)site.Data.mouthDiameterM * Mathf.Sin(half) / (3 * half);
+                    bundleSectors[i] = new Vector3(r * Mathf.Cos(start+half), r * Mathf.Sin(start+half), 0);
+                    start += 2*half;
+                }
+            }
         }
 
         internal bool Bind(in Snapshot snapshot, SurfacePose[] poses)
@@ -389,8 +406,10 @@ namespace Blackheads.Face
                     }
                     if (linked == null) break;
                     int group = p.Key.Part;
-                    changed |= linked[group] != p.Linked;
+                    float lift = p.Linked ? (float)(p.Path * site.Shape.Groups[group].DepthM) : 0;
+                    changed |= linked[group] != p.Linked || bundleSectors[group].z != lift;
                     linked[group] = p.Linked;
+                    bundleSectors[group].z = lift;
                     if (p.Linked) retained += (float)site.Shape.Groups[group].Share;
                 }
             }
@@ -514,6 +533,7 @@ namespace Blackheads.Face
             normal -= (slopeX * site.Right + slopeY * site.Down) / (2 * dx);
             if (coverage > 0) finish.z = Mathf.Max(finish.z, BodyShadow(d));
             if (site.Kind == 7 && part.Linked) finish.z = ArcShadow(d);
+            if (site.Kind == 8 && retained > 0) finish.z = Mathf.Max(finish.z, BundleShadow(d));
             tint = Vector4.Max(tint, color);
             surface = Vector4.Max(surface, finish);
         }
@@ -778,6 +798,26 @@ namespace Blackheads.Face
                 return (v - d * Mathf.Clamp01(Vector3.Dot(v,d) / Mathf.Max(d.sqrMagnitude, 1e-14f))).sqrMagnitude;
             }
             float ToAxis(Vector3 p) => Sq(p.y) + Sq(p.z) + Sq(p.x-Mathf.Clamp(p.x, start, end));
+        }
+
+        // Project each retained sector along the studio key's shadow direction.
+        // The soft footprint widens and loses contrast away from the contact.
+        float BundleShadow(Vector3 point)
+        {
+            const float dx = .45f, dy = .65f;
+            float shadow = 0;
+            for (int i = 0; i < bundleSectors.Length; ++i)
+            {
+                var sector = bundleSectors[i];
+                if (sector.z <= 0) continue;
+                float x = point.x - sector.x, y = point.y - sector.y;
+                float h = Mathf.Clamp((dx*x + dy*y) / (dx*dx + dy*dy), 0, sector.z);
+                float width = .000065f + .8f * (float)site.Data.mouthDiameterM + .32f*h;
+                float mask = Oval(x - dx*h, y - dy*h, width);
+                float opacity = Mathf.Min(.85f, 1.12f * (float)site.Shape.Groups[i].Share);
+                shadow += (1 - shadow) * opacity * PoreMotion.Ease(0, .00011f, sector.z) * mask / (1 + 1050*h);
+            }
+            return shadow;
         }
 
         float BundleCoverage(float x, float y, float r, float mouth)

@@ -258,7 +258,9 @@ namespace Blackheads.Session
                     var sample = inputs[i];
                     var drive = sample.Input;
                     if (lost.Contains(drive.Key) || drive.Action == ActionKind.Load) continue;
-                    if (session.Ledger.TryRead(drive.Key, out var part)) Discrete(part, sample);
+                    if (!session.Ledger.TryRead(drive.Key, out var part)) continue;
+                    Discrete(part, sample, out var change);
+                    if (change.HasValue) changes.Add(change.Value);
                 }
             }
             if (cancel || lost.Count > 0)
@@ -284,7 +286,7 @@ namespace Blackheads.Session
             if (first < end || changes.Count > 0)
             {
                 foreach (var hold in holds)
-                    if (hold.Start.Input.Tool == ToolCode.Vacuum)
+                    if (hold.Start.Input.Tool == ToolCode.Vacuum && hold.Start.Input.P > 0)
                     {
                         session.Motor(seconds, hold.Start.Input.Key);
                         return;
@@ -298,53 +300,70 @@ namespace Blackheads.Session
             var d = sample.Input;
             if (!session.Ledger.TryRead(d.Key, out var state)) return;
             var shape = session.ShapeFor(d.Key.Id);
-            string reason = cancel ? "cancel" : lost.Contains(d.Key) ? "support" : "";
-            if (reason.Length == 0 && d.Action == ActionKind.Cross && d.Tool == ToolCode.Spatula && state.Kind == 1)
+            string reason;
+            if (cancel) reason = "cancel";
+            else if (lost.Contains(d.Key)) reason = "support";
+            else if (d.Action == ActionKind.Load)
+                reason = released.Contains(d.Key) ? "release" : LoadError(state, sample, shape);
+            else
             {
-                if (!state.Linked) reason = "released";
-                else if (!TargetMotion.Advance(state, d, shape, 0).Destination.HasValue)
-                    reason = state.Path > 0 ? "edge" : !shape.CanScrapeFromRest ? "rest" : "center";
-                else if (!PartLedger.ValidTransfer(new PartChange(state, Owner.Tray, sample.Mount), false))
-                    reason = "mount";
-                else foreach (var change in changes)
-                    if (change.Before.Key.Equals(d.Key) && (change.After.Owner != Owner.Tray ||
-                        !Nullable.Equals(change.Mount, sample.Mount))) reason = "conflict";
+                reason = Discrete(state, sample, out var proposed);
+                if (proposed is PartChange change)
+                {
+                    if (!PartLedger.ValidTransfer(change, false)) reason = "mount";
+                    foreach (var other in changes)
+                        if (other.Before.Key.Equals(d.Key) && change.ConflictsWith(other)) reason = "conflict";
+                }
             }
-            DriveRecorded?.Invoke(new DriveTrace(sample.InputAt, at, d, sample.Mount, state, shape.CanScrapeFromRest, reason));
+            DriveRecorded?.Invoke(new DriveTrace(sample.InputAt, at, d, sample.Mount, state,
+                shape.CanScrapeFromRest, reason));
+        }
+
+        static string LoadError(in PartState part, in Sample sample, in Shape shape)
+        {
+            var d = sample.Input;
+            if (!part.Linked) return "released";
+            if (part.Kind == 7 && d.IntervalSeconds <= 0) return "interval";
+            if (!TargetMotion.CanLoad(part, d, shape, out var to)) return "ineligible";
+            return PartLedger.ValidTransfer(new PartChange(part, to, sample.Mount), false) ? "" : "mount";
         }
 
         private void Begin(in Sample sample)
         {
             var d = sample.Input;
             if (!session.Ledger.TryRead(d.Key, out var part)) return;
-            // Without a duration the timeline cannot interpolate or truncate a distance at cancellation.
-            if (part.Kind == 7 && d.IntervalSeconds <= 0) return;
             var shape = session.ShapeFor(d.Key.Id);
-            if (!TargetMotion.CanLoad(part, d, shape, out var to) ||
-                !PartLedger.ValidTransfer(new PartChange(part, to, sample.Mount), false)) return;
-            holds.Add(new Hold(sample, part, shape));
+            if (LoadError(part, sample, shape) == "") holds.Add(new Hold(sample, part, shape));
         }
 
-        private void Discrete(in PartState part, in Sample sample)
+        private string Discrete(in PartState part, in Sample sample, out PartChange? change)
         {
+            change = null;
             var d = sample.Input;
             switch (d.Action)
             {
-                case ActionKind.Cross when d.Tool == ToolCode.Spatula && part.Kind == 1 && part.Linked:
-                    var step = TargetMotion.Advance(part, d, session.ShapeFor(part.Key.Id), 0);
-                    if (step.Destination.HasValue)
-                        changes.Add(new PartChange(part, step.Destination.Value, sample.Mount));
-                    break;
+                case ActionKind.Cross when d.Tool == ToolCode.Spatula && part.Kind == 1:
+                    if (!part.Linked) return "released";
+                    var shape = session.ShapeFor(part.Key.Id);
+                    var step = TargetMotion.Advance(part, d, shape, 0);
+                    if (!step.Destination.HasValue)
+                        return part.Path > 0 ? "edge" : !shape.CanScrapeFromRest ? "rest" : "center";
+                    change = new PartChange(part, step.Destination.Value, sample.Mount);
+                    return "";
                 case ActionKind.Confirm when d.Tool == ToolCode.VidalNeedle:
-                    if (part.Linked && !part.AccessB && SkinRules.Get(d.Tool, part.Kind) == Role.Access)
-                        changes.Add(new PartChange(part));
-                    break;
-                case ActionKind.Pickup when d.Tool == ToolCode.Tissue && part.Owner == Owner.Landed:
-                    changes.Add(new PartChange(part, Owner.Tissue, sample.Mount));
-                    break;
-                case ActionKind.Release when d.Tool == ToolCode.Tweezers && part.Owner == Owner.Jaws:
-                    changes.Add(new PartChange(part, Owner.InFlight));
-                    break;
+                    if (!part.Linked || SkinRules.Get(d.Tool, part.Kind) != Role.Access) return "ineligible";
+                    if (part.AccessB) return "confirmed";
+                    change = new PartChange(part);
+                    return "";
+                case ActionKind.Pickup when d.Tool == ToolCode.Tissue:
+                    if (part.Owner != Owner.Landed) return "not-landed";
+                    change = new PartChange(part, Owner.Tissue, sample.Mount);
+                    return "";
+                case ActionKind.Release:
+                    if (d.Tool == ToolCode.Tweezers && part.Owner == Owner.Jaws)
+                        change = new PartChange(part, Owner.InFlight);
+                    return "";
+                default: return "ineligible";
             }
         }
     }

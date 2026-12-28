@@ -20,6 +20,7 @@ namespace Blackheads.Session
         private readonly List<(double At, Action Invoke)> pending = new();
         private readonly HashSet<PartKey> pendingLandings = new();
         private bool notifying, draining, restarted;
+        private Action afterPublication;
         private LoopState active;
         private PartLedger ledger;
         internal PartLedger Ledger => ledger ??= new PartLedger(targets);
@@ -159,6 +160,14 @@ namespace Blackheads.Session
         public event Action<int> Completed;
         public event Action<Snapshot> GroupCommitted;
 
+        // A recorder detached by a listener must still receive the tail of this stamp.
+        // Restart discards pending gameplay, but never the cleanup of a completed group.
+        public void AfterPublication(Action action)
+        {
+            if (notifying) afterPublication += action;
+            else action();
+        }
+
         public (int InitialCount, int Score, int LooseCount, int CollectedCount) GetZoneCounts(string origin) =>
             Ledger.ZoneCounts(origin);
 
@@ -216,10 +225,7 @@ namespace Blackheads.Session
                 {
                     var other = batch[++i];
                     if (Ledger.CurrentIndex(other.Before) < 0) continue;
-                    if (change.OpenOnDetach != other.OpenOnDetach || change.Event != other.Event ||
-                        change.After.Owner != other.After.Owner ||
-                        !Nullable.Equals(change.Mount, other.Mount))
-                        conflict = true;
+                    if (change.ConflictsWith(other)) conflict = true;
                 }
                 if (conflict || !Ledger.Apply(at, change, false)) continue;
                 // Ordinary Ended may open the jaws on the very same stamp as the last link breaks.
@@ -304,6 +310,9 @@ namespace Blackheads.Session
             {
                 notifying = false;
                 restarted = false;
+                var finished = afterPublication;
+                afterPublication = null;
+                finished?.Invoke();
             }
 
             DrainPending(timeline?.HasHistory == true ? Ledger.At : double.PositiveInfinity);

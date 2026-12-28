@@ -25,7 +25,21 @@ namespace Blackheads.Tests
             public Totals snapshot;
         }
         [Serializable] sealed class Pose { public string Owner, Origin; public bool Linked; public double Path; }
-        [Serializable] sealed class Totals { public int Score, CollectedCount, RemainingCount; public long Sequence; }
+        [Serializable] sealed class Totals
+        {
+            public int Score, CollectedCount, RemainingCount;
+            public long Sequence;
+            public Split[] SplitAfter;
+        }
+        [Serializable] sealed class Split { public int id, part; }
+        [Serializable] sealed class Metadata { public Target[] targets; public Totals snapshot; }
+        [Serializable] sealed class Target
+        {
+            public double SecondSeconds, SeamSlackM;
+            public double[] LengthsM;
+            public Group[] Groups;
+        }
+        [Serializable] sealed class Group { public int[] Indices; public double Seconds; }
 #pragma warning restore CS0649
 
         readonly List<string> files = new();
@@ -241,6 +255,108 @@ namespace Blackheads.Tests
             finally { panel.enabled = false; }
         }
 #endif
+
+        [Test]
+        public void RebindingInsideSignalCannotPlayAnOldRun()
+        {
+            var s = LoopSession.CreateParts(Tip(9));
+            var go = new GameObject("old subscription");
+            try
+            {
+                var player = go.AddComponent<LoopFeedback>();
+                s.FeedbackRequested += _ => player.Bind(null);
+                player.Bind(s);
+                Cross(s, 0, .1);
+                Assert.DoesNotThrow(() => s.Timeline.Flush(.2));
+                Assert.That(s.Score, Is.EqualTo(1));
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ClosingInsidePublicationKeepsEntireGroup(bool restart)
+        {
+            var s = LoopSession.CreateParts(Tip(9));
+            var log = Begin(s);
+            if (restart) s.GroupCommitted += _ => { s.CreateRestarted(); log.Dispose(); };
+            else s.FeedbackRequested += _ => log.Dispose();
+            Cross(s, 0, .1);
+            s.Timeline.Flush(.2);
+            var facts = Read(log).Where(r => r.type == "transition").ToArray();
+            Assert.That(facts.Select(r => r.Event), Is.EqualTo(new[] {"Detached","Completed","Collected"}));
+            Assert.That(facts.Count(f => f.Sound), Is.EqualTo(restart ? 0 : 1));
+        }
+
+        [Test]
+        public void RefusedLoadsAndConflictingPickupsKeepReasons()
+        {
+            var s = LoopSession.CreateParts(Tip(9));
+            using var log = Begin(s);
+            var p = s.Current.Parts[0];
+            s.Timeline.Push(.01, new Drive(p.Key, ToolCode.Tweezers, 1));
+            s.Timeline.Push(.02, new Drive(p.Key, ToolCode.Vacuum, 1));
+            s.Timeline.Push(.1, new Drive(p.Key, ToolCode.Loop, 1));
+            s.Timeline.Flush(.85);
+            Assert.True(s.TryLand(new LandingData(p.Key, .9, 7, V3.UnitX, V3.Zero, V3.UnitY, V3.UnitZ, new[]{V3.Zero})));
+            foreach (int id in new[]{1, 2})
+                s.Timeline.Push(1, new Drive(p.Key, ToolCode.Tissue, action: ActionKind.Pickup),
+                    new Mount(p.Key, id, V3.Zero, System.Numerics.Quaternion.Identity, 9, V3.UnitZ));
+            s.Timeline.Flush(1.2);
+            Assert.That(s.CollectedCount, Is.Zero);
+            Assert.That(Read(log).Where(r => r.type == "drive").Select(r => r.reason),
+                Is.EqualTo(new[]{"ineligible","mount","","conflict","conflict"}));
+        }
+
+        [Test]
+        public void HeaderPreservesShapeAndPermanentSeams()
+        {
+            var lengths = Enumerable.Repeat(.002, 5).ToArray();
+            var bundle = Shape.Bundle(lengths, .0001, .0002, new StrandGroup(.4,.001,.25,.3,0,1),
+                new StrandGroup(.6,.001,.25,.4,2,3,4));
+            var s = LoopSession.CreateParts(new SessionTarget(5,5,"nose",shape: Shape.Drop(.25,.2,.4,.6,.25)),
+                new SessionTarget(8,8,"nose",2,bundle));
+            var key = s.Current.Parts[1].Key;
+            s.Timeline.Push(0, new Drive(key,ToolCode.Tweezers,t:1,c:1));
+            s.Timeline.Flush(.15);
+            Assert.That(s.Current.SplitAfter.Single(), Is.EqualTo(key));
+            using var log = Begin(s);
+            log.Flush();
+            var header = JsonUtility.FromJson<Metadata>(File.ReadLines(log.FilePath).First());
+            Assert.That(header.targets[0].SecondSeconds, Is.EqualTo(.6));
+            Assert.That(header.targets[1].SeamSlackM, Is.EqualTo(.0002));
+            Assert.That(header.targets[1].LengthsM, Is.EqualTo(lengths));
+            Assert.That(header.targets[1].Groups[1].Indices, Is.EqualTo(new[]{2,3,4}));
+            Assert.That(header.targets[1].Groups[1].Seconds, Is.EqualTo(.4));
+            var seam = header.snapshot.SplitAfter.Single();
+            Assert.That((seam.id,seam.part), Is.EqualTo((8,0)));
+        }
+
+        [Test]
+        public void ExplicitWriteInsideGroupDoesNotReplaceRequests()
+        {
+            var s = LoopSession.CreateParts(Tip(9));
+            using var log = Begin(s);
+            s.GroupCommitted += snapshot => log.Write(s.Transitions[0], snapshot);
+            Cross(s, 0, .1);
+            s.Timeline.Flush(.2);
+            var row = Read(log).Single(r => r.Event == "Detached");
+            Assert.True(row.SoundEnabled && row.HapticsEnabled && row.Sound && row.Haptic);
+        }
+
+        [Test]
+        public void VacuumWithZeroLoadCannotStartMotorOnFilament()
+        {
+            var s = LoopSession.CreateParts(new SessionTarget(9,9,"nose",
+                shape: Shape.Filament(.001,.0002,.25,.5,.5,.4)));
+            var key = s.Current.Parts[0].Key;
+            var cues = new List<Feedback>();
+            s.FeedbackRequested += cues.Add;
+            s.Timeline.Push(.1, new Drive(key, ToolCode.Vacuum, p:0, c:1),
+                new Mount(key,1,V3.Zero,System.Numerics.Quaternion.Identity));
+            s.Timeline.Flush(.2);
+            Assert.False(cues.Any(cue => cue.Cue == CueKind.Motor));
+        }
 
         [Test]
         public void OverflowIsExplicitAndDoesNotAffectScore()

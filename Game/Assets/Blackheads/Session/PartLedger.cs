@@ -163,6 +163,9 @@ namespace Blackheads.Session
         internal readonly bool OpenOnDetach;
         internal readonly ToolCode? Tool;
 
+        internal bool ConflictsWith(in PartChange other) => OpenOnDetach != other.OpenOnDetach ||
+            Event != other.Event || After.Owner != other.After.Owner || !Nullable.Equals(Mount, other.Mount);
+
         public PartChange(PartState before, Owner destination, Mount? mount = null)
             : this(before, destination, mount, false) { }
 

@@ -19,7 +19,7 @@ namespace Blackheads.Gestures
         readonly List<string> pending = new();
         StreamWriter writer;
         long lastSequence;
-        bool disposed;
+        bool closing, disposed;
         public string FilePath { get; }
         public bool Incomplete { get; private set; }
 
@@ -56,7 +56,14 @@ namespace Blackheads.Gestures
             session.MotorStopped += OnMotorStopped;
         }
 
-        public void Write(in Transition item, in Snapshot snapshot) => Record(item, snapshot, default);
+        public void Write(in Transition item, in Snapshot snapshot)
+        {
+            // Give automatic recording with actual channel decisions priority over a manual
+            // echo from a GroupCommitted listener. Sequence deduplication handles either order.
+            var fact = item;
+            var group = snapshot;
+            session.AfterPublication(() => Record(fact, group, default));
+        }
 
         void Record(Transition item, Snapshot snapshot, Feedback request)
         {
@@ -161,7 +168,13 @@ namespace Blackheads.Gestures
 
         public void Dispose()
         {
-            if (disposed) return;
+            if (closing) return;
+            closing = true;
+            session.AfterPublication(Finish);
+        }
+
+        void Finish()
+        {
             disposed = true;
             session.TransitionRecorded -= Record;
             session.Timeline.DriveRecorded -= OnDrive;
@@ -225,6 +238,11 @@ namespace Blackheads.Gestures
         {
             public int id, Kind;
             public double DepthMeters, Hardness, MouthDiameterMeters, Delay, FirstSeconds, Threshold;
+            public double SecondDelay, SecondSeconds, TailThreshold, Split, BridgeShare, BodyWidthM;
+            public double LengthM, HiddenAM, HiddenBM, InitialFree, PortionRadiusM, BaseRatio, SeamSlackM;
+            public double[] LengthsM;
+            public Group[] Groups;
+            public float[] GrainAxesM, ApertureM;
             public bool CanScrapeFromRest, CanRelease;
 
             public Target(PartState part, Shape s)
@@ -236,11 +254,35 @@ namespace Blackheads.Gestures
                 MouthDiameterMeters = s.MouthDiameterMeters;
                 Delay = s.Delay;
                 FirstSeconds = s.FirstSeconds;
+                SecondDelay = s.SecondDelay;
+                SecondSeconds = s.SecondSeconds;
                 Threshold = s.Threshold;
+                TailThreshold = s.TailThreshold;
+                Split = s.Split;
+                BridgeShare = s.BridgeShare;
+                BodyWidthM = s.BodyWidthM;
+                GrainAxesM = XYZ(s.GrainAxesM);
+                ApertureM = new[] { s.ApertureM.X, s.ApertureM.Y };
+                LengthM = s.LengthM;
+                HiddenAM = s.HiddenAM;
+                HiddenBM = s.HiddenBM;
+                InitialFree = s.InitialFree;
+                PortionRadiusM = s.PortionRadiusM;
+                BaseRatio = s.BaseRatio;
+                SeamSlackM = s.SeamSlackM;
+                LengthsM = s.LengthsM?.ToArray();
+                Groups = s.Groups?.Select(g => new Group { Indices = g.Indices.ToArray(),
+                    DepthM = g.DepthM, Share = g.Share, Threshold = g.Threshold, Seconds = g.Seconds }).ToArray();
                 CanScrapeFromRest = s.CanScrapeFromRest;
                 CanRelease = s.CanRelease;
             }
         }
+        [Serializable] sealed class Group
+        {
+            public double DepthM, Share, Threshold, Seconds;
+            public int[] Indices;
+        }
+        [Serializable] sealed class Split { public int id, part; }
         [Serializable] sealed class State
         {
             public long Sequence;
@@ -249,6 +291,7 @@ namespace Blackheads.Gestures
             public Pose[] Parts;
             public Seat[] Mounts;
             public Landing[] Landings;
+            public Split[] SplitAfter;
 
             public State(Snapshot s)
             {
@@ -261,6 +304,7 @@ namespace Blackheads.Gestures
                 Parts = s.Parts.Select(p => new Pose(p)).ToArray();
                 Mounts = s.Mounts.Select(m => new Seat(m)).ToArray();
                 Landings = s.Landings.Select(l => new Landing(l)).ToArray();
+                SplitAfter = s.SplitAfter.Select(k => new Split { id = k.Id, part = k.Part }).ToArray();
             }
         }
         [Serializable] sealed class Pose

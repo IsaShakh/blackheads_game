@@ -10,6 +10,8 @@ namespace Blackheads.Gestures
         private AudioSource continuous;
         private AudioClip pop, access, rustle, motor;
         private LoopSession session;
+        private System.Action<Feedback> play;
+        private System.Action stop;
 
         private void Awake()
         {
@@ -38,15 +40,21 @@ namespace Blackheads.Gestures
         private void Subscribe()
         {
             if (session == null) return;
-            session.FeedbackRequested += Play;
-            session.AudioStopped += Silence;
+            // Unsubscribing during dispatch cannot change a delegate list already in flight.
+            var bound = session;
+            play = cue => { if (bound == session && cue.Key.Run == bound.Current.Run) Play(cue); };
+            stop = () => { if (bound == session) Silence(); };
+            session.FeedbackRequested += play;
+            session.AudioStopped += stop;
         }
 
         private void Unsubscribe()
         {
             if (session == null) return;
-            session.FeedbackRequested -= Play;
-            session.AudioStopped -= Silence;
+            session.FeedbackRequested -= play;
+            session.AudioStopped -= stop;
+            play = null;
+            stop = null;
             Silence();
             if (source) source.Stop();
         }

@@ -442,21 +442,28 @@ namespace Blackheads.Face
                 }
                 case 4:
                 {
-                    float dome = Oval(x, y, radius, .82f);
-                    float centre = Oval(x, y, .84f * radius, .73f);
                     if (site.Active && !held) return -depth * Oval(x, y, radius * .36f, .74f);
+                    var axes = data.semiAxesM;
+                    float centre = Oval(x, y, .84f * radius, .73f);
+                    float exposed = PoreMotion.Ease(0, depth, 2 * axes.z * path);
+                    tint.w = .97f * centre * (1 - exposed);
+                    surface.w = .54f * centre * (1 - exposed);
                     if (path <= 0)
                     {
-                        tint.w = .97f * centre;
-                        surface.w = .54f * centre;
-                        return dome * (float)data.heightM;
+                        // Lower the cover during preload, while the grain is still hidden.
+                        float load = held ? PoreMotion.Ease(0, (float)site.Shape.Delay, (float)part.Preload) : 0;
+                        return Oval(x, y, radius, .82f) * (float)data.heightM * (1 - load);
                     }
-                    float width = 2 * Mathf.Sqrt(path*(1-path));
-                    float inner = Oval(x, y, data.semiAxesM.x * width + .00006f,
-                        data.semiAxesM.y / data.semiAxesM.x);
+                    // The rigid grain crosses z=0. Clear its entire current section,
+                    // even if the load falls to zero mid-stroke on a curved cheek.
+                    float edge = axes.x * 2 * Mathf.Sqrt(path * (1 - path));
+                    float margin2 = Sq(edge + .00006f);
+                    float r2 = x*x + Sq(y * axes.x / axes.y);
+                    float plane = 1 - PoreMotion.Ease(Sq(edge), margin2, r2);
+                    float inner = exposed * Bowl(r2 / margin2);
                     surface.y = inner;
                     surface.z = .26f * inner;
-                    return (1-PoreMotion.Ease(0, .32f, path)) * dome * (float)data.heightM - depth * inner;
+                    return -z * plane - depth * inner;
                 }
                 case 5:
                 {

@@ -47,11 +47,12 @@ namespace Blackheads.Face
 
         // Only state and a transform per dense target. Shape keys and pigment
         // live once on the shared template, including the hidden taper.
-        internal PoreMotion(Blackheads.Gestures.NoseLayout.Target target, WaxTemplate source)
+        internal PoreMotion(Blackheads.Gestures.NoseLayout.Target target, WaxTemplate source,
+            Vector3? refinementCenter = null)
         {
             template = source;
             Target = new FaceBinding.Target(target.Id,target.Triangle,target.Weights,
-                target.Position,target.Normal,target.UV,null);
+                refinementCenter ?? target.Position,target.Normal,target.UV,null);
             uint seed = unchecked((uint)target.Id * 2654435761u);
             float Sample()
             {

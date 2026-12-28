@@ -435,7 +435,7 @@
 
 <a id="task-k8-1"></a>
 
-- [ ] **Б5.2.8.1 · Исправить чтение открытого JSONL в EpisodeLogTests на Windows**
+- [x] **Б5.2.8.1 · Исправить чтение открытого JSONL в EpisodeLogTests на Windows**
 
   *После Б5.2.8 · Исе для повторной проверки F2 на Windows* · [K8.1](../superpowers/plans/2026-12-27-tools-and-skin-core.md#k81--чтение-открытого-журнала)
 

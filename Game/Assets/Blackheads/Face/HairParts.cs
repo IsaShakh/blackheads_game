@@ -239,6 +239,8 @@ namespace Blackheads.Face
         readonly bool[] linked;
         PartState part;
         float pressure, stretch, flatten, retained, tipX;
+        Vector3 projection;
+        float contactRadius, bodyRadius, coverage, aspect;
         bool ready;
         internal readonly float Range;
         internal readonly List<int> Vertices = new(), Fibres = new();
@@ -251,6 +253,8 @@ namespace Blackheads.Face
             hollow = pore < 0 ? null : sites[pore];
             float radius = Mathf.Max((float)site.Data.radiusM, (float)(hollow?.Data.radiusM ?? 0));
             Range = radius * 1.4f;
+            if (site.Kind is 1 or 2 or 3 or 4 or 5 or 9)
+                Range = Mathf.Max(Range, .0014f + (float)site.Data.exitM);
             if (site.Kind == 7)
             {
                 arch = new Vector3[33];
@@ -278,7 +282,7 @@ namespace Blackheads.Face
                     {
                         changed |= p.Path != part.Path || p.Volume != part.Volume || p.Neck != part.Neck ||
                             p.EndAM != part.EndAM || p.EndBM != part.EndBM || p.Linked != part.Linked ||
-                            p.AccessB != part.AccessB || p.Preload != part.Preload;
+                            p.AccessB != part.AccessB || p.Preload != part.Preload || p.Bend != part.Bend;
                         part = p;
                     }
                     if (linked == null) break;
@@ -290,6 +294,7 @@ namespace Blackheads.Face
             }
             if (!changed) return false;
             ready = true;
+            ProjectBody();
             if (site.Kind == 7 && part.Linked) HairParts.Arch(site, part, arch);
             if (site.Kind == 10 && site.Active && part.Linked)
             {
@@ -305,6 +310,65 @@ namespace Blackheads.Face
                 tipX = length * (1 - Mathf.Sin(hi) / hi) - .5f * (float)site.Data.lengthM;
             }
             return true;
+        }
+
+        // Project the visible section toward +Right,+Down, away from the
+        // studio key. Keep a narrower contact at the root of a lifted body.
+        // This is prepared once per pose, never on a hidden carrier.
+        void ProjectBody()
+        {
+            coverage = 0;
+            if (!site.Active || !part.Linked || part.Path <= 0) return;
+            var data = site.Data;
+            float path = (float)part.Path;
+            float height;
+            float bendX = 0, bendY = 0;
+            aspect = 1;
+            switch (site.Kind)
+            {
+                case 1:
+                    height = (float)(data.depthM * part.Volume) * .68f;
+                    bodyRadius = .5f * (float)data.mouthDiameterM;
+                    contactRadius = bodyRadius * (1 - .5f * path);
+                    break;
+                case 2:
+                case 3:
+                case 4:
+                    bool grain = site.Kind == 4;
+                    float full = grain ? data.semiAxesM.x : site.Kind == 3 ? .00065f : .00042f;
+                    aspect = grain ? data.semiAxesM.y/full : site.Kind == 3 ? .81f : .87f;
+                    height = (grain ? 2 * data.semiAxesM.z : (float)data.depthM) * path * .6f;
+                    contactRadius = full * 2 * Mathf.Sqrt(path*(1-path));
+                    bodyRadius = path < .5f ? contactRadius : full;
+                    break;
+                case 5:
+                    bodyRadius = Mathf.Pow((float)(data.volumeM3*part.Volume)*.75f/Mathf.PI, 1f/3);
+                    height = (float)data.bridgeLengthM * Mathf.Pow(path, 1f/3) + bodyRadius;
+                    contactRadius = .000225f * Mathf.Pow(path, 1f/3) * Mathf.Sqrt(1-(float)part.Neck);
+                    break;
+                case 9:
+                    bodyRadius = (float)site.Shape.BodyRadiusM(part);
+                    contactRadius = path < 1 ? bodyRadius * (float)site.Shape.BaseRatio : (float)part.NeckRadiusM;
+                    // The widest section is halfway along the bent filament.
+                    var bend = new Vector3(part.Bend.X, part.Bend.Y, part.Bend.Z);
+                    bendX = Vector3.Dot(bend, site.Right) * .25f;
+                    bendY = Vector3.Dot(bend, site.Down) * .25f;
+                    height = .5f * path * (float)site.Shape.LengthM;
+                    break;
+                default: return;
+            }
+            projection = new Vector3(.45f*height + bendX, .65f*height + bendY, height);
+            coverage = .74f * PoreMotion.Ease(0, .00011f, height);
+        }
+
+        float BodyShadow(Vector3 d)
+        {
+            float t = Mathf.Clamp01((d.x*projection.x + d.y*projection.y) /
+                Mathf.Max(1e-14f, Sq(projection.x) + Sq(projection.y)));
+            float h = t * projection.z;
+            float width = .00009f + 1.85f * Mathf.Lerp(contactRadius, bodyRadius, t) + .38f*h;
+            float mask = Oval(d.x - projection.x*t, d.y - projection.y*t, width, aspect);
+            return coverage * mask / (1 + 1100*h);
         }
 
         internal Vector3 Local(Vector3 point)
@@ -328,6 +392,7 @@ namespace Blackheads.Face
             float slopeY = Height(d.x, d.y+dx, d.z, out _, out _) - Height(d.x, d.y-dx, d.z, out _, out _);
             position += h * Normal;
             normal -= (slopeX * site.Right + slopeY * site.Down) / (2 * dx);
+            if (coverage > 0) finish.z = Mathf.Max(finish.z, BodyShadow(d));
             if (site.Kind == 7 && part.Linked) finish.z = ArcShadow(d);
             tint = Vector4.Max(tint, color);
             surface = Vector4.Max(surface, finish);
@@ -442,9 +507,12 @@ namespace Blackheads.Face
                     float u = (x - tipX) / Mathf.Max(front - tipX, .000001f);
                     if (u > 0 && u < 1)
                     {
-                        float span = width * Mathf.Lerp(.225f, .5f, u);
-                        surface.z = .56f * Bowl(Sq(y/span)) * (1-pressure) * PoreMotion.Ease(0,.23f,u)
-                            * (1-PoreMotion.Ease(.82f,1,u));
+                        // Clearance falls quadratically towards the attached
+                        // edge. Only the free corner casts a soft lateral fringe.
+                        float lift = (float)data.heightM * (1-pressure) * Sq(1-u);
+                        float span = width * Mathf.Lerp(.25f, .5f, u) + .0001f + .6f*lift;
+                        surface.z = .74f * Bowl(Sq((y-.95f*lift)/span)) * (1-pressure)
+                            * PoreMotion.Ease(0, .09f, u) * (1-PoreMotion.Ease(.48f,1,u));
                     }
                     return 0;
                 }
@@ -466,7 +534,7 @@ namespace Blackheads.Face
             }
             else if (site.Kind == 1)
             {
-                depth *= held ? .08f + .92f * (float)part.Volume : .063f;
+                depth *= held ? .08f + .92f * (float)part.Volume : .087f;
             }
             float bowl = Oval(x, y, radius, .93f);
             float fillHeight = 0;
@@ -476,7 +544,7 @@ namespace Blackheads.Face
             surface.w = .68f * bowl;
             if (site.Kind == 1)
             {
-                surface.x = Mathf.Max(surface.x, (held ? .44f * path : .38f) * bowl);
+                surface.x = Mathf.Max(surface.x, (held ? .44f * path : .57f) * bowl);
                 surface.y = held ? bowl : 0;
                 surface.z = held ? .33f * bowl : 0;
             }

@@ -28,7 +28,7 @@ namespace Blackheads.Gestures
         bool closed, advancing, unbindRequested, disconnecting;
         ViewSample? recorded;
         Knot? held;
-        bool probe, restoreMerging;
+        bool probe, restoreMerging, fixedCorrection;
         ScreenOrientation orientation;
 
         public event Action<ToolPose> Posed;
@@ -63,6 +63,7 @@ namespace Blackheads.Gestures
             Connect(input, character.Loop, rest.transform, camera);
             this.character = character;
             support = new SupportQuery(rest, package);
+            SetHandler(ToolCode.Loop, new LoopContact(input, rest, camera));
             RecordZone(character.ActiveZoneId);
         }
 
@@ -108,6 +109,7 @@ namespace Blackheads.Gestures
         {
             if (!(gain > 0) || !float.IsFinite(gain) || !float.IsFinite(offsetPx.sqrMagnitude))
                 throw new ArgumentOutOfRangeException();
+            fixedCorrection = true;
             if (offset.Equals(offsetPx) && this.gain == gain) return;
             if (path?.Active == true) input.Router.Cancel(Now);
             offset = offsetPx;
@@ -119,12 +121,23 @@ namespace Blackheads.Gestures
 
         internal void Record(string kind, double at, TouchSample touch = default, string zone = null)
         {
+            if (kind == "touch" && touch.Phase == Phase.Began && !touch.Ui)
+                PreparePointer(input.Router.SelectedTool, touch.Id);
             if (input && cameraView && head)
                 input.Capture?.WriteInput(kind, at, input.Router, View, touch, zone);
         }
 
+        void PreparePointer(ToolKind kind, int id)
+        {
+            if (fixedCorrection || path.Active || probe) return;
+            offset = id >= 0 && kind == ToolKind.Loop && input.Router.Mode == GestureMode.Tool &&
+                handlers[ToolCode.Loop] is LoopContact
+                ? LoopContact.Offset(cameraView.pixelRect, Screen.dpi) : Vector2.zero;
+        }
+
         internal bool Begin(ToolKind kind, int id, Vector2 px, double at)
         {
+            PreparePointer(kind, id);
             if (!path.Active) orientation = Screen.orientation;
             return !Stale(at) && handlers.ContainsKey(Code(kind)) && path.Begin(Code(kind), id, px, at, View);
         }
@@ -210,6 +223,9 @@ namespace Blackheads.Gestures
                 do
                 {
                     var knot = queue[index++];
+                    if (knot.Tool == ToolCode.Loop && held is Knot start &&
+                        knot.Phase is Phase.Moved or Phase.Canceled && handlers[knot.Tool] is LoopContact contact)
+                        Travel(start, knot, contact);
                     cancel |= knot.Phase == Phase.Canceled;
                     Process(knot);
                 } while (index < queue.Count && SameStamp(queue[index].At, at));
@@ -233,6 +249,22 @@ namespace Blackheads.Gestures
             path.HoldThrough(activeSeconds);
         }
 
+        void Travel(in Knot start, in Knot end, LoopContact contact)
+        {
+            int steps = contact.Steps(start.Points[0], end.Points[0]);
+            for (int i = 1; i < steps; i++)
+            {
+                double at = start.At + (end.At - start.At) * i / steps;
+                if (SameStamp(through, at) || SameStamp(at, end.At)) continue;
+                float t = (float)i / steps;
+                Vector2 pixel = Vector2.Lerp(start.Contacts[0].Px, end.Contacts[0].Px, t);
+                Vector2 point = Vector2.Lerp(start.Points[0], end.Points[0], t);
+                var touch = new TouchSample(start.Contacts[0].Id, Phase.Moved, pixel, at);
+                Process(new Knot(start.Tool, start.View, new[] { touch }, new[] { point }, at, Phase.Moved));
+                Commit(at, false);
+            }
+        }
+
         void Process(in Knot knot)
         {
             bool cancel = knot.Phase == Phase.Canceled;
@@ -244,6 +276,8 @@ namespace Blackheads.Gestures
             if (output.Reason != null) Record("miss", knot.At, zone: output.Reason);
             if (!probe && !cancel)
             {
+                if (knot.Tool == ToolCode.Loop && output.Travel is Drive travel)
+                    loop.Timeline.ContinueLoop(span.From, travel);
                 foreach (var drive in output.Drives)
                 {
                     if (drive.Tool != knot.Tool || drive.Key.Run != Current.Run) continue;
@@ -281,8 +315,10 @@ namespace Blackheads.Gestures
             closed = true;
             foreach (var pose in poses)
             {
-                LastPose = pose;
-                Posed?.Invoke(pose);
+                var published = pose.Tool == ToolCode.Loop && !probe && handlers[pose.Tool] is LoopContact contact
+                    ? contact.Committed(pose, Current) : pose;
+                LastPose = published;
+                Posed?.Invoke(published);
             }
             poses.Clear();
         }
@@ -342,6 +378,7 @@ namespace Blackheads.Gestures
             cameraView = null;
             loop = null;
             probe = false;
+            fixedCorrection = false;
             offset = default;
             gain = 1;
         }

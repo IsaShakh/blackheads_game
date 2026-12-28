@@ -12,7 +12,7 @@ namespace Blackheads.Session
     {
         public readonly PartKey Key;
         public readonly ToolCode Tool;
-        public readonly double P, T, C, DistanceM, RampSeconds, JawOpeningMeters;
+        public readonly double P, T, C, DistanceM, RampSeconds, RampElapsed, JawOpeningMeters;
         public readonly ActionKind Action;
         public readonly bool Valid, CenterCrossed, EdgeReachable, FreeCorner;
         // Finite travel of 07, projected on each tangent over the same whole interval.
@@ -23,7 +23,7 @@ namespace Blackheads.Session
             double distanceM = 0, ActionKind action = ActionKind.Load, bool valid = true,
             bool centerCrossed = false, bool edgeReachable = false, double rampSeconds = 0,
             double jawOpeningMeters = 0, double intervalSeconds = 0, double distanceAfterBM = 0,
-            Vector3? bend = null, bool freeCorner = false)
+            Vector3? bend = null, bool freeCorner = false, double rampElapsed = 0)
         {
             Key = key;
             Tool = tool;
@@ -40,12 +40,14 @@ namespace Blackheads.Session
             Valid = valid && jawOpeningMeters >= 0 && double.IsFinite(jawOpeningMeters) &&
                 p >= 0 && p <= 1 && t >= 0 && t <= 1 && c >= 0 && c <= 1 &&
                 distanceM >= 0 && double.IsFinite(distanceM) && rampSeconds >= 0 && double.IsFinite(rampSeconds) &&
+                rampElapsed >= 0 && rampElapsed <= rampSeconds && (rampElapsed == 0 || tool == ToolCode.Loop) &&
                 intervalSeconds >= 0 && double.IsFinite(intervalSeconds) &&
                 distanceAfterBM >= 0 && double.IsFinite(distanceAfterBM) &&
                 (!bend.HasValue || float.IsFinite(bend.Value.LengthSquared()));
             CenterCrossed = centerCrossed;
             EdgeReachable = edgeReachable;
             RampSeconds = rampSeconds;
+            RampElapsed = rampElapsed;
         }
     }
 
@@ -164,6 +166,26 @@ namespace Blackheads.Session
             int index = inputs.Count;
             while (index > 0 && inputs[index - 1].At > stamp) index--;
             inputs.Insert(index, new Sample(stamp, at, input, mount));
+        }
+
+        // Once the next position is known, integrate its travel from the last committed
+        // pose. Never reopen a closed stamp, create a grip or overwrite an earlier result.
+        public void ContinueLoop(double from, in Drive travel)
+        {
+            if (stopped || flushing || Stamp(from) != closed || travel.Tool != ToolCode.Loop ||
+                !travel.Valid || travel.Action != ActionKind.Load ||
+                !session.Ledger.TryRead(travel.Key, out var part)) return;
+            for (int i = 0; i < holds.Count; i++)
+            {
+                var old = holds[i].Start.Input;
+                if (old.Tool != ToolCode.Loop || !old.Key.Equals(travel.Key)) continue;
+                var next = new Sample(closed, from, travel, null);
+                var shape = session.ShapeFor(travel.Key.Id);
+                if (LoadError(part, next, shape) != "") return;
+                holds[i] = new Hold(next, part, shape);
+                if (DriveRecorded != null) Trace(next, ActiveSeconds, false);
+                return;
+            }
         }
 
         public void Flush(double through, double? cancelAt = null)

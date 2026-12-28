@@ -78,6 +78,29 @@ namespace Blackheads.Gestures
             visibility = new Visibility(mesh);
         }
 
+        // The clipped segment supplies ordered edge crossings on this local chart.
+        // A short chord alone cannot establish that the other endpoint is on the same sheet.
+        internal bool TryDistance(in NoseLayout.Target from, in NoseLayout.Target to, Camera camera, out float distance)
+        {
+            distance = 0;
+            var start = from.Position;
+            var direction = to.Position - start;
+            var segment = new Footprint(new Anchor(from.Triangle, from.Weights),
+                new[] { new[] { start, to.Position } }, .0002f);
+            var result = Check(segment, camera);
+            if (!result.Valid) return false;
+            var points = result.Supports;
+            Array.Sort(points, (a, b) => Vector3.Dot(a.PointM - start, direction)
+                .CompareTo(Vector3.Dot(b.PointM - start, direction)));
+            Vector3 last = start;
+            foreach (var point in points)
+            {
+                distance += Vector3.Distance(last, point.PointM);
+                last = point.PointM;
+            }
+            return (last - to.Position).sqrMagnitude <= 1e-12f;
+        }
+
         public SupportResult Check(in Footprint area, Camera camera)
         {
             int face = area.Origin.Triangle;

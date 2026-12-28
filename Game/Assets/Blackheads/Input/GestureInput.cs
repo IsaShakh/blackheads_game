@@ -155,6 +155,24 @@ namespace Blackheads.Gestures
             return hit && !hit.GetComponentInParent<LoopDiagnostics>();
         }
 
+        // A small control can lie entirely inside a projected patch. Check its
+        // overlap with the patch bounds even if no sampled edge crosses the control.
+        internal bool CoversButton(Vector2 min, Vector2 max)
+        {
+            var graphics = GraphicRegistry.GetGraphicsForCanvas(toolButton.image.canvas);
+            for (int i = 0; i < graphics.Count; i++)
+            {
+                var graphic = graphics[i];
+                if (!graphic || !graphic.raycastTarget || !graphic.isActiveAndEnabled) continue;
+                graphic.rectTransform.GetWorldCorners(corners);
+                var lo = Vector2.Max(min,corners[0]);
+                var hi = Vector2.Min(max,corners[2]);
+                if (lo.x <= hi.x && lo.y <= hi.y && !graphic.GetComponentInParent<LoopDiagnostics>() &&
+                    graphic.Raycast((lo+hi)*.5f,null)) return true;
+            }
+            return false;
+        }
+
         // Clip the whole segment against the overlay, including a fast stroke across a narrow button.
         internal float FirstButton(Vector2 from, Vector2 to)
         {

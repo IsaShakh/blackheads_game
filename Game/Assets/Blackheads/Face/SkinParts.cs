@@ -123,6 +123,32 @@ namespace Blackheads.Face
             }
         }
 
+        // K7 proves the submitted route. It cannot certify that this export describes
+        // the submitted dimensions. Timing, thresholds and scrape permission belong to K7.
+        internal bool Fits(in Shape shape)
+        {
+            var model = Profile(shape.Kind);
+            if (shape.DepthMeters != model.DepthMeters || shape.MouthDiameterMeters != model.MouthDiameterMeters ||
+                shape.GrainAxesM != model.GrainAxesM || shape.ApertureM != model.ApertureM ||
+                shape.BridgeShare != model.BridgeShare || shape.BodyWidthM != model.BodyWidthM ||
+                shape.LengthM != model.LengthM || shape.HiddenAM != model.HiddenAM || shape.HiddenBM != model.HiddenBM ||
+                shape.PortionRadiusM != model.PortionRadiusM || shape.BaseRatio != model.BaseRatio ||
+                shape.InitialFree != model.InitialFree) return false;
+            if (shape.Kind != 8) return true;
+            if (shape.Groups.Count != model.Groups.Count || shape.LengthsM.Count != model.LengthsM.Count) return false;
+            for (int i = 0; i < shape.LengthsM.Count; i++)
+                if (shape.LengthsM[i] != model.LengthsM[i]) return false;
+            for (int i = 0; i < shape.Groups.Count; i++)
+            {
+                var a = shape.Groups[i];
+                var b = model.Groups[i];
+                if (a.DepthM != b.DepthM || a.Share != b.Share || a.Indices.Count != b.Indices.Count) return false;
+                for (int j = 0; j < a.Indices.Count; j++)
+                    if (a.Indices[j] != b.Indices[j]) return false;
+            }
+            return true;
+        }
+
         public IReadOnlyList<Vector3> Landing(int kind) => Array.AsReadOnly(this[kind].landing);
         public float LandingRadius(int kind) => (float)this[kind].landingRadiusM;
 
@@ -268,6 +294,7 @@ namespace Blackheads.Face
         readonly List<Vector3> vertices = new();
         readonly HashSet<PartKey> splits = new();
         readonly Material material;
+        readonly int partCount;
         Snapshot previous;
         bool dirty = true, disposed;
 
@@ -293,6 +320,8 @@ namespace Blackheads.Face
             for (int i = 0; i < sites.Length; ++i)
             {
                 var s = sites[i];
+                if (s.Active && !catalog.Fits(s.Shape))
+                    throw new InvalidDataException($"Placement {s.Id} does not match the exported skin dimensions.");
                 var target = geometry.Resolve(new NoseLayout.Binding { id = s.Id, triangle = s.Anchor.Triangle,
                     weights = s.Anchor.Weights });
                 layout[i] = new SkinSite(catalog,target,s.Site,s.Kind,s.Id,s.Kind == 12 && s.RadiusM == 0,
@@ -309,7 +338,11 @@ namespace Blackheads.Face
             this.catalog = catalog;
             this.sites = sites;
             foreach (var site in sites)
-                if (site.Active) active.Add(site.Id,site);
+            {
+                if (!site.Active) continue;
+                active.Add(site.Id,site);
+                partCount += site.Shape.Groups?.Count ?? 1;
+            }
 
             filter = loop.SkinFilter();
             Surface = loop.RefineSkin(sites,out var template);
@@ -358,6 +391,17 @@ namespace Blackheads.Face
         {
             if (disposed) throw new ObjectDisposedException(nameof(SkinParts));
             if (current == null) throw new ArgumentNullException(nameof(current));
+            // A run has a fixed roster. Reject another layout before touching either
+            // the display surface or the last valid set of renderers.
+            if (previous == null || previous.Run != current.Run)
+            {
+                if (current.Parts.Count != partCount)
+                    throw new InvalidDataException("Part count does not match this layout.");
+                foreach (var p in current.Parts)
+                    if (p.Key.Run != current.Run || !active.TryGetValue(p.Key.Id,out var s) || s.Kind != p.Kind ||
+                        (uint)p.Key.Part >= (s.Shape.Groups?.Count ?? 1))
+                        throw new InvalidDataException("Part does not belong to this layout.");
+            }
             if (previous != null && previous.Run != current.Run)
             {
                 foreach (var b in bodies.Values) b.Release();
@@ -383,8 +427,7 @@ namespace Blackheads.Face
             foreach (var part in current.Parts)
             {
                 var key = part.Key;
-                if (key.Run != current.Run || !active.TryGetValue(key.Id,out var site) || site.Kind != part.Kind)
-                    throw new InvalidDataException("Part does not belong to this layout.");
+                var site = active[key.Id];
                 if (!bodies.TryGetValue(key,out var body))
                 {
                     body = new Body(loop,material,$"Skin {key.Run}/{key.Id}/{key.Part}");
@@ -446,6 +489,10 @@ namespace Blackheads.Face
                 if (pose.HasValue) transform.SetLocalPositionAndRotation(pose.Value.position,pose.Value.rotation);
                 return;
             }
+            // Once the bridge is gone, the free mesh starts at the lower pole.
+            // Keep that pole at the last bridge tip until a receiver takes over.
+            if (site.Kind == 5 && part.Owner == Owner.InFlight)
+                transform.localPosition += site.Normal * (SkinRelief.ExitM(site,part) + (float)site.Data.bridgeLengthM);
             if (part.Owner == Owner.Landed)
             {
                 foreach (var landing in current.Landings)

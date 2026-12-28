@@ -451,6 +451,10 @@ namespace Blackheads.Tests
             Assert.IsFalse(Open(new[]{site},default,out var denied).Valid);
             Assert.IsNull(denied);
             Assert.IsFalse(Open(new[]{site,wall,wall},limits,out _).Valid);
+            // The route alone does not establish that the exported blade sections fit this body.
+            var shorter = new Placement(4,"nose",anchor,3,.0004f,support,new Shape(.0005,.5,false,.0008),route);
+            Assert.Throws<System.IO.InvalidDataException>(() =>
+                Open(new[]{shorter},limits,out _));
             var result = Open(new[]{site,wall},limits,out var shown);
             Assert.IsTrue(result.Valid,result.Reason);
             using (shown)
@@ -462,6 +466,78 @@ namespace Blackheads.Tests
                 Assert.IsTrue(shown.Bodies.Single().Renderer.enabled);
                 Assert.IsEmpty(loop.Session.Current.Parts);
             }
+        }
+
+        [Test]
+        public void RejectForeignLayoutBeforeReleasingVisibleParts()
+        {
+            var catalog = Catalog();
+            var site = new SkinSite(catalog,loop.Control(2),1,8,18);
+            using var parts = new SkinParts(loop,catalog,site);
+            var fan = Fan(catalog,false);
+            fan.Timeline.Flush(.31);
+            parts.Restore(fan.Current);
+            var first = parts.Bodies.Single(b=>b.Renderer.enabled);
+            var surface = parts.Surface.vertices;
+            Assert.Throws<System.IO.InvalidDataException>(() => parts.Restore(loop.Session.Current));
+            Assert.Throws<System.IO.InvalidDataException>(() => parts.Restore(Start(catalog,1).Current));
+            parts.Restore(fan.Current);
+            Assert.AreSame(first,parts.Bodies.Single(b=>b.Renderer.enabled));
+            CollectionAssert.AreEqual(surface,parts.Surface.vertices);
+            var restarted = Start(catalog,8);
+            parts.Restore(restarted.Current);
+            Assert.IsFalse(first.Renderer.enabled);
+            Assert.AreEqual(2,parts.Bodies.Count(b=>b.Renderer.enabled && b.State.Key.Run == restarted.Current.Run));
+        }
+
+        static LoopSession EarlyGrain(SkinCatalog catalog)
+        {
+            var s = Start(catalog,4);
+            var key = s.Current.Parts[0].Key;
+            s.Timeline.Push(0,LoadPart(key,4));
+            s.Timeline.Push(.23,new Drive(key,ToolCode.Loop,action:ActionKind.Release));
+            s.Timeline.Flush(.3);
+            return s;
+        }
+
+        [Test]
+        public void GrainClearsCoverBeforeEquator()
+        {
+            var catalog = Catalog();
+            var site = new SkinSite(catalog,loop.Control(2),1,4,18);
+            using var parts = new SkinParts(loop,catalog,site);
+            var s = EarlyGrain(catalog);
+            parts.Restore(s.Current);
+            var body = parts.Bodies.Single();
+            Assert.AreEqual(.05,body.State.Path,1e-8);
+            float top = body.Mesh.bounds.max.z;
+            Assert.AreEqual(.00004f,top,1e-7f);
+            var cover = parts.Surface.vertices;
+            var center = Enumerable.Range(0,cover.Length).Where(i =>
+                Vector3.Distance(parts.RestPoints[i],site.Position)<.00006f).ToArray();
+            Assert.IsNotEmpty(center);
+            Assert.Less(center.Max(i => Vector3.Dot(cover[i]-site.Position,site.Normal)),top-.00001f);
+        }
+
+        [Test]
+        public void DropSeparatesWithoutSinkingIntoSwelling()
+        {
+            var catalog = Catalog();
+            var site = new SkinSite(catalog,loop.Control(2),1,5,18);
+            using var parts = new SkinParts(loop,catalog,site);
+            parts.Restore(AtLimit(catalog,5).Current);
+            var bound = parts.Bodies.Single();
+            float baseZ = SkinRelief.ExitM(site,bound.State) + (float)site.Data.bridgeLengthM;
+            float top = bound.Mesh.bounds.max.z;
+            float Height(Vector3 p) => Vector3.Dot(loop.transform.InverseTransformPoint(p)-site.Position,site.Normal);
+            parts.Restore(Motion(catalog,5).Last().Current);
+            var free = parts.Bodies.Single();
+            Assert.AreEqual(Owner.InFlight,free.State.Owner);
+            var tf = free.Renderer.transform;
+            var bounds = free.Mesh.bounds;
+            Assert.AreEqual(baseZ, Height(tf.TransformPoint(Vector3.forward*bounds.min.z)),1e-6);
+            Assert.AreEqual((baseZ+top)*.5f, Height(tf.TransformPoint(bounds.center)),1e-6);
+            Assert.AreEqual(top, Height(tf.TransformPoint(Vector3.forward*bounds.max.z)),1e-6);
         }
 
         [Test]
@@ -630,6 +706,48 @@ namespace Blackheads.Tests
             Assert.IsFalse(parts.Bodies.Single().Renderer.enabled);
         }
 
+        void BladeField(SkinSite site, bool down)
+        {
+            Vector4 point = site.Position, side = site.Right, forward = site.Down;
+            point.w = side.w = down ? 1 : 0;
+            foreach (var renderer in loop.GetComponentsInChildren<MeshRenderer>())
+            {
+                var m = renderer.sharedMaterial;
+                if (m && (m == loop.Skin || m.shader.name == "Blackheads/Vellus"))
+                    SpatulaView.SetContact(m,point,side,forward);
+            }
+        }
+
+        [Test]
+        public void SurfaceOnlyPressureRecoversOnCamera()
+        {
+            var catalog = Catalog();
+            using var camera = new Inspection(loop,null);
+            for (int kind=2; kind<=8; kind++)
+            {
+                Assert.AreEqual(Blackheads.Session.Role.Surface,SkinRules.Get(ToolCode.Spatula,(byte)kind));
+                var site = new SkinSite(catalog,loop.Control(2),1,kind,18);
+                using var parts = new SkinParts(loop,catalog,site);
+                var state = Start(catalog,kind).Current;
+                Color[] Sample(bool down)
+                {
+                    BladeField(site,down);
+                    parts.Restore(state);
+                    Assert.AreEqual(down ? 1 : 0,parts.Material.GetVector("_Blade").w);
+                    camera.Shoot(parts,site,"","",state,false);
+                    return camera.Center();
+                }
+                var before = Sample(false);
+                var pressed = Sample(true);
+                Assert.Greater(pressed.Where((c,i) => Mathf.Abs(c.grayscale-before[i].grayscale) > .02f).Count(),
+                    50,$"Missing pressure on {kind}");
+                var after = Sample(false);
+                Assert.IsTrue(before.SequenceEqual(after),$"Residual pressure on {kind}");
+                Assert.IsTrue(parts.Bodies.All(b=>b.State.Linked && b.State.Path == 0));
+                Assert.AreEqual(0,state.Score);
+            }
+        }
+
         [Test]
         public void ForbiddenPairsPreserveEveryVertex()
         {
@@ -692,7 +810,27 @@ namespace Blackheads.Tests
                         yield return null;
                     }
                     if (!save) continue;
-                    if (kind == 1) Shoot("hook-refused",Hook(catalog).Current);
+                    if (kind == 1)
+                    {
+                        var hook = Hook(catalog);
+                        Shoot("hook-refused",hook.Current);
+                        var p = hook.Current.Parts[0];
+                        var section = parts.BladeProfile(p,site.Shape,site.Right);
+                        hook.Timeline.Push(.8,new Drive(p.Key,ToolCode.Spatula,action:ActionKind.Cross,
+                            edgeReachable:section.ClearanceM >= .0001f),
+                            new Mount(p.Key,7,default,System.Numerics.Quaternion.Identity));
+                        hook.Timeline.Flush(1);
+                        Assert.AreEqual(Owner.Tray,hook.Current.Parts[0].Owner);
+                        Shoot("tray",hook.Current);
+                    }
+                    if (kind == 4) Shoot("early",EarlyGrain(catalog).Current);
+                    if (kind is >= 2 and <= 8)
+                    {
+                        BladeField(site,true);
+                        Shoot("pressure",poses.First().Current);
+                        BladeField(site,false);
+                        Shoot("released",poses.First().Current);
+                    }
                     if (kind == 8)
                     {
                         var fan = Fan(catalog,true);
@@ -799,8 +937,10 @@ namespace Blackheads.Tests
                 encode = (System.Func<Texture2D,int,byte[]>)conversion.GetMethod("EncodeToJPG",
                     new[]{typeof(Texture2D),typeof(int)}).CreateDelegate(typeof(System.Func<Texture2D,int,byte[]>));
                 trace = new System.IO.StreamWriter(System.IO.Path.Combine(root,"frames.tsv"));
-                trace.WriteLine("file\tkind\tstage\tmm\tangle\tlight\tpxX\tpxY\texposureEV\trun\tsequence\ttime\tscore\tparts\tseams\tpose\thead\tview\tprojection\tbodies");
+                trace.WriteLine("file\tkind\tstage\tmm\tangle\tlight\tpxX\tpxY\texposureEV\trun\tsequence\ttime\tscore\tparts\tseams\tpose\thead\tview\tprojection\tbodies\tbladeLoad");
             }
+
+            internal Color[] Center() => pixels.GetPixels(Width/2-100,Height/2-100,200,200);
 
             static string Matrix(Matrix4x4 m) => string.Join(",",Enumerable.Range(0,16).Select(i =>
                 m[i].ToString("R",System.Globalization.CultureInfo.InvariantCulture)));
@@ -843,7 +983,7 @@ namespace Blackheads.Tests
                     string seams = string.Join(",",state.SplitAfter.Select(s => s.Id+"/"+s.Part));
                     string transforms = string.Join("|",parts.Bodies.Select(b => Matrix(b.Renderer.transform.localToWorldMatrix)));
                     trace.WriteLine(System.FormattableString.Invariant(
-                        $"{name}\t{group}\t{stage}\t{mm}\t{angle}\t{light}\t{x:R}\t{y:R}\t0\t{state.Run}\t{state.Sequence}\t{state.At:R}\t{state.Score}\t{keys}\t{seams}\t{site.Pose.Pressure:R}/{site.Pose.Relief:R}\t{Matrix(head.localToWorldMatrix)}\t{Matrix(camera.worldToCameraMatrix)}\t{Matrix(camera.projectionMatrix)}\t{transforms}"));
+                        $"{name}\t{group}\t{stage}\t{mm}\t{angle}\t{light}\t{x:R}\t{y:R}\t0\t{state.Run}\t{state.Sequence}\t{state.At:R}\t{state.Score}\t{keys}\t{seams}\t{site.Pose.Pressure:R}/{site.Pose.Relief:R}\t{Matrix(head.localToWorldMatrix)}\t{Matrix(camera.worldToCameraMatrix)}\t{Matrix(camera.projectionMatrix)}\t{transforms}\t{parts.Material.GetVector("_Blade").w:R}"));
                 }
                 trace?.Flush();
 

@@ -48,6 +48,19 @@ namespace Blackheads.Face
         public Group[] groups;
         public double portionRadiusM, baseRatio, initialFree, resistance, releaseSeconds, widthM, thicknessM;
 
+        bool ClosedFunnel()
+        {
+            // The broad root uses one pole. Every other exported sample
+            // becomes a ring, with a final cap beyond the travel distance.
+            if (sections == null || sections.Length < 3 || !(exitM > depthM)) return false;
+            for (int i = 0; i < sections.Length; i++)
+            {
+                var s = sections[i];
+                if (s == null || (i == sections.Length-1 ? s.radiusM != 0 : !(s.radiusM > 0))) return false;
+            }
+            return sections[0].u == 0 && sections[sections.Length-1].u == 1;
+        }
+
         internal Shape Profile() => kind switch
         {
             1 => new Shape(depthM, hardness, false, mouthDiameterM),
@@ -57,6 +70,7 @@ namespace Blackheads.Face
             4 => Shape.Grain(canRelease, new V3(semiAxesM.x,semiAxesM.y,semiAxesM.z),
                 new System.Numerics.Vector2(apertureRadiiM.x,apertureRadiiM.y), threshold, delay, travelSeconds),
             5 => Shape.Drop(threshold, delay, flowSeconds, neckSeconds, bridgeShare),
+            6 when !ClosedFunnel() => throw new InvalidDataException("Incomplete funnel sections."),
             6 => Shape.Funnel(depthM, threshold, tailThreshold, delay, bodySeconds, tailSeconds, tailStart, bodyWidthM),
             7 => Shape.Hair(lengthM, hiddenAM, hiddenBM, thresholdA, thresholdB),
             8 => Shape.Bundle(lengthsM, visibleM, seamSlackM, Array.ConvertAll(groups,
@@ -293,7 +307,9 @@ namespace Blackheads.Face
         readonly List<Vector4> anchors = new(), axes = new();
         readonly List<Vector3> vertices = new();
         readonly HashSet<PartKey> splits = new();
-        readonly Material material;
+        readonly Dictionary<int,float> seamTravel = new();
+        readonly List<Vector4> surfaceCoordinates = new();
+        readonly Material material, flake;
         readonly int partCount;
         Snapshot previous;
         bool dirty = true, disposed;
@@ -304,6 +320,12 @@ namespace Blackheads.Face
         internal Vector3[] RestPoints => field.RestPoints;
         internal int PatchCount => field.PatchCount;
         internal Material Material => material;
+
+        internal void SetDiagnostic(int light)
+        {
+            material.SetFloat("_Diagnostic",light);
+            if (flake) flake.SetFloat("_Diagnostic",light);
+        }
 
         // A missing receiver means the carrier is hidden. Its mount remains in the session.
         public Func<PartState,Snapshot,Pose?> Receiver { get; set; }
@@ -349,11 +371,19 @@ namespace Blackheads.Face
             masses = new DropAndFlake(template);
             material = new Material(loop.Skin);
             material.SetFloat("_Part",6);
+            if (Array.Exists(sites,s => s.Kind == 10))
+            {
+                // Only the thin translucent sheet needs the underlying skin already drawn.
+                flake = new Material(material) { renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent - 1 };
+                flake.SetInt("_PartSrcBlend",(int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                flake.SetInt("_PartDstBlend",(int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                flake.SetInt("_PartZWrite",0);
+            }
             field = loop.BindField(Surface,sites);
             filter.sharedMesh = Surface;
             foreach (var site in sites)
                 if (!site.Active && site.Kind == 10)
-                    background.Add(site,new Body(loop,material,$"Skin background {site.Site}"));
+                    background.Add(site,new Body(loop,flake,$"Skin background {site.Site}"));
         }
 
         public BladeSection BladeProfile(PartState part, Shape shape, Vector3 direction)
@@ -410,12 +440,26 @@ namespace Blackheads.Face
             }
 
             foreach (var channel in Contact)
-                material.SetVector(channel,loop.Skin.GetVector(channel));
+            {
+                var value = loop.Skin.GetVector(channel);
+                material.SetVector(channel,value);
+                if (flake) flake.SetVector(channel,value);
+            }
             bool rebuild = dirty || !ReferenceEquals(current,previous);
             if (rebuild)
             {
                 splits.Clear();
                 foreach (var seam in current.SplitAfter) splits.Add(seam);
+                // Until K5 splits the two sectors, the interface is a single curve
+                // even if the strands on the two sides travel different distances.
+                seamTravel.Clear();
+                foreach (var p in current.Parts)
+                {
+                    if (p.Kind != 8 || splits.Contains(new PartKey(p.Key.Run,p.Key.Id,0))) continue;
+                    var group = active[p.Key.Id].Shape.Groups[p.Key.Part];
+                    seamTravel.TryGetValue(p.Key.Id,out float other);
+                    seamTravel[p.Key.Id] = other + (float)(.5 * group.DepthM * p.Path);
+                }
                 field.Restore(current,null);
                 foreach (var pair in background)
                 {
@@ -430,7 +474,7 @@ namespace Blackheads.Face
                 var site = active[key.Id];
                 if (!bodies.TryGetValue(key,out var body))
                 {
-                    body = new Body(loop,material,$"Skin {key.Run}/{key.Id}/{key.Part}");
+                    body = new Body(loop,site.Kind == 10 ? flake : material,$"Skin {key.Run}/{key.Id}/{key.Part}");
                     bodies.Add(key,body);
                 }
                 if (rebuild) Build(body,site,part);
@@ -448,7 +492,8 @@ namespace Blackheads.Face
             if (site.Kind is 7 or 8)
             {
                 var k = part.Key;
-                HairParts.Build(mesh,site,part,splits.Contains(new PartKey(k.Run,k.Id,k.Part-1)),splits.Contains(k));
+                HairParts.Build(mesh,site,part,splits.Contains(new PartKey(k.Run,k.Id,k.Part-1)),splits.Contains(k),
+                    seamTravel.TryGetValue(k.Id,out float common) ? common : -1f);
             }
             else masses.Build(mesh,site,part);
             if (mesh.vertexCount == 0) return;
@@ -457,16 +502,29 @@ namespace Blackheads.Face
             mesh.GetVertices(vertices);
             anchors.Clear();
             axes.Clear();
+            surfaceCoordinates.Clear();
+            // The grain belongs to the extracted material, not to the lighting or
+            // the face. Express it in millimetres measured from the moving root.
+            float root = site.Kind switch
+            {
+                6 => -(float)MassMotion.FunnelRemainingM(part,site.Shape),
+                8 => seamTravel.TryGetValue(site.Id,out float seam) ? seam :
+                    (float)(site.Shape.Groups[part.Key.Part].DepthM*part.Path),
+                _ => 0
+            };
             var n = site.Normal;
             float weight = !site.Active || part.Linked ? 1 : 0;
             foreach (var vertex in vertices)
             {
                 var p = site.Position + site.Right*vertex.x + site.Down*vertex.y;
+                if (site.Kind is 6 or 8 or 10)
+                    surfaceCoordinates.Add(new Vector4(vertex.x*1000,vertex.y*1000,(vertex.z-root)*1000,site.Kind));
                 anchors.Add(new Vector4(p.x,p.y,p.z,weight));
                 axes.Add(new Vector4(n.x,n.y,n.z,1));
             }
             mesh.SetUVs(1,anchors);
             mesh.SetTangents(axes);
+            if (surfaceCoordinates.Count > 0) mesh.SetUVs(2,surfaceCoordinates);
         }
 
         void Place(Body body,SkinSite site,Snapshot current)
@@ -519,6 +577,7 @@ namespace Blackheads.Face
             field.Dispose();
             if (filter && filter.sharedMesh == Surface) filter.sharedMesh = loop.Display;
             LoopView.Free(Surface);
+            if (flake) LoopView.Free(flake);
             LoopView.Free(material);
         }
     }

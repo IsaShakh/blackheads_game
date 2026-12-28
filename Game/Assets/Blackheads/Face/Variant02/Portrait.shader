@@ -2,6 +2,9 @@ Shader "Blackheads/Portrait"
 {
     Properties
     {
+        [HideInInspector] _PartSrcBlend("Source blend", Float) = 1
+        [HideInInspector] _PartDstBlend("Destination blend", Float) = 0
+        [HideInInspector] _PartZWrite("Depth write", Float) = 1
         _Albedo("Pigment",2D) = "white" {}
         [Normal] _Normal("Sculpt",2D) = "bump" {}
         _Surface("AO / roughness / curvature",2D) = "white" {}
@@ -34,6 +37,7 @@ Shader "Blackheads/Portrait"
         TEXTURE2D(_Film);
         TEXTURE2D(_Surface);
         TEXTURE2D(_Zones);
+        TEXTURE2D(_Micro); SAMPLER(sampler_Micro);
         TEXTURE2D(_MicroHeight);
         TEXTURE2D(_Edges);
         TEXTURE2D(_Macro);
@@ -128,6 +132,39 @@ Shader "Blackheads/Portrait"
             return pow(saturate(dot(n,normalize(v+l))),power);
         }
 
+        // Body-only coordinates move with the grain. Use the existing mipmapped
+        // height tile at two scales, sampled along and across the keratin.
+        float Keratin(Varyings i, inout float3 n, inout float3 pigment, inout float gloss)
+        {
+            float3 p = i.tint.xyz;
+            bool sheet = i.tint.w > 9;
+            bool fan = !sheet && i.tint.w > 7;
+            float2 strip = sheet ? i.uv * float2(1.3,.24) :
+                float2(p.x+.44*p.y, p.z+.32*p.y);
+            float2 cut = sheet ? strip.yx :
+                float2(p.y-.38*p.x, p.x+.57*p.z);
+            float2 uv = strip * (fan ? float2(.65,.086) : float2(.24,.17)) + float2(.72,.49);
+            float a = SAMPLE_TEXTURE2D(_Micro,sampler_Micro,uv).r-.56;
+            float b = SAMPLE_TEXTURE2D(_Micro,sampler_Micro,cut*.11+float2(.26,.64)).r-.56;
+            float3 dx = ddx(i.world)*1000, dy = ddy(i.world)*1000;
+            float3 sx = cross(dy,n), sy = cross(n,dx);
+            float det = dot(dx,sx);
+            float grain = a+.52*b;
+            float fibres = fan ? smoothstep(.105,.14,pigment.r) : 1;
+            float relief = sheet ? .006 : fan ? .004 : .013;
+            float3 slope = (ddx(grain)*sx + ddy(grain)*sy) * sign(det) / max(1e-10,abs(det));
+            n = normalize(n - slope * (relief*fibres));
+            pigment *= max(.65, 1 + fibres*(.50*a+.76*b));
+            gloss *= saturate(.92+.84*grain);
+            if (!sheet) return 1;
+            // Keep the dry, lifting fold milky. The pigment of the receiving
+            // skin is visible through the more tightly adhered, thinner edges.
+            float thin = smoothstep(.62,1,abs(i.uv.y));
+            float lifted = smoothstep(.53,.86,i.visibility.g);
+            float alpha = .24+.48*lifted+.69*grain-.15*thin;
+            return clamp(alpha,.095,.85);
+        }
+
         half4 Shade(Varyings i) : SV_Target
         {
             bool layer = _Part > 6.5;
@@ -148,14 +185,19 @@ Shader "Blackheads/Portrait"
                 // face UVs or baked skin highlights follow an extracted part.
                 float3 base = i.visibility.rgb;
                 float gloss = i.visibility.a;
+                float alpha = 1;
+                UNITY_BRANCH if (i.tint.w > 5.5) alpha = Keratin(i,n,base,gloss);
                 float light = .31 + .92*saturate(dot(n,key)) + .38*saturate(dot(n,fill))
                     + .28*saturate(dot(n,rim));
+                // The thin flake also transmits diffuse light from its reverse side.
+                if (i.tint.w > 9.5)
+                    light += .50*saturate(-dot(n,key)) + .18*saturate(-dot(n,fill));
                 float spec = gloss*(.17*Spec(n,v,key,28) + .21*Spec(n,v,key,94)
                     + .14*Spec(n,v,rim,48) + .085*Spec(n,v,fill,32));
                 float3 body = (base*light + spec)*(1-i.effect.w);
                 if (_Diagnostic==1) body = .5*n+.5;
                 if (_Diagnostic==9) body = base;
-                return half4(body,1);
+                return half4(body,alpha);
             }
             float2 uv = i.uv;
             float3 albedo = SAMPLE_TEXTURE2D(_Albedo,sampler_Albedo,uv).rgb;
@@ -245,6 +287,8 @@ Shader "Blackheads/Portrait"
         Pass
         {
             Name "Forward"
+            Blend [_PartSrcBlend] [_PartDstBlend], One OneMinusSrcAlpha
+            ZWrite [_PartZWrite]
             Tags { "LightMode"="UniversalForward" }
             HLSLPROGRAM
             #pragma target 3.5

@@ -416,6 +416,204 @@ namespace Blackheads.Tests
             }
         }
 
+        [Test]
+        public void FunnelMouthFollowsBodyInsteadOfLeavingAnEmptyCollar()
+        {
+            var catalog = Catalog();
+            var site = new SkinSite(catalog,loop.Control(2),1,6,18);
+            var patch = new SkinPatch(new[]{site},0,-1);
+            patch.Bind(Start(catalog,6).Current,null);
+            // Probe the mouth on a tangent plane, independently of local face tessellation.
+            var heights = new List<float>();
+            for (int i=0; i<32; ++i)
+            {
+                float angle = 2*Mathf.PI*i/32;
+                var rest = site.Position + .00082f*(Mathf.Cos(angle)*site.Right + .86f*Mathf.Sin(angle)*site.Down);
+                var vertex = rest;
+                var normal = site.Normal;
+                Vector4 tint = default, surface = default;
+                patch.Evaluate(rest,ref vertex,ref normal,ref tint,ref surface);
+                heights.Add(Vector3.Dot(vertex-rest,site.Normal)*1000);
+            }
+            Assert.Greater(heights.Average(),-.45f,"Deep open gap around the seated plug (mm).");
+            Assert.Greater(heights.Max()-heights.Min(),.012f,"Rigid elliptical rim (mm).");
+        }
+
+        [Test]
+        public void FanSheathFollowsIndividualStrands()
+        {
+            var catalog = Catalog();
+            var site = new SkinSite(catalog,loop.Control(2),1,8,18);
+            using var parts = new SkinParts(loop,catalog,site);
+            var fan = Fan(catalog,true);
+            fan.Timeline.Flush(.2);
+            parts.Restore(fan.Current);
+            foreach (var b in parts.Bodies)
+            {
+                var vertices = b.Mesh.vertices;
+                var colors = b.Mesh.colors;
+                // The old hollow pipe had two constant radii and a single colour.
+                var shell = Enumerable.Range(0,vertices.Length).Where(i=>colors[i].r>.12f).ToArray();
+                Assert.IsNotEmpty(shell);
+                var radii = shell.Select(i=>Mathf.RoundToInt(((Vector2)vertices[i]).magnitude*1e6f)).Distinct();
+                Assert.Greater(radii.Count(),5,"Rigid cylindrical sheath.");
+                Assert.Greater(shell.Select(i=>colors[i].r).Distinct().Count(),4);
+            }
+        }
+
+        [Test]
+        public void FlakeHasAThinIrregularFreeEdge()
+        {
+            var catalog = Catalog();
+            var site = new SkinSite(catalog,loop.Control(2),1,10,18);
+            using var parts = new SkinParts(loop,catalog,site);
+            parts.Restore(Start(catalog,10).Current);
+            var mesh = parts.Bodies.Single().Mesh;
+            var points = mesh.vertices;
+            // A broad straight fold lifts the whole width equally. The actual
+            // free corner has different elevations to either side of the grip.
+            var tip = points.Where(v=>v.z > .00008f && v.x < -.00045f).ToArray();
+            Assert.IsNotEmpty(tip);
+            float a = tip.Where(v=>v.y<-.000045f).Max(v=>v.z);
+            float b = tip.Where(v=>v.y> .000045f).Max(v=>v.z);
+            Assert.Greater(Mathf.Abs(a-b),.000002f,"Corner was folded as a straight strip.");
+            Assert.LessOrEqual(mesh.bounds.max.z,(float)site.Data.exitM+.000006f);
+            Assert.Greater(mesh.bounds.max.z,.00014f);
+        }
+
+        [TestCase(6)]
+        [TestCase(8)]
+        [TestCase(10)]
+        public void ExtractedMaterialHasStableCoordinates(int kind)
+        {
+            var catalog = Catalog();
+            var site = new SkinSite(catalog,loop.Control(2),1,kind,18);
+            using var parts = new SkinParts(loop,catalog,site);
+            var poses = Motion(catalog,kind).ToDictionary(f => f.Name,f => f.Current);
+            parts.Restore(poses["stop"]);
+            var body = parts.Bodies.First();
+            var coordinates = new List<Vector4>();
+            body.Mesh.GetUVs(2,coordinates);
+            Assert.AreEqual(body.Mesh.vertexCount,coordinates.Count);
+            Assert.IsNotEmpty(coordinates);
+            Assert.IsTrue(coordinates.All(p => p.w == kind));
+            var m = body.Renderer.sharedMaterial;
+            if (kind == 10)
+            {
+                Assert.Greater(m.renderQueue,2500,"The flake must be drawn over the receiving skin.");
+                Assert.AreEqual((int)UnityEngine.Rendering.BlendMode.SrcAlpha,m.GetInt("_PartSrcBlend"));
+                Assert.AreEqual((int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha,m.GetInt("_PartDstBlend"));
+                var uv = body.Mesh.uv;
+                Assert.AreEqual(body.Mesh.vertexCount,uv.Length);
+                Assert.IsTrue(uv.All(p => p.x>=0 && p.x<=1 && Mathf.Abs(p.y)<=1.00001f));
+                Assert.Greater(uv.Max(p=>p.y)-uv.Min(p=>p.y),1.9f);
+            }
+            else Assert.LessOrEqual(m.renderQueue,2500);
+            parts.Restore(poses["free"]);
+            parts.Restore(poses["stop"]);
+            var repeat = new List<Vector4>();
+            body.Mesh.GetUVs(2,repeat);
+            CollectionAssert.AreEqual(coordinates,repeat);
+        }
+
+        [TestCase(6)]
+        [TestCase(8)]
+        [TestCase(10)]
+        public void ReleasedPartsPreserveVolumeAtBothDetailLevels(int kind)
+        {
+            var catalog = Catalog();
+            var site = new SkinSite(catalog,loop.Control(2),1,kind,18);
+            using var parts = new SkinParts(loop,catalog,site);
+            var current = Motion(catalog,kind).Last().Current;
+            foreach (bool low in new[]{false,true})
+            {
+                parts.SetLowDetail(low);
+                parts.Restore(current);
+                double ratio = parts.Bodies.Sum(b => Volume(b.Mesh))/site.Data.volumeM3;
+                TestContext.WriteLine($"Volume ratio {kind}, low detail {low} = {ratio:F5}");
+                Assert.AreEqual(1,ratio,.06);
+                foreach (var b in parts.Bodies) Assert.AreEqual(0,Inversions(b.Mesh));
+                if (kind != 6) continue;
+                var mesh = parts.Surface;
+                var v = mesh.vertices;
+                var n = mesh.normals;
+                var tri = mesh.triangles;
+                int inverted = 0;
+                for (int i=0; i<tri.Length; i+=3)
+                {
+                    int a = tri[i], b = tri[i+1], c = tri[i+2];
+                    if ((parts.RestPoints[a]-site.Position).sqrMagnitude > .0013f*.0013f) continue;
+                    var cross = Vector3.Cross(v[b]-v[a],v[c]-v[a]);
+                    if (Vector3.Dot(cross,n[a]+n[b]+n[c]) < 0) ++inverted;
+                }
+                Assert.AreEqual(0,inverted,"Folded skin inside the funnel.");
+            }
+        }
+
+        [Test]
+        public void UnequalTravelKeepsBothSidesOfFanJoinedUntilSplit()
+        {
+            var catalog = Catalog();
+            var site = new SkinSite(catalog,loop.Control(2),1,8,18);
+            var fan = Fan(catalog,false);
+            fan.Timeline.Flush(.045);
+            Assert.IsEmpty(fan.Current.SplitAfter);
+            Assert.Greater(fan.Current.Parts[0].Path,fan.Current.Parts[1].Path);
+            using var parts = new SkinParts(loop,catalog,site);
+            parts.Restore(fan.Current);
+            foreach (bool low in new[]{false,true})
+            {
+                parts.SetLowDetail(low);
+                parts.Restore(fan.Current);
+                var first = parts.Bodies.First().Mesh;
+                var second = parts.Bodies.Last().Mesh;
+                var common = first.vertices.Intersect(second.vertices).ToArray();
+                Assert.Greater(common.Length,6,"The sectors did not share the boundary curve.");
+                Assert.Greater(common.Max(p=>p.z)-common.Min(p=>p.z),.0008f);
+                Assert.AreEqual(0,Inversions(first)+Inversions(second));
+            }
+        }
+
+        [Test]
+        public void FanShadowTracksOnlyTheProtrudingSectors()
+        {
+            var catalog = Catalog();
+            var site = new SkinSite(catalog,loop.Control(2),1,8,18);
+            using var parts = new SkinParts(loop,catalog,site);
+            var poses = Motion(catalog,8).ToDictionary(f => f.Name,f => f.Current);
+            var finish = new List<Vector4>();
+            float Shadow(Snapshot current)
+            {
+                parts.Restore(current);
+                parts.Surface.GetUVs(3,finish);
+                float darkest = 0;
+                for (int i=0; i<finish.Count; ++i)
+                {
+                    Vector3 d = parts.RestPoints[i]-site.Position;
+                    if (d.magnitude < .00033f || Vector3.Dot(d,site.Right) < 0 ||
+                        Vector3.Dot(d,site.Down) < 0) continue;
+                    darkest = Mathf.Max(darkest,finish[i].z);
+                }
+                return darkest;
+            }
+            Assert.Less(Shadow(poses["rest"]),.001f);
+            Assert.Greater(Shadow(poses["stop"]),.03f);
+            var fan = Fan(catalog,true);
+            fan.Timeline.Flush(.2);
+            Assert.Greater(Shadow(fan.Current),.03f);
+            Assert.Greater(Shadow(poses["last-group"]),.03f);
+            Assert.Less(Shadow(poses["free"]),.001f);
+        }
+
+        [Test]
+        public void FunnelRequiresCompleteSections()
+        {
+            var data = Catalog()[6];
+            data.sections[1].radiusM = 0;
+            Assert.Throws<System.IO.InvalidDataException>(() => data.Profile());
+            data.sections = System.Array.Empty<Section>();
+            Assert.Throws<System.IO.InvalidDataException>(() => data.Profile());
+        }
 
         sealed class BladeProbe : IPathProbe
         {
@@ -776,22 +974,25 @@ namespace Blackheads.Tests
             }
         }
 
-        // -f3Album preview|full. Rebuild controlled poses in a separate camera, never on a gameplay ray.
+        // -f3Album preview|full|detail|realism. Rebuild controlled poses in a separate camera, never on a gameplay ray.
         [UnityTest, Timeout(1800000)]
         public IEnumerator InspectFace02()
         {
             var args = System.Environment.GetCommandLineArgs();
             int option = System.Array.IndexOf(args,"-f3Album");
             bool save = option >= 0;
-            bool full = save && args[option+1] == "full";
+            var album = save ? args[option+1] : "preview";
+            bool detail = album == "detail";
+            bool full = detail || album is "full" or "realism";
             var root = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath,
-                "../TestResults/F3/shots",full ? "full" : "preview"));
+                "../TestResults/F3/shots",full ? album : "preview"));
             if (save) System.IO.Directory.CreateDirectory(root);
             var catalog = Catalog();
             using var camera = new Inspection(loop,save ? root : null);
             var here = loop.Control(2);
             for (int kind = 1; kind <= (save ? 12 : 1); ++kind)
             {
+                if (detail && kind is not (6 or 8 or 10)) continue;
                 var site = new SkinSite(catalog,here,1,kind,kind <= 10 ? 18 : 0);
                 using var parts = new SkinParts(loop,catalog,site);
                 void Shoot(string name, Snapshot snapshot)
@@ -822,6 +1023,18 @@ namespace Blackheads.Tests
                         hook.Timeline.Flush(1);
                         Assert.AreEqual(Owner.Tray,hook.Current.Parts[0].Owner);
                         Shoot("tray",hook.Current);
+                    }
+                    if (kind == 10)
+                    {
+                        var pressed = FragmentMotion.Surface(10,default,1,0,1,.1,.1);
+                        parts.SetSurface(1,10,pressed);
+                        Shoot("flat-edge",poses.First().Current);
+                        parts.SetSurface(1,10,FragmentMotion.Surface(10,pressed,0,0,5,.1,.1));
+                        Shoot("lifted",poses.First().Current);
+                        parts.Receiver = (_,_) => new Pose(site.Position+site.Normal*.0008f,
+                            site.Rotation*Quaternion.AngleAxis(156,Vector3.right));
+                        Shoot("underside",poses.Last().Current);
+                        parts.Receiver = null;
                     }
                     if (kind == 4) Shoot("early",EarlyGrain(catalog).Current);
                     if (kind is >= 2 and <= 8)
@@ -870,6 +1083,7 @@ namespace Blackheads.Tests
             if (!save) yield break;
             foreach (var (kind,passive) in new[]{(4,true),(9,true),(10,true),(1,false),(8,false),(9,false),(5,false),(12,true)})
             {
+                if (detail && kind is not (8 or 10)) continue;
                 var site = new SkinSite(catalog,here,1,kind,passive || kind == 12 ? 0 : 18,kind == 12);
                 var group = kind == 12 ? "flat" : passive ? "bg-"+kind : kind == 5 ? "12-05" : "11-"+kind;
                 var sites = new List<SkinSite>{site};
@@ -993,7 +1207,7 @@ namespace Blackheads.Tests
                     try
                     {
                         loop.Skin.SetFloat("_Diagnostic",light);
-                        parts.Material.SetFloat("_Diagnostic",light);
+                        parts.SetDiagnostic(light);
                         camera.Render();
                         RenderTexture.active = buffer;
                         pixels.ReadPixels(new Rect(0,0,Width,Height),0,0,false);
@@ -1002,7 +1216,7 @@ namespace Blackheads.Tests
                     {
                         RenderTexture.active = previous;
                         loop.Skin.SetFloat("_Diagnostic",0);
-                        parts.Material.SetFloat("_Diagnostic",0);
+                        parts.SetDiagnostic(0);
                     }
                 }
             }

@@ -77,6 +77,7 @@ namespace Blackheads.Face
                 default: return;
             }
             mesh.SetVertices(points);
+            if (site.Kind == 10) mesh.SetUVs(0,FlakeUV);
             mesh.SetColors(colors);
             mesh.SetTriangles(indices,0);
             mesh.RecalculateNormals();
@@ -266,6 +267,19 @@ namespace Blackheads.Face
             }
         }
 
+        // Half-widths of the torn margins, sampled along the unbent sheet.
+        // Both LODs keep each notch and the centre of the gripping edge.
+        static readonly Vector2[] FlakeMargins =
+        {
+            new(.44f,.41f), new(.58f,.44f), new(.67f,.52f), new(.79f,.55f), new(.77f,.72f),
+            new(.95f,.79f), new(.99f,.85f), new(.89f,.94f), new(.93f,.99f), new(1,.90f),
+            new(.97f,.68f), new(.96f,.93f), new(.79f,.98f), new(.82f,1), new(.95f,.94f),
+            new(.99f,.96f), new(1,.99f), new(.95f,.92f), new(.88f,.96f), new(.81f,.98f),
+            new(.72f,.99f), new(.64f,.95f), new(.58f,.84f), new(.50f,.77f), new(.42f,.61f)
+        };
+        static readonly float[] FlakeAcross = { -1, -.85f, -.5f, -.25f, 0, .25f, .5f, .85f, 1 };
+        readonly List<Vector2> FlakeUV = new(882);
+
         void Flake(SkinSite site, in PartState part)
         {
             var data = site.Data;
@@ -273,59 +287,73 @@ namespace Blackheads.Face
             float width = (float)data.widthM;
             float thickness = (float)data.thicknessM;
             float f = site.Active ? (float)part.Path : 0;
-            float lift = part.Linked ? (float)(data.heightM * (1 - site.Pose.Pressure)) :
-                part.Owner is Owner.Jaws or Owner.InFlight ? (float)data.heightM : 0;
-            float angle = ArcAngle(length*f,lift);
-            float radius = angle > 0 ? length*f/angle : 0;
-            int rows = site.LowDetail ? 16 : 32;
-            // Put a row exactly at the peeling front, including after LOD
-            // changes. The mat on the skin has no free length or air gap.
-            int free = f == 0 ? 0 : f == 1 ? rows : Math.Clamp((int)(f*rows+.5f),1,rows-1);
+            float raised = part.Linked ? 1 - (float)site.Pose.Pressure :
+                part.Owner is Owner.Jaws or Owner.InFlight ? 1 : 0;
+            float angle = ArcAngle(length*f, (float)data.heightM*raised);
+            float phase = (site.Site & 15) * (Mathf.PI / 8);
+            int steps = site.LowDetail ? 1 : 2;
+            int rows = (FlakeMargins.Length-1) * steps;
+            int stride = 2 * FlakeAcross.Length;
+            FlakeUV.Clear();
             for (int i = 0; i <= rows; ++i)
             {
-                float s = i < free ? f*i/free : i == rows ? 1 : f + (1-f)*(i-free)/(rows-free);
-                float turn = i < free ? angle*(1-(float)i/free) : 0;
-                float x = turn > 0 ? (f-.5f)*length - radius*Mathf.Sin(turn) : (s-.5f)*length;
-                var middle = new Vector3(x,0,radius*Rise(turn));
-                var top = new Vector3(Mathf.Sin(turn),0,Mathf.Cos(turn)) * thickness;
-                float span = width * (.225f+.275f*PoreMotion.Ease(0,.35f,s))
-                    * (1-.4f*PoreMotion.Ease(.71f,1,s));
-                // Ease the irregular edges into the last support so a short
-                // final strip cannot turn its side normals through the lip.
-                float wave = 1-PoreMotion.Ease(.72f,.96f,s);
-                float left = span*(.9f+wave*(.08f*Mathf.Cos(21*s)+.02f*Mathf.Sin(53*s)));
-                float right = span*(.9f+.1f*wave*Mathf.Sin(32*s));
-                var low = middle - Vector3.up*left;
-                var high = middle + Vector3.up*right;
-                var tint = Color.Lerp(new Color(.65f,.4f,.26f,.09f),new Color(.92f,.77f,.56f,.12f),
-                    site.Active ? .48f+.37f*Mathf.Sin(turn)+.09f*Mathf.Sin(13*s) : .22f);
-                var underside = new Color(.69f,.49f,.31f,.08f);
-                int first = points.Count;
-                points.Add(low);
-                points.Add(middle);
-                points.Add(high);
-                points.Add(high+top*.73f);
-                points.Add(middle+top);
-                points.Add(low+top*.83f);
-                for (int j = 0; j < 6; ++j)
+                float u = (float)i/rows;
+                int k = i/steps;
+                var margin = i%steps == 0 ? FlakeMargins[k] : (FlakeMargins[k] + FlakeMargins[k+1]) * .5f;
+                for (int j = 0; j < FlakeAcross.Length; ++j)
                 {
-                    colors.Add(j < 3 ? underside : tint);
-                    if (i == 0) continue;
-                    int a = first+j, b = first+(j+1)%6;
-                    Triangle(a-6,b-6,b);
-                    Triangle(a-6,b,a);
+                    float t = FlakeAcross[j], t2 = t*t;
+                    float y = .5f*width*t*(t < 0 ? margin.x : margin.y);
+                    // Trim opposite corners. At t=0 the arc and the pair of
+                    // grip points are precisely those exported by Blender.
+                    float cut = t < 0 ? Mathf.Lerp(.003f,-.069f,u) : Mathf.Lerp(.026f,-.010f,u);
+                    float s = u + t2*cut;
+                    float free = s < f ? 1 - s/f : 0;
+                    float sweep = angle * (1 - .115f*t2*(.72f+.65f*t));
+                    float radius = sweep > 0 ? length*f/sweep : 0;
+                    float turn = sweep*free;
+                    var normal = new Vector3(Mathf.Sin(turn),0,Mathf.Cos(turn));
+                    float x = turn > 0 ? (f-.5f)*length - radius*normal.x : (s-.5f)*length;
+                    var bottom = new Vector3(x,y,radius*Rise(turn));
+
+                    // The folds stay in material coordinates. Their underside
+                    // settles on the skin at the front and under full pressure.
+                    float wave = .55f*Mathf.Sin(22*s+4*t+phase) + .45f*Mathf.Sin(44*s-7*t+phase);
+                    float run = Mathf.Min(1,8*s);
+                    bottom += normal * (thickness*.17f*(1+wave)*run*free*raised);
+                    float depth = thickness * (1-.76f*t2*t2*t2) * (1+(.15f*wave-.026f)*run);
+                    float density = site.Active ? .39f + .38f*raised*free + .24f*wave - .24f*t2 :
+                        .12f + .12f*wave;
+                    var tone = Color.Lerp(new Color(.68f,.46f,.37f,.06f),new Color(.94f,.865f,.75f,.18f),density);
+                    int n = points.Count;
+                    points.Add(bottom);
+                    points.Add(bottom + normal*depth);
+                    colors.Add(tone * new Color(.93f,.90f,.88f,.72f));
+                    colors.Add(tone);
+                    FlakeUV.Add(new Vector2(s,t));
+                    FlakeUV.Add(new Vector2(s,t));
+
+                    // Paired vertices, opposite winding, shared closed rim.
+                    if (i > 0 && j > 0)
+                    {
+                        int a = n-2-stride;
+                        Triangle(a,n-stride,n);
+                        Triangle(a,n,n-2);
+                        Triangle(a+1,n-1,n+1);
+                        Triangle(a+1,n+1,n-stride+1);
+                    }
+                    if (i == 0 && j > 0) FlakeRim(n,n-2);
+                    if (i == rows && j > 0) FlakeRim(n-2,n);
+                    if (i > 0 && j == 0) FlakeRim(n-stride,n);
+                    if (i > 0 && j == FlakeAcross.Length-1) FlakeRim(n,n-stride);
                 }
             }
-            // Close both ends. The underside is real geometry, so it remains
-            // visible on an oblique view with ordinary back-face culling.
-            int last = points.Count-6;
-            for (int j = 0; j < 2; j++)
-            {
-                Triangle(j,5-j,4-j);
-                Triangle(j,4-j,j+1);
-                Triangle(last+j,last+j+1,last+4-j);
-                Triangle(last+j,last+4-j,last+5-j);
-            }
+        }
+
+        void FlakeRim(int a, int b)
+        {
+            Triangle(a,b,b+1);
+            Triangle(a,b+1,a+1);
         }
     }
 }

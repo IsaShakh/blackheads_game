@@ -608,20 +608,26 @@ namespace Blackheads.Face
                     float length = (float)data.lengthM, width = (float)data.widthM;
                     if (!site.Active)
                     {
-                        surface.w = (.6f - pressure*.24f) * Oval(x, y, length*.5f, width/length);
+                        // Separate matte strokes, with ordinary skin between them.
+                        float first = Oval(x+.23f*length, y+.06f*width, .21f*length, .31f);
+                        float next = Oval(x-.14f*length, y-.13f*width, .26f*length, .28f);
+                        surface.w = (.44f - pressure*.16f) * Mathf.Max(first, next);
                         return 0;
                     }
-                    if (!held) return 0;
+                    if (!held || pressure >= 1) return 0;
                     float front = (path - .5f) * length;
                     float u = (x - tipX) / Mathf.Max(front - tipX, .000001f);
                     if (u > 0 && u < 1)
                     {
-                        // Clearance falls quadratically towards the attached
-                        // edge. Only the free corner casts a soft lateral fringe.
-                        float lift = (float)data.heightM * (1-pressure) * Sq(1-u);
-                        float span = width * Mathf.Lerp(.25f, .5f, u) + .0001f + .6f*lift;
-                        surface.z = .74f * Bowl(Sq((y-.95f*lift)/span)) * (1-pressure)
-                            * PoreMotion.Ease(0, .09f, u) * (1-PoreMotion.Ease(.48f,1,u));
+                        // The open corner casts a diffuse shadow. As the gap
+                        // closes its penumbra contracts towards the attached row.
+                        float air = (1-pressure)*Sq(1-u);
+                        float lift = (float)data.heightM * air;
+                        float span = width * (.22f + .25f*PoreMotion.Ease(0,.32f,path*u));
+                        float edge = span + .000055f + .72f*lift;
+                        float shade = 1-PoreMotion.Ease(.39f*span,edge,Mathf.Abs(y-.90f*lift));
+                        surface.z = (.53f-.26f*air) * (1-pressure) * shade
+                            * PoreMotion.Ease(0,.19f,u) * (1-PoreMotion.Ease(.36f,1,u));
                     }
                     return 0;
                 }

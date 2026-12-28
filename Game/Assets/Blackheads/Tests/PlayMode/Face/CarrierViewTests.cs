@@ -696,12 +696,15 @@ namespace Blackheads.Tests
             loop.enabled = true;
             driver.Posed += Trace;
             Select(ToolKind.Tissue);
-            Send(Phase.Began,at+5,point);
-            Show(at+5.25);
+            // Unbind drains real active time. Rendering all twenty views of every
+            // stage can take longer than the gesture itself on a slower machine.
+            double again = System.Math.Max(at+5,loop.Session.Timeline.ActiveSeconds+.15);
+            Send(Phase.Began,again,point);
+            Show(again+.25);
             Shot("return");
-            Send(Phase.Ended,at+5.3,point);
-            Show(at+5.3);
-            Show(at+9.55);
+            Send(Phase.Ended,again+.3,point);
+            Show(again+.3);
+            Show(again+4.55);
             Shot("restored",4,Body(4).Renderer.transform.localPosition);
             Assert.AreEqual((1,1,0),(Now.Score,Now.CollectedCount,Now.RemainingCount));
             Assert.IsTrue(Body(4).Renderer.enabled);
@@ -951,6 +954,7 @@ namespace Blackheads.Tests
             Send(Phase.Began,2,tip.Position);
             Show(2.1);
             Assert.AreEqual(restart,old != Now.Run);
+            driver.Posed += Trace;
             Assert.AreSame(loop.Session.Current,Now);
             Assert.IsNotNull(driver.BladeProfile);
             Assert.IsNotNull(driver.TissueCarrier);

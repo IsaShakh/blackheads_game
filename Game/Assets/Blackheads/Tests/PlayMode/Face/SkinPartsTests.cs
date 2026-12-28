@@ -72,11 +72,11 @@ namespace Blackheads.Tests
         {
             7 => new Drive(key,ToolCode.Tweezers,t:1,c:1,distanceM:.002,intervalSeconds:.6,distanceAfterBM:.004),
             8 or 10 => new Drive(key,ToolCode.Tweezers,t:1,c:1,freeCorner:true),
-            9 => new Drive(key,ToolCode.Loop,p:1,c:1,bend:new System.Numerics.Vector3(.00055f,.00014f,0)),
+            9 => new Drive(key,ToolCode.Loop,p:1,c:1,bend:new System.Numerics.Vector3(.00030f,.00068f,0)),
             _ => new Drive(key,kind is 1 or 2 or 4 ? ToolCode.Loop : ToolCode.Fingers,p:1)
         };
 
-        static readonly double[] Stop = {0,.48,.45,.45,.50,.70,.60,.30,.15,.80,.20};
+        static readonly double[] Stop = {0,.48,.45,.45,.50,.70,.60,.30,.15,.80,.15};
         static readonly double[] Limit = {0,.73,.70,1.25,.80,.80,.80,.60,.30,1.20,.40};
 
         static IEnumerable<(string Name,Snapshot Current)> Motion(SkinCatalog catalog, int kind)
@@ -98,9 +98,9 @@ namespace Blackheads.Tests
             clock.Push(.1,input);
             clock.Flush(.1+Stop[kind]*.65);
             yield return ("load",s.Current);
-            clock.Flush(.1+Stop[kind]);
+            clock.Flush(.1+Stop[kind]-1e-9);
             yield return ("partial",s.Current);
-            clock.Push(.100000001+Stop[kind],new Drive(key,input.Tool,action:ActionKind.Release));
+            clock.Push(.1+Stop[kind],new Drive(key,input.Tool,action:ActionKind.Release));
             clock.Flush(1);
             yield return ("stop",s.Current);
             clock.Push(1.1,input);
@@ -171,7 +171,8 @@ namespace Blackheads.Tests
                     var layers = loop.GetComponentsInChildren<MeshRenderer>().Where(r => r.enabled &&
                         r.sharedMaterial == loop.Skin).ToArray();
                     Assert.IsNotEmpty(layers);
-                    duplicateWalls += layers.Length-1;
+                    duplicateWalls += layers.Length-1 + Mathf.Max(0,parts.PatchCount-1);
+                    Assert.AreEqual(1,parts.PatchCount);
                 }
             }
             Assert.That((duplicateWalls,duplicateBodies,invertedFaces),Is.EqualTo((0,0,0)));
@@ -385,6 +386,7 @@ namespace Blackheads.Tests
             using var parts = new SkinParts(loop,catalog,wall,site);
             parts.Restore(end);
             var channel = new List<Vector4>();
+            Assert.AreEqual(1,parts.PatchCount);
             parts.Surface.GetUVs(3,channel);
             Assert.AreEqual(parts.Surface.vertexCount,channel.Count);
             Assert.Greater(channel.Max(v => v.x),0);
@@ -413,6 +415,7 @@ namespace Blackheads.Tests
                 Assert.AreEqual(1,parts.Bodies.Count());
             }
         }
+
 
         sealed class BladeProbe : IPathProbe
         {
@@ -458,6 +461,419 @@ namespace Blackheads.Tests
                 shown.Restore(current);
                 Assert.IsTrue(shown.Bodies.Single().Renderer.enabled);
                 Assert.IsEmpty(loop.Session.Current.Parts);
+            }
+        }
+
+        [Test]
+        public void SmoothFunnelRim()
+        {
+            var catalog = Catalog();
+            var site = new SkinSite(catalog,loop.Control(2),1,6,18);
+            using var parts = new SkinParts(loop,catalog,site);
+            parts.Restore(Motion(catalog,6).Last().Current);
+            var vertices = parts.RestPoints;
+            var t = parts.Surface.triangles;
+            float largest = 0;
+            for (int i=0; i<t.Length; ++i)
+            {
+                var a = vertices[t[i]];
+                var b = vertices[t[i%3 == 2 ? i-2 : i+1]];
+                float radius = Vector3.Distance((a+b)*.5f,site.Position);
+                if (radius is > .00064f and < .00121f) largest = Mathf.Max(largest,Vector3.Distance(a,b));
+            }
+            Assert.That(largest,Is.InRange(.00001f,.000065f));
+        }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        [TestCase(4)]
+        [TestCase(5)]
+        [TestCase(9)]
+        public void ContactReachesReceivingSkin(int kind)
+        {
+            var catalog = Catalog();
+            var site = new SkinSite(catalog,loop.Control(2),1,kind,18);
+            using var parts = new SkinParts(loop,catalog,site);
+            var frames = Motion(catalog,kind).ToDictionary(f => f.Name,f => f.Current);
+            var finish = new List<Vector4>();
+            float Shadow(string stage)
+            {
+                parts.Restore(frames[stage]);
+                parts.Surface.GetUVs(3,finish);
+                float shadow = 0;
+                float limit = kind switch { 1=>.0004f, 2=>.00044f, 3=>.00067f, 4=>.00031f, 5=>.00042f, _=>.00024f };
+                for (int i=0; i<finish.Count; ++i)
+                {
+                    if (finish[i].z <= shadow) continue;
+                    var d = parts.RestPoints[i]-site.Position;
+                    if (d.magnitude > limit && Vector3.Dot(d,site.Right) > 0) shadow = finish[i].z;
+                }
+                return shadow;
+            }
+            Assert.Greater(Shadow("stop"),.035f);
+            parts.Receiver = (_,_) => null;
+            Assert.Less(Shadow("free"),.001f);
+        }
+
+        static Mount Sheet(PartKey key) => new(key,3,default,System.Numerics.Quaternion.Identity,
+            1,System.Numerics.Vector3.UnitX);
+
+        static LoopSession Fan(SkinCatalog catalog,bool both)
+        {
+            var s = Start(catalog,8);
+            foreach (var p in s.Current.Parts)
+            {
+                if (!both && p.Key.Part > 0) continue;
+                // K5 first group takes .3s instead of .4s. Match its speed to the second.
+                double traction = both && p.Key.Part == 0 ? .8125 : 1;
+                s.Timeline.Push(0,new Drive(p.Key,ToolCode.Strip,t:traction,c:1),Sheet(p.Key));
+            }
+            return s;
+        }
+
+        [Test]
+        public void HiddenStripDoesNotCoverTheRemainingGroup()
+        {
+            var catalog = Catalog();
+            var fan = Fan(catalog,true);
+            var site = new SkinSite(catalog,loop.Control(2),1,8,18);
+            using var parts = new SkinParts(loop,catalog,site);
+            fan.Timeline.Flush(.2);
+            parts.Restore(fan.Current);
+            Assert.IsEmpty(fan.Current.SplitAfter);
+            Assert.IsTrue(parts.Bodies.All(b => b.Renderer.enabled && System.Math.Abs(b.State.Path-.5)<1e-8));
+            fan.Timeline.Flush(.4);
+            Assert.AreEqual(2,fan.Current.Mounts.Count);
+            Assert.IsEmpty(fan.Current.SplitAfter);
+            parts.Restore(fan.Current);
+            Assert.IsFalse(parts.Bodies.Any(b => b.Renderer.enabled));
+
+            var separate = Fan(catalog,false);
+            separate.Timeline.Flush(.31);
+            var snapshot = separate.Current;
+            parts.Restore(snapshot);
+            var key = snapshot.Parts[0].Key;
+            Assert.AreEqual(key,snapshot.SplitAfter.Single());
+            Assert.AreEqual(key,snapshot.Mounts.Single().Key);
+            Assert.AreEqual(1,parts.Bodies.Single(b => b.Renderer.enabled).State.Key.Part);
+            Assert.AreEqual(0,separate.Score);
+            int events = separate.Transitions.Count;
+            var receiver = new Pose(site.Position + site.Right*.002f,site.Rotation);
+            parts.Receiver = (_,_) => receiver;
+            parts.Restore(snapshot);
+            var first = parts.Bodies.Single(b => b.State.Key.Equals(key));
+            Assert.AreEqual(Owner.Strip,first.State.Owner);
+            Assert.IsTrue(first.Renderer.enabled);
+            Assert.AreEqual(receiver.position,first.Renderer.transform.localPosition);
+            parts.Receiver = null;
+            parts.Restore(snapshot);
+            Assert.IsFalse(first.Renderer.enabled);
+            Assert.AreSame(snapshot,separate.Current);
+            Assert.AreEqual(events,separate.Transitions.Count);
+        }
+
+        static LoopSession Hook(SkinCatalog catalog)
+        {
+            var s = Start(catalog,1);
+            var key = s.Current.Parts[0].Key;
+            s.Timeline.Push(0,LoadPart(key,1));
+            s.Timeline.Push(.48,new Drive(key,ToolCode.Loop,action:ActionKind.Release));
+            s.Timeline.Push(.6,new Drive(key,ToolCode.Spatula,action:ActionKind.Cross,centerCrossed:true),
+                new Mount(key,7,default,System.Numerics.Quaternion.Identity));
+            s.Timeline.Flush(.65);
+            return s;
+        }
+
+        [Test]
+        public void HookUsesRetainedSectionAndChangesOwnerOnce()
+        {
+            var catalog = Catalog();
+            var s = Hook(catalog);
+            var site = new SkinSite(catalog,loop.Control(2),1,1,18);
+            using var parts = new SkinParts(loop,catalog,site);
+            parts.Restore(s.Current);
+            var b = parts.Bodies.Single();
+            Assert.IsTrue(b.State.Linked);
+            Assert.AreEqual(.425,b.State.Volume,1e-8);
+            var section = parts.BladeProfile(b.State,site.Shape,site.Right);
+            var mount = new Mount(b.State.Key,7,default,System.Numerics.Quaternion.Identity);
+            s.Timeline.Push(.8,new Drive(b.State.Key,ToolCode.Spatula,action:ActionKind.Cross,
+                edgeReachable:section.ClearanceM >= .0001f),mount);
+            s.Timeline.Flush(1);
+            parts.Restore(s.Current);
+            Assert.AreSame(b,parts.Bodies.Single());
+            Assert.AreEqual(Owner.Tray,b.State.Owner);
+            Assert.AreEqual(7,b.State.CarrierId);
+            Assert.AreEqual(1,s.Score);
+            Assert.IsFalse(b.Renderer.enabled);
+        }
+
+        [Test]
+        public void ShadowFollowsOnlyTheFreeCorner()
+        {
+            var catalog = Catalog();
+            var site = new SkinSite(catalog,loop.Control(2),1,10,18);
+            using var parts = new SkinParts(loop,catalog,site);
+            var states = Motion(catalog,10).ToDictionary(f => f.Name,f => f.Current);
+            var finish = new List<Vector4>();
+            parts.Restore(states["stop"]);
+            parts.Surface.GetUVs(3,finish);
+            Assert.Greater(finish.Max(v=>v.z),.1f);
+            for (int i=0; i<finish.Count; ++i)
+                if (finish[i].z > .01f)
+                    Assert.Less(Vector3.Dot(parts.RestPoints[i]-site.Position,site.Right),.00001f);
+            parts.Receiver = (_,_) => null;
+            parts.Restore(states["free"]);
+            parts.Surface.GetUVs(3,finish);
+            Assert.IsTrue(finish.All(v => v == Vector4.zero));
+            Assert.IsFalse(parts.Bodies.Single().Renderer.enabled);
+        }
+
+        [Test]
+        public void ForbiddenPairsPreserveEveryVertex()
+        {
+            var catalog = Catalog();
+            for (int kind=1; kind<=12; ++kind)
+            {
+                var s = Start(catalog,kind);
+                var site = new SkinSite(catalog,loop.Control(2),1,kind,kind > 10 ? 0 : 18);
+                using var parts = new SkinParts(loop,catalog,site);
+                parts.Restore(s.Current);
+                var surface = parts.Surface.vertices;
+                var bodies = parts.Bodies.SelectMany(b => b.Mesh.vertices).ToArray();
+                double time = 0;
+                foreach (ToolCode tool in System.Enum.GetValues(typeof(ToolCode)))
+                {
+                    if (SkinRules.Get(tool,(byte)kind) != Role.None) continue;
+                    foreach (var p in s.Current.Parts)
+                        s.Timeline.Push(time,new Drive(p.Key,tool,p:1,t:1,c:1,distanceM:.01,freeCorner:true));
+                    s.Timeline.Flush(time+2);
+                    time += 3;
+                    parts.Restore(s.Current);
+                    Assert.AreEqual(0,s.Score);
+                    Assert.IsTrue(surface.SequenceEqual(parts.Surface.vertices));
+                    Assert.IsTrue(bodies.SequenceEqual(parts.Bodies.SelectMany(b => b.Mesh.vertices)));
+                }
+            }
+        }
+
+        // -f3Album preview|full. Rebuild controlled poses in a separate camera, never on a gameplay ray.
+        [UnityTest, Timeout(1800000)]
+        public IEnumerator InspectFace02()
+        {
+            var args = System.Environment.GetCommandLineArgs();
+            int option = System.Array.IndexOf(args,"-f3Album");
+            bool save = option >= 0;
+            bool full = save && args[option+1] == "full";
+            var root = System.IO.Path.GetFullPath(System.IO.Path.Combine(Application.dataPath,
+                "../TestResults/F3/shots",full ? "full" : "preview"));
+            if (save) System.IO.Directory.CreateDirectory(root);
+            var catalog = Catalog();
+            using var camera = new Inspection(loop,save ? root : null);
+            var here = loop.Control(2);
+            for (int kind = 1; kind <= (save ? 12 : 1); ++kind)
+            {
+                var site = new SkinSite(catalog,here,1,kind,kind <= 10 ? 18 : 0);
+                using var parts = new SkinParts(loop,catalog,site);
+                void Shoot(string name, Snapshot snapshot)
+                {
+                    parts.Restore(snapshot);
+                    camera.Shoot(parts,site,kind.ToString("00"),name,snapshot,full);
+                }
+                if (kind <= 10)
+                {
+                    var poses = Motion(catalog,kind).ToList();
+                    foreach (var frame in poses)
+                    {
+                        if (frame.Name == "free" && full) Shoot("limit",AtLimit(catalog,kind).Current);
+                        Shoot(frame.Name,frame.Current);
+                        if (!save) break;
+                        yield return null;
+                    }
+                    if (!save) continue;
+                    if (kind == 1) Shoot("hook-refused",Hook(catalog).Current);
+                    if (kind == 8)
+                    {
+                        var fan = Fan(catalog,true);
+                        fan.Timeline.Flush(.2);
+                        Shoot("intact",fan.Current);
+                        fan.Timeline.Flush(.4);
+                        parts.Receiver = (_,_) => new Pose(site.Position+site.Normal*.00065f,site.Rotation);
+                        Shoot("whole",fan.Current);
+                        parts.Receiver = null;
+                        var hidden = Fan(catalog,false);
+                        hidden.Timeline.Flush(.31);
+                        Shoot("hidden",hidden.Current);
+                    }
+                    parts.Receiver = (_,_) => new Pose(site.Position+site.Right*.0016f+site.Normal*.00065f,site.Rotation);
+                    Shoot("inspect",poses.Last().Current);
+                    parts.Receiver = (_,_) => null;
+                    Shoot("residue",poses.Last().Current);
+                    parts.SetLowDetail(true);
+                    Shoot("return",poses.Last().Current);
+                    parts.Receiver = null;
+                    Shoot("lod",poses.First(p => p.Name == "stop").Current);
+                }
+                else
+                {
+                    SurfacePose pose = default;
+                    foreach (var (phase,p,t) in new[]{("rest",0,0),("refusal",0,0),("partial",1,1),
+                        ("stop",0,0),("resume",1,1),("residue",0,0)})
+                    {
+                        pose = FragmentMotion.Surface((byte)kind,pose,p,t,phase=="residue" ? 6 : .12,.1,.18);
+                        parts.SetSurface(1,(byte)kind,pose);
+                        Shoot(phase,loop.Session.Current);
+                        yield return null;
+                    }
+                }
+            }
+
+            if (!save) yield break;
+            foreach (var (kind,passive) in new[]{(4,true),(9,true),(10,true),(1,false),(8,false),(9,false),(5,false),(12,true)})
+            {
+                var site = new SkinSite(catalog,here,1,kind,passive || kind == 12 ? 0 : 18,kind == 12);
+                var group = kind == 12 ? "flat" : passive ? "bg-"+kind : kind == 5 ? "12-05" : "11-"+kind;
+                var sites = new List<SkinSite>{site};
+                if (kind == 5)
+                {
+                    var hit = new Ray(loop.transform.TransformPoint(site.Position+site.Right*.0029f+site.Normal*.005f),
+                        loop.transform.TransformDirection(-site.Normal));
+                    Assert.IsTrue(loop.Rest.Raycast(hit,out var seat,.012f));
+                    var near = new NoseLayout.Surface(loop.Rest.sharedMesh).Resolve(new NoseLayout.Binding {
+                        triangle=seat.triangleIndex,weights=seat.barycentricCoordinate });
+                    sites.Add(new SkinSite(catalog,near,2,12,0,true));
+                }
+                else if (site.Active) sites.Add(new SkinSite(catalog,here,1,11,0));
+                using var parts = new SkinParts(loop,catalog,sites.ToArray());
+                var snapshot = loop.Session.Current;
+                var series = site.Active ? Motion(catalog,kind).ToList() : null;
+                foreach (string phase in new[] {"rest","partial","stop","resume","residue"})
+                {
+                    if (site.Active)
+                    {
+                        var poses = series;
+                        snapshot = phase == "residue" ? poses.Last().Current : poses.First(p => p.Name == phase).Current;
+                        if (phase == "residue") parts.Receiver = (_,_) => null;
+                    }
+                    var pressed = phase is "partial" or "resume" ? 1 : 0;
+                    if (kind is 9 or 10 or 12)
+                        parts.SetSurface(1,(byte)kind,FragmentMotion.Surface((byte)kind,default,pressed,pressed,.5,.1,.1));
+                    if (site.Active && kind != 5)
+                        parts.SetSurface(1,11,FragmentMotion.Surface(11,default,pressed,0,.5,.1,.1));
+                    parts.Restore(snapshot);
+                    camera.Shoot(parts,site,group,phase,snapshot,full);
+                    yield return null;
+                }
+            }
+        }
+
+        sealed class Inspection : System.IDisposable
+        {
+            const int Width = 900, Height = 1600;
+            readonly LoopView loop;
+            readonly Camera camera;
+            readonly RenderTexture buffer;
+            readonly Texture2D pixels;
+            readonly string root;
+            // ImageConversion is available to the Editor, not linked by the player test assembly.
+            readonly System.Func<Texture2D,int,byte[]> encode;
+            readonly System.IO.StreamWriter trace;
+
+            internal Inspection(LoopView loop,string root)
+            {
+                this.loop = loop;
+                this.root = root;
+                camera = new GameObject("F3 Inspection").AddComponent<Camera>();
+                camera.CopyFrom(loop.Camera);
+                camera.enabled = false;
+                camera.orthographic = true;
+                camera.nearClipPlane = .001f;
+                camera.farClipPlane = .4f;
+                camera.aspect = (float)Width/Height;
+                buffer = RenderTexture.GetTemporary(Width,Height,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB);
+                camera.targetTexture = buffer;
+                pixels = new Texture2D(Width,Height,TextureFormat.RGB24,false);
+                if (root == null) return;
+                var conversion = System.Type.GetType("UnityEngine.ImageConversion, UnityEngine.ImageConversionModule",true);
+                encode = (System.Func<Texture2D,int,byte[]>)conversion.GetMethod("EncodeToJPG",
+                    new[]{typeof(Texture2D),typeof(int)}).CreateDelegate(typeof(System.Func<Texture2D,int,byte[]>));
+                trace = new System.IO.StreamWriter(System.IO.Path.Combine(root,"frames.tsv"));
+                trace.WriteLine("file\tkind\tstage\tmm\tangle\tlight\tpxX\tpxY\texposureEV\trun\tsequence\ttime\tscore\tparts\tseams\tpose\thead\tview\tprojection\tbodies");
+            }
+
+            static string Matrix(Matrix4x4 m) => string.Join(",",Enumerable.Range(0,16).Select(i =>
+                m[i].ToString("R",System.Globalization.CultureInfo.InvariantCulture)));
+
+            public void Shoot(SkinParts parts,SkinSite site,string group,string stage,Snapshot state,bool full)
+            {
+                var head = loop.transform;
+                var target = head.TransformPoint(site.Position);
+                foreach (float mm in full ? new[]{7.6f,46f} : new[]{7.6f})
+                foreach (int angle in full ? new[]{0,-45,45,-60,60} : new[]{0,45})
+                foreach (int light in full ? (group.StartsWith("11") ? new[]{0,12,13} : new[]{0,12}) : new[]{0})
+                {
+                    var turn = Quaternion.AngleAxis(angle,site.Kind == 7 ? site.Right : -site.Down);
+                    var normal = turn*site.Normal;
+                    var look = Quaternion.LookRotation(-normal,turn * -site.Down);
+                    camera.transform.SetPositionAndRotation(head.TransformPoint(site.Position+normal*.09f),head.rotation*look);
+                    camera.orthographicSize = mm*.0005f/camera.aspect;
+                    camera.ResetProjectionMatrix();
+                    Vector3 screen = camera.WorldToScreenPoint(target);
+                    float Scale(Vector3 axis) => ((Vector2)(camera.WorldToScreenPoint(target+
+                        head.TransformVector(axis*.001f))-screen)).magnitude;
+                    float x = Scale(site.Right), y = Scale(site.Down);
+                    Assert.AreEqual(Width/mm,Mathf.Max(x,y),.08f);
+                    Assert.AreEqual(Width/mm*Mathf.Cos(angle*Mathf.Deg2Rad),Mathf.Min(x,y),.08f);
+                    Capture(light);
+                    if (root == null)
+                    {
+                        var center = pixels.GetPixel(Width/2,Height/2);
+                        Assert.That(center.grayscale,Is.InRange(.001f,.995f));
+                        return;
+                    }
+                    string name = $"{group}_{stage}_{(mm < 10 ? "macro" : "wide")}_{angle}_{light}.jpg";
+                    System.IO.File.WriteAllBytes(System.IO.Path.Combine(root,name),encode(pixels,96));
+                    var keys = string.Join("|",parts.Bodies.Select(b =>
+                    {
+                        var p = b.State;
+                        return System.FormattableString.Invariant(
+                            $"{p.Key.Id}/{p.Key.Part}/{p.Owner}/{p.CarrierId}/{p.Path:R}/{p.Volume:R}/{p.Linked}/{p.LimitPending}/{p.Residue}/{p.AccessB}/{p.Neck:R}/{p.EndAM:R}/{p.EndBM:R}/{b.Renderer.enabled}");
+                    }));
+                    string seams = string.Join(",",state.SplitAfter.Select(s => s.Id+"/"+s.Part));
+                    string transforms = string.Join("|",parts.Bodies.Select(b => Matrix(b.Renderer.transform.localToWorldMatrix)));
+                    trace.WriteLine(System.FormattableString.Invariant(
+                        $"{name}\t{group}\t{stage}\t{mm}\t{angle}\t{light}\t{x:R}\t{y:R}\t0\t{state.Run}\t{state.Sequence}\t{state.At:R}\t{state.Score}\t{keys}\t{seams}\t{site.Pose.Pressure:R}/{site.Pose.Relief:R}\t{Matrix(head.localToWorldMatrix)}\t{Matrix(camera.worldToCameraMatrix)}\t{Matrix(camera.projectionMatrix)}\t{transforms}"));
+                }
+                trace?.Flush();
+
+                void Capture(int light)
+                {
+                    var previous = RenderTexture.active;
+                    try
+                    {
+                        loop.Skin.SetFloat("_Diagnostic",light);
+                        parts.Material.SetFloat("_Diagnostic",light);
+                        camera.Render();
+                        RenderTexture.active = buffer;
+                        pixels.ReadPixels(new Rect(0,0,Width,Height),0,0,false);
+                    }
+                    finally
+                    {
+                        RenderTexture.active = previous;
+                        loop.Skin.SetFloat("_Diagnostic",0);
+                        parts.Material.SetFloat("_Diagnostic",0);
+                    }
+                }
+            }
+
+            public void Dispose()
+            {
+                trace?.Dispose();
+                camera.targetTexture = null;
+                RenderTexture.ReleaseTemporary(buffer);
+                Object.Destroy(pixels);
+                Object.Destroy(camera.gameObject);
             }
         }
     }

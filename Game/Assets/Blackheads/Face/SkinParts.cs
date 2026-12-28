@@ -186,23 +186,293 @@ namespace Blackheads.Face
         }
     }
 
+    public sealed partial class LoopView
+    {
+        internal MeshFilter SkinFilter()
+        {
+            foreach (var filter in GetComponentsInChildren<MeshFilter>())
+                if (filter.sharedMesh == display) return filter;
+            throw new InvalidOperationException("The Face02 display is already bound.");
+        }
+
+        internal Mesh RefineSkin(SkinSite[] sites, out WaxTemplate template)
+        {
+            if (!tools || !face.TryGetTarget(2,out var tip))
+                throw new InvalidOperationException("Skin parts require the ToolsV2 portrait.");
+            template = new WaxTemplate(tip);
+            var markers = new List<PoreMotion>();
+            var seen = new HashSet<int>();
+            foreach (var site in sites)
+            {
+                if (!seen.Add(site.Site)) continue;
+                markers.Add(new PoreMotion(site.Target,template));
+                // ContactSurface refines within half a millimetre. The wide lip needs
+                // the same spacing all the way around, without adding gameplay anchors.
+                if (site.Kind is not (2 or 3 or 5 or 6 or 7 or 10 or 12)) continue;
+                for (int i = 0; i < 10; ++i)
+                {
+                    float angle = 2*Mathf.PI*i/10;
+                    float radius = Mathf.Min(.0009f,(float)site.Data.radiusM*.73f);
+                    var center = site.Position + radius*(site.Right*Mathf.Cos(angle)+site.Down*Mathf.Sin(angle));
+                    markers.Add(new PoreMotion(site.Target,template,center));
+                }
+                if (site.Kind == 7)
+                    markers.Add(new PoreMotion(site.Target,template,site.Position+site.Right*(float)site.Data.spanM));
+            }
+            return ContactSurface.Create(surface.sharedMesh,markers.ToArray(),studio.bytes,variantHash,true,true,true);
+        }
+
+        internal SkinField BindField(Mesh copy, SkinSite[] sites) =>
+            new(copy,fibres.GetComponent<MeshFilter>(),skin,hair,sites);
+    }
+
+    // One instance per validated layout. The view owner supplies snapshots, never drives or deltas.
     public sealed class SkinParts : IDisposable
     {
-        internal (PartState State,MeshRenderer Renderer)[] Bodies => Array.Empty<(PartState,MeshRenderer)>();
-        public CharacterSession Session => null;
+        internal sealed class Body
+        {
+            internal readonly Mesh Mesh;
+            internal readonly MeshRenderer Renderer;
+            internal PartState State;
+
+            internal Body(LoopView view, Material material, string label)
+            {
+                Mesh = new Mesh { name = label };
+                Mesh.MarkDynamic();
+                Renderer = view.AddMesh(Mesh,material);
+                Renderer.enabled = false;
+                Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+
+            internal void Release()
+            {
+                if (Renderer)
+                {
+                    Renderer.enabled = false;
+                    LoopView.Free(Renderer.gameObject);
+                }
+                LoopView.Free(Mesh);
+            }
+        }
+
+        readonly LoopView loop;
+        readonly SkinCatalog catalog;
+        readonly SkinSite[] sites;
+        readonly Dictionary<int,SkinSite> active = new();
+        readonly Dictionary<PartKey,Body> bodies = new();
+        readonly Dictionary<SkinSite,Body> background = new();
+        readonly MeshFilter filter;
+        readonly DropAndFlake masses;
+        readonly SkinField field;
+        readonly List<Vector4> anchors = new(), axes = new();
+        readonly List<Vector3> vertices = new();
+        readonly HashSet<PartKey> splits = new();
+        readonly Material material;
+        Snapshot previous;
+        bool dirty = true, disposed;
+
+        public CharacterSession Session { get; private set; }
+        internal IEnumerable<Body> Bodies => bodies.Values;
+        internal Mesh Surface { get; }
+        internal Vector3[] RestPoints => field.RestPoints;
+        internal int PatchCount => field.PatchCount;
+        internal Material Material => material;
+
+        // A missing receiver means the carrier is hidden. Its mount remains in the session.
+        public Func<PartState,Snapshot,Pose?> Receiver { get; set; }
+
         public static Validation TryCreate(LoopView loop,SkinCatalog catalog,CharacterProfile source,GestureRouter router,
             Placement[] sites,ScrapeLimits limits,float gap,IPathProbe probe,out SkinParts skin)
         {
             skin = null;
-            return default;
+            CharacterSession next = null;
+            var result = source.TryStart(loop.Rest,router,sites,limits,gap,probe,ref next);
+            if (!result.Valid) return result;
+            var geometry = new NoseLayout.Surface(loop.Rest.sharedMesh);
+            var layout = new SkinSite[sites.Length];
+            for (int i = 0; i < sites.Length; ++i)
+            {
+                var s = sites[i];
+                var target = geometry.Resolve(new NoseLayout.Binding { id = s.Id, triangle = s.Anchor.Triangle,
+                    weights = s.Anchor.Weights });
+                layout[i] = new SkinSite(catalog,target,s.Site,s.Kind,s.Id,s.Kind == 12 && s.RadiusM == 0,
+                    s.Active ? next.Loop.ShapeFor(s.Id) : default);
+            }
+            skin = new SkinParts(loop,catalog,layout) { Session = next };
+            skin.Restore(next.Loop.Current);
+            return result;
         }
-        internal Mesh Surface => null;
-        internal Vector3[] RestPoints => null;
-        public void SetSurface(int site,byte kind,SurfacePose pose) {}
-        public void SetLowDetail(bool low) {}
-        public BladeSection BladeProfile(PartState part, Shape shape, Vector3 direction) => default;
-        internal SkinParts(LoopView loop, SkinCatalog catalog, params SkinSite[] sites) {}
-        public void Restore(in Snapshot current) {}
-        public void Dispose() {}
+
+        internal SkinParts(LoopView loop, SkinCatalog catalog, params SkinSite[] sites)
+        {
+            this.loop = loop;
+            this.catalog = catalog;
+            this.sites = sites;
+            foreach (var site in sites)
+                if (site.Active) active.Add(site.Id,site);
+
+            filter = loop.SkinFilter();
+            Surface = loop.RefineSkin(sites,out var template);
+            masses = new DropAndFlake(template);
+            material = new Material(loop.Skin);
+            material.SetFloat("_Part",6);
+            field = loop.BindField(Surface,sites);
+            filter.sharedMesh = Surface;
+            foreach (var site in sites)
+                if (!site.Active && site.Kind == 10)
+                    background.Add(site,new Body(loop,material,$"Skin background {site.Site}"));
+        }
+
+        public BladeSection BladeProfile(PartState part, Shape shape, Vector3 direction)
+        {
+            if (!active.TryGetValue(part.Key.Id,out var site) || part.Kind != site.Kind ||
+                shape.Kind != part.Kind || !part.Linked || part.Kind is not (1 or 9 or 10)) return default;
+            double u = part.Kind == 10 ? (part.Path-shape.InitialFree)/(1-shape.InitialFree) : part.Path;
+            return catalog.Sample(part.Kind,Math.Clamp(u,0,1),site.Rotation);
+        }
+
+        public void SetLowDetail(bool low)
+        {
+            foreach (var s in sites)
+            {
+                dirty |= s.LowDetail != low;
+                s.LowDetail = low;
+            }
+        }
+
+        public void SetSurface(int site, byte kind, SurfacePose pose)
+        {
+            foreach (var s in sites)
+            {
+                if (s.Site != site || s.Kind != kind) continue;
+                dirty |= s.Pose.Pressure != pose.Pressure || s.Pose.Relief != pose.Relief;
+                s.Pose = pose;
+                return;
+            }
+            throw new ArgumentException("Unknown skin site.",nameof(site));
+        }
+
+        static readonly string[] Contact = { "_Contact","_Axis","_Blade","_Across","_Travel" };
+
+        public void Restore(in Snapshot current)
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(SkinParts));
+            if (current == null) throw new ArgumentNullException(nameof(current));
+            if (previous != null && previous.Run != current.Run)
+            {
+                foreach (var b in bodies.Values) b.Release();
+                bodies.Clear();
+                dirty = true;
+            }
+
+            foreach (var channel in Contact)
+                material.SetVector(channel,loop.Skin.GetVector(channel));
+            bool rebuild = dirty || !ReferenceEquals(current,previous);
+            if (rebuild)
+            {
+                splits.Clear();
+                foreach (var seam in current.SplitAfter) splits.Add(seam);
+                field.Restore(current,null);
+                foreach (var pair in background)
+                {
+                    Build(pair.Value,pair.Key,default);
+                    Place(pair.Value,pair.Key,current);
+                }
+            }
+
+            foreach (var part in current.Parts)
+            {
+                var key = part.Key;
+                if (key.Run != current.Run || !active.TryGetValue(key.Id,out var site) || site.Kind != part.Kind)
+                    throw new InvalidDataException("Part does not belong to this layout.");
+                if (!bodies.TryGetValue(key,out var body))
+                {
+                    body = new Body(loop,material,$"Skin {key.Run}/{key.Id}/{key.Part}");
+                    bodies.Add(key,body);
+                }
+                if (rebuild) Build(body,site,part);
+                Place(body,site,current);
+            }
+            previous = current;
+            dirty = false;
+        }
+
+        void Build(Body body, SkinSite site, PartState part)
+        {
+            body.State = part;
+            var mesh = body.Mesh;
+            mesh.Clear();
+            if (site.Kind is 7 or 8)
+            {
+                var k = part.Key;
+                HairParts.Build(mesh,site,part,splits.Contains(new PartKey(k.Run,k.Id,k.Part-1)),splits.Contains(k));
+            }
+            else masses.Build(mesh,site,part);
+            if (mesh.vertexCount == 0) return;
+
+            // The common shader samples the pressure field on the undeformed receiving plane.
+            mesh.GetVertices(vertices);
+            anchors.Clear();
+            axes.Clear();
+            var n = site.Normal;
+            float weight = !site.Active || part.Linked ? 1 : 0;
+            foreach (var vertex in vertices)
+            {
+                var p = site.Position + site.Right*vertex.x + site.Down*vertex.y;
+                anchors.Add(new Vector4(p.x,p.y,p.z,weight));
+                axes.Add(new Vector4(n.x,n.y,n.z,1));
+            }
+            mesh.SetUVs(1,anchors);
+            mesh.SetTangents(axes);
+        }
+
+        void Place(Body body,SkinSite site,Snapshot current)
+        {
+            var part = body.State;
+            var renderer = body.Renderer;
+            renderer.enabled = body.Mesh.vertexCount > 0;
+            if (!renderer.enabled) return;
+            var transform = renderer.transform;
+            transform.localPosition = site.Position;
+            transform.localRotation = site.Rotation;
+            if (!site.Active || part.Linked) return;
+
+            // InFlight and Jaws initially use the first free pose. A bound receiver can
+            // replace this with its instantaneous head-local pose without spawning a copy.
+            if (Receiver != null)
+            {
+                var pose = Receiver(part,current);
+                renderer.enabled = pose.HasValue;
+                if (pose.HasValue) transform.SetLocalPositionAndRotation(pose.Value.position,pose.Value.rotation);
+                return;
+            }
+            if (part.Owner == Owner.Landed)
+            {
+                foreach (var landing in current.Landings)
+                {
+                    if (!part.Key.Equals(landing.Key)) continue;
+                    static Vector3 Point(V3 v) => new(v.X,v.Y,v.Z);
+                    transform.SetLocalPositionAndRotation(Point(landing.PointM),
+                        Quaternion.LookRotation(Point(landing.Normal),Vector3.Cross(Point(landing.Normal),Point(landing.Tangent))));
+                    return;
+                }
+            }
+            renderer.enabled = part.Owner is Owner.InFlight or Owner.Jaws;
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            foreach (var b in bodies.Values) b.Release();
+            foreach (var b in background.Values) b.Release();
+            bodies.Clear();
+            background.Clear();
+            masses.Dispose();
+            field.Dispose();
+            if (filter && filter.sharedMesh == Surface) filter.sharedMesh = loop.Display;
+            LoopView.Free(Surface);
+            LoopView.Free(material);
+        }
     }
 }

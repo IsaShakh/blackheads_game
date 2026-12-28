@@ -245,8 +245,9 @@ namespace Blackheads.Tests
             Land(Key(1), -5);
             Touch(Phase.Began, 3, -9);
             CollectionAssert.AreEqual(new[] { Key(0) }, Picked);
-            var edge = poses.Last().Points;
-            Assert.That(edge.Length, Is.EqualTo(16));
+            var pose = poses.Last();
+            Assert.That(pose.Points.Length, Is.EqualTo(16 + pose.PickupKeys.Length));
+            var edge = pose.Points.Take(16);
             Assert.That(edge.Min(p => p.x), Is.GreaterThanOrEqualTo(-.020001f));
             Assert.That(edge.Max(p => p.x), Is.EqualTo(-.0155f).Within(1e-6));
         }
@@ -271,7 +272,8 @@ namespace Blackheads.Tests
         {
             Groups();
             Touch(Phase.Began, 3);
-            Touch(Phase.Moved, 3.05, 2);
+            router.Handle(1, Phase.Moved, At(2), 3.05);
+            driver.AdvanceTo(3.051);
             var source = driver.GetComponentInChildren<TissueRustle>().GetComponent<AudioSource>();
             Assert.That(source.volume, Is.Positive);
             driver.AdvanceTo(3.1);
@@ -289,6 +291,9 @@ namespace Blackheads.Tests
                 var bits = new byte[200 * 20 / 8];
                 const int cell = 7 * 200 + 60;
                 bits[cell / 8] |= 1 << (cell % 8);
+                // A separate island at y = -5 mm, between two forbidden cells.
+                foreach (int i in new[] { 2 * 200 + 58, 2 * 200 + 62 })
+                    bits[i / 8] |= (byte)(1 << (i % 8));
                 return new CoveragePlane(200, 20, bits);
             }
         }
@@ -353,6 +358,145 @@ namespace Blackheads.Tests
             router.Handle(2, Phase.Began, At(0), 4, true);
             driver.AdvanceTo(4);
             Assert.That(bound, Is.Empty);
+        }
+
+        [TestCase(3.9, true)]
+        [TestCase(3.999999999, false)]
+        public void ExitAfterConfirmedHoldCannotReopenClosedTime(double hold, bool collect)
+        {
+            Groups();
+            Land(Key(0), 6);
+            Touch(Phase.Began, 3);
+            driver.AdvanceTo(hold);
+            Touch(Phase.Ended, 4, 200);
+            Assert.That(Picked.Length, Is.EqualTo(collect ? 1 : 0));
+            if (collect)
+                Assert.That(Session.Transitions.Last().At, Is.EqualTo(hold + (4 - hold) * 2.5/200).Within(1e-6));
+            Assert.That(poses.Last().Valid, Is.False);
+        }
+
+        [TestCase(0, 3.993, false)]
+        [TestCase(30, 3.993, false)]
+        [TestCase(60, 3.993, false)]
+        [TestCase(30, 3.6, true)]
+        [TestCase(60, 3.6, true)]
+        public void LateEndUsesPhysicalCrossingForLanding(int fps, double landing, bool expected)
+        {
+            Groups();
+            Land(Key(0), 5, time:landing);
+            Touch(Phase.Began, 3, -2);
+            for (int i = 1; i < fps; i++) driver.AdvanceTo(3 + (double)i / fps);
+            Touch(Phase.Ended, 4, 12);
+            Assert.That(Picked.Length, Is.EqualTo(expected ? 1 : 0));
+            if (expected)
+                Assert.That(Session.Current.Mounts[0].LocalM.X, Is.EqualTo(-.0014f).Within(1e-6));
+        }
+
+        [TestCase(0)]
+        [TestCase(30)]
+        [TestCase(60)]
+        public void DisplayFramesDoNotRetryRejectedCarrier(int fps)
+        {
+            Groups();
+            Land(Key(0), 5);
+            driver.TissueCarrier = (PartKey k, Vector2 sheet, out Mount m) =>
+            {
+                Bind(k, sheet, out m);
+                return Mathf.Abs(sheet.x) < .001f;
+            };
+            router.Handle(1, Phase.Began, At(-2), 3);
+            router.Handle(1, Phase.Ended, At(12), 4);
+            for (int i = 1; i < fps; i++) driver.AdvanceTo(3 + (double)i / fps);
+            driver.AdvanceTo(4);
+            Assert.That(Picked, Is.Empty);
+            CollectionAssert.AreEqual(new[] { Key(0) }, bound);
+        }
+
+        [Test]
+        public void LateExitCannotCollectLandingAfterPhysicalCrossing()
+        {
+            Groups();
+            Land(Key(0), 6, time:3.85);
+            Touch(Phase.Began, 3);
+            driver.AdvanceTo(3.9);
+            Touch(Phase.Ended, 4, 200);
+            Assert.That(Picked, Is.Empty);
+        }
+
+        [Test]
+        public void LostHistoryDropsQueuedContinuationButKeepsNewStroke()
+        {
+            Groups();
+            Land(Key(0), 6);
+            Land(Key(1), -5);
+            router.Handle(1, Phase.Began, At(0), 3);
+            router.Handle(1, Phase.Ended, At(10), 4);
+            router.Handle(1, Phase.Began, At(-5), 5);
+            router.Handle(1, Phase.Ended, At(-5), 6);
+            driver.AdvanceTo(3);
+            driver.HistoryLost(3.1);
+            driver.AdvanceTo(4);
+            Assert.That(Picked, Is.Empty);
+            driver.AdvanceTo(6);
+            CollectionAssert.AreEqual(new[] { Key(1) }, Picked);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SameStampButtonPreservesMeasuredPrefix(bool buttonFirst)
+        {
+            Groups();
+            Land(Key(0), 4.5f);
+            Land(Key(1), 9.5f);
+            Touch(Phase.Began, 3);
+            if (buttonFirst) router.Handle(2, Phase.Began, At(0), 4, true);
+            router.Handle(1, Phase.Moved, At(6), 4);
+            if (!buttonFirst) router.Handle(2, Phase.Began, At(0), 4, true);
+            driver.AdvanceTo(4);
+            CollectionAssert.AreEqual(new[] { Key(0) }, Picked);
+            CollectionAssert.AreEqual(Picked, bound);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void NarrowIslandBetweenTwoMissedSamples(bool split)
+        {
+            Groups();
+            Land(Key(0), 2, -5);
+            router.Handle(1, Phase.Began, At(0,-5), 3);
+            router.Handle(1, Phase.Ended, At(4.2f,-5), 4);
+            if (split) driver.AdvanceTo(3.5);
+            driver.AdvanceTo(4);
+            CollectionAssert.AreEqual(new[] { Key(0) }, Picked);
+            Assert.That(Session.Transitions.Last().At, Is.EqualTo(3 + 1.8/4.2).Within(.0001));
+        }
+
+        [TestCase(2.9999999997)]
+        [TestCase(3.0000000003)]
+        public void LandingAtSameStampKeepsPhysicalInputTime(double time)
+        {
+            Groups();
+            Land(Key(0), 0, time:time);
+            DriveTrace trace = default;
+            Session.Timeline.DriveRecorded += t => trace = t;
+            Touch(Phase.Began, time);
+            CollectionAssert.AreEqual(new[] { Key(0) }, Picked);
+            Assert.That(trace.InputAt, Is.EqualTo(time));
+            Assert.That(trace.At, Is.EqualTo(3d));
+            Assert.That(poses.Single(p => p.Key.HasValue).At, Is.EqualTo(3d));
+        }
+
+        [Test]
+        public void CotimedCollectionsShareOneContourAndKeepPointOrder()
+        {
+            Groups();
+            Land(Key(1), 2);
+            Land(Key(0), 1);
+            Touch(Phase.Began, 3);
+            var shared = poses.Single(p => p.At == 3 && p.Valid);
+            CollectionAssert.AreEqual(new[] { Point(1), Point(2) }, shared.Points.Skip(16));
+            CollectionAssert.AreEqual(Picked, shared.PickupKeys);
+            CollectionAssert.AreEqual(new[] { Key(0), Key(1) }, Picked);
         }
 
         [Test]

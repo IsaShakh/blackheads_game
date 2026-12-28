@@ -470,10 +470,13 @@ namespace Blackheads.Face
             }
             float bowl = Oval(x, y, radius, .93f);
             float fillHeight = 0;
+            // A warm inner slope belongs to the persistent wall. Removing the
+            // bundle or filament removes its shadow, not this skin response.
+            if (hollow != null) surface.x = .14f * (1-.52f*flatten) * bowl;
             surface.w = .68f * bowl;
             if (site.Kind == 1)
             {
-                surface.x = (held ? .44f * path : .38f) * bowl;
+                surface.x = Mathf.Max(surface.x, (held ? .44f * path : .38f) * bowl);
                 surface.y = held ? bowl : 0;
                 surface.z = held ? .33f * bowl : 0;
             }
@@ -498,9 +501,11 @@ namespace Blackheads.Face
 
         // A whole fuzzy strand fades together. Its root can be outside an
         // opening even when the middle of its second segment crosses the rim.
+        internal bool TemporaryCover => site.Kind == 10;
+
         internal float Coverage(Vector3 a, Vector3 b)
         {
-            if (site.Kind is 11 or 12) return 1;
+            if (site.Kind is 11 or 12 || (TemporaryCover && (!site.Active || (ready && !part.Linked)))) return 1;
             float radius = site.Kind == 7 ? .0001f :
                 site.Kind == 10 ? (float)site.Data.widthM * .5f : (float)site.Data.radiusM;
             float start = site.Kind == 10 ? (float)site.Data.lengthM * -.5f + radius : 0;
@@ -566,6 +571,8 @@ namespace Blackheads.Face
         readonly float previousSkin, previousHair;
         readonly Vector3[] rest, baseNormals, positions, normals, hairRest, hairPoints;
         readonly Vector4[] tint, finish;
+        readonly Vector2[] hairUv;
+        readonly List<int> flakeStrands = new();
         readonly List<SkinPatch> patches = new();
         readonly HashSet<int> affected = new(), strands = new();
         internal Vector3[] RestPoints => rest;
@@ -620,31 +627,37 @@ namespace Blackheads.Face
             hairRest = fuzz.vertices;
             hairPoints = (Vector3[])hairRest.Clone();
             var roots = new Vector3[hairRest.Length];
-            var uv = fuzz.uv;
+            hairUv = fuzz.uv;
             // FacialHair.Install stores three ascending pairs per tapered strip.
             for (int i = 0; i < hairRest.Length; i += 6)
             {
-                float weight = 1;
-                foreach (var patch in patches)
-                {
-                    var a = patch.Local(hairRest[i]);
-                    var b = patch.Local(hairRest[i+2]);
-                    var c = patch.Local(hairRest[i+4]);
-                    weight = Mathf.Min(weight, Mathf.Min(patch.Coverage(a,b), patch.Coverage(b,c)));
-                    if (a.sqrMagnitude > patch.Range * patch.Range) continue;
-                    patch.Fibres.Add(i);
-                    strands.Add(i);
-                }
-                for (int j = i; j < i+6; ++j)
-                {
-                    roots[j] = hairRest[i];
-                    uv[j].y = weight;
-                }
+                UpdateStrip(i, true);
+                for (int j = i; j < i+6; ++j) roots[j] = hairRest[i];
             }
-            fuzz.uv = uv;
+            fuzz.uv = hairUv;
             fuzz.SetUVs(2, roots);
             fibres.sharedMesh = fuzz;
             hair.SetFloat("_Part", 7);
+        }
+
+        void UpdateStrip(int i, bool register)
+        {
+            float weight = 1;
+            bool temporary = false;
+            foreach (var patch in patches)
+            {
+                var a = patch.Local(hairRest[i]);
+                var b = patch.Local(hairRest[i+2]);
+                var c = patch.Local(hairRest[i+4]);
+                float cover = Mathf.Min(patch.Coverage(a,b), patch.Coverage(b,c));
+                weight = Mathf.Min(weight, cover);
+                temporary |= patch.TemporaryCover && cover < 1;
+                if (!register || a.sqrMagnitude > patch.Range * patch.Range) continue;
+                patch.Fibres.Add(i);
+                strands.Add(i);
+            }
+            if (register && temporary) flakeStrands.Add(i);
+            for (int j = i; j < i+6; ++j) hairUv[j].y = weight;
         }
 
         internal void Restore(in Snapshot current, SurfacePose[] poses)
@@ -679,6 +692,13 @@ namespace Blackheads.Face
             display.SetUVs(2, tint);
             display.SetUVs(3, finish);
             if (fuzz && strands.Count > 0) fuzz.SetVertices(hairPoints);
+            if (fuzz && flakeStrands.Count > 0)
+            {
+                // Only reconsider the few strips a movable flake could mask.
+                // A neighbouring permanent opening still takes precedence.
+                foreach (int i in flakeStrands) UpdateStrip(i, false);
+                fuzz.uv = hairUv;
+            }
         }
 
         public void Dispose()

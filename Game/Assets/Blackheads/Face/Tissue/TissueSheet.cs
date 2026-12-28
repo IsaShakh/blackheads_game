@@ -154,19 +154,22 @@ namespace Blackheads.Face
         {
             var min = Vector3.positiveInfinity;
             var max = Vector3.negativeInfinity;
-            int low = 0, high = 0;
+            int low = 0, high = 0, near = 0, far = 0;
             for (int i = 0; i < vertices.Count; ++i)
             {
                 var p = local*vertices[i]*1000;
                 vertices[i] = p;
+                if (p.x < min.x) near = i;
+                if (p.x > max.x) far = i;
                 if (p.z < min.z) low = i;
                 if (p.z > max.z) high = i;
                 min = Vector3.Min(min,p);
                 max = Vector3.Max(max,p);
             }
             plug.thickness = max.z-min.z;
-            plug.span = Mathf.Max(.1f,max.x-min.x);
             var pivot = new Vector3(Mathf.Lerp(min.x,max.x,.27f),(min.y+max.y)*.5f,min.z);
+            // Seat compares wax.x to fractions of the reach from this pivot.
+            plug.span = Mathf.Max(1e-5f,max.x-pivot.x);
             const int size = TissueDrape.PlugSize;
             int start = slot*size;
             for (int i = 0; i < size; ++i)
@@ -177,6 +180,8 @@ namespace Blackheads.Face
             if (vertices.Count > size)
             {
                 job.wax[start+1] = vertices[low]-pivot;
+                job.wax[start+2] = vertices[near]-pivot;
+                job.wax[start+size-3] = vertices[far]-pivot;
                 job.wax[start+size-2] = vertices[high]-pivot;
             }
             return pivot;

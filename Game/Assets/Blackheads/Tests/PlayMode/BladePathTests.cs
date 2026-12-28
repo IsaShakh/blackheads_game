@@ -591,7 +591,9 @@ namespace Blackheads.Tests
             poses.Clear();
             driver.BladeProfile = (part,_,_) => part.Kind == 10
                 ? new BladeSection(.0000972f,.00015f,.00015f,right,offset) : default;
-            var center = tip.Position + (atCorner ? Vector3.ProjectOnPlane(offset,tip.Normal) : default);
+            // Use the exported X directly for the probe, independently of the
+            // profile transform. A mirrored offset must miss the real corner.
+            var center = tip.Position + (atCorner ? right*local.x : default);
             float x = center.x*1000+10;
             Pass(x-.08f,x+.08f,2,.004,center.y*1000+10);
             Assert.That(poses.Any(p => p.Valid && p.Blade.HasValue), Is.True);

@@ -71,6 +71,9 @@ namespace Blackheads.Face
                 case 9:
                     Filament(site,part,lip);
                     break;
+                case 10:
+                    Flake(site,part);
+                    break;
                 default: return;
             }
             mesh.SetVertices(points);
@@ -260,6 +263,68 @@ namespace Blackheads.Face
                 var centre = start + along*(curveRadius*Rise(turn)) + Vector3.forward*forward;
                 var normal = along*Mathf.Cos(turn) - Vector3.forward*Mathf.Sin(turn);
                 Section(centre,normal*radius,across*radius,Color.Lerp(creamy,pale,t),radius == 0);
+            }
+        }
+
+        void Flake(SkinSite site, in PartState part)
+        {
+            var data = site.Data;
+            float length = (float)data.lengthM;
+            float width = (float)data.widthM;
+            float thickness = (float)data.thicknessM;
+            float f = site.Active ? (float)part.Path : 0;
+            float lift = part.Linked ? (float)(data.heightM * (1 - site.Pose.Pressure)) :
+                part.Owner is Owner.Jaws or Owner.InFlight ? (float)data.heightM : 0;
+            float angle = ArcAngle(length*f,lift);
+            float radius = angle > 0 ? length*f/angle : 0;
+            int rows = site.LowDetail ? 16 : 32;
+            // Put a row exactly at the peeling front, including after LOD
+            // changes. The mat on the skin has no free length or air gap.
+            int free = f == 0 ? 0 : f == 1 ? rows : Math.Clamp((int)(f*rows+.5f),1,rows-1);
+            for (int i = 0; i <= rows; ++i)
+            {
+                float s = i < free ? f*i/free : i == rows ? 1 : f + (1-f)*(i-free)/(rows-free);
+                float turn = i < free ? angle*(1-(float)i/free) : 0;
+                float x = turn > 0 ? (f-.5f)*length - radius*Mathf.Sin(turn) : (s-.5f)*length;
+                var middle = new Vector3(x,0,radius*Rise(turn));
+                var top = new Vector3(Mathf.Sin(turn),0,Mathf.Cos(turn)) * thickness;
+                float span = width * (.225f+.275f*PoreMotion.Ease(0,.35f,s))
+                    * (1-.4f*PoreMotion.Ease(.71f,1,s));
+                // Ease the irregular edges into the last support so a short
+                // final strip cannot turn its side normals through the lip.
+                float wave = 1-PoreMotion.Ease(.72f,.96f,s);
+                float left = span*(.9f+wave*(.08f*Mathf.Cos(21*s)+.02f*Mathf.Sin(53*s)));
+                float right = span*(.9f+.1f*wave*Mathf.Sin(32*s));
+                var low = middle - Vector3.up*left;
+                var high = middle + Vector3.up*right;
+                var tint = Color.Lerp(new Color(.65f,.4f,.26f,.09f),new Color(.92f,.77f,.56f,.12f),
+                    site.Active ? .48f+.37f*Mathf.Sin(turn)+.09f*Mathf.Sin(13*s) : .22f);
+                var underside = new Color(.69f,.49f,.31f,.08f);
+                int first = points.Count;
+                points.Add(low);
+                points.Add(middle);
+                points.Add(high);
+                points.Add(high+top*.73f);
+                points.Add(middle+top);
+                points.Add(low+top*.83f);
+                for (int j = 0; j < 6; ++j)
+                {
+                    colors.Add(j < 3 ? underside : tint);
+                    if (i == 0) continue;
+                    int a = first+j, b = first+(j+1)%6;
+                    Triangle(a-6,b-6,b);
+                    Triangle(a-6,b,a);
+                }
+            }
+            // Close both ends. The underside is real geometry, so it remains
+            // visible on an oblique view with ordinary back-face culling.
+            int last = points.Count-6;
+            for (int j = 0; j < 2; j++)
+            {
+                Triangle(j,5-j,4-j);
+                Triangle(j,4-j,j+1);
+                Triangle(last+j,last+j+1,last+4-j);
+                Triangle(last+j,last+4-j,last+5-j);
             }
         }
     }

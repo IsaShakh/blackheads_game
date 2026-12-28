@@ -460,6 +460,7 @@ namespace Blackheads.Tests
         {
             var shape = catalog.Shapes()[8];
             Open(Site(4,tip,"nose",shape),Background(9));
+            Assert.AreEqual(Vector3.zero,driver.BladeProfile(Part(4),shape,loop.Site(4).Right).CenterOffsetM);
             Shot("portion");
             Select(ToolKind.Loop);
             Send(Phase.Began,2,tip.Position);
@@ -489,30 +490,32 @@ namespace Blackheads.Tests
         public void FlakeRequiresOpeningAndLeavesTexture()
         {
             Open(Site(4,tip,"nose",catalog.Shapes()[9]),Background(10));
+            // All three strokes start at the exported free edge. A rejected stroke leaves it in place.
+            float edge = FlakeCenter(0).x*1000;
             Shot("flake");
             Select(ToolKind.Spatula);
-            Send(Phase.Began,2,X(.08f));
-            Send(Phase.Moved,2.15,X(0));
+            Send(Phase.Began,2,X(edge+.08f));
+            Send(Phase.Moved,2.15,X(edge));
             Show(2.15);
             Assert.Greater(loop.Skin.GetVector("_Blade").w,0);
             Shot("against");
-            Send(Phase.Ended,2.3,X(-.08f));
+            Send(Phase.Ended,2.3,X(edge-.08f));
             Show(2.3);
             Assert.AreEqual(.2,Part(4).Path,1e-7);
-            Send(Phase.Began,2.4,X(-.08f));
-            Send(Phase.Moved,2.4005,X(0));
+            Send(Phase.Began,2.4,X(edge-.08f));
+            Send(Phase.Moved,2.4005,X(edge));
             Show(2.4005);
             Assert.AreEqual(1,loop.Skin.GetVector("_Blade").w,1e-5f);
             Shot("force");
-            Send(Phase.Ended,2.401,X(.08f));
+            Send(Phase.Ended,2.401,X(edge+.08f));
             Show(2.401);
             Assert.AreEqual(.2,Part(4).Path,1e-7);
-            Send(Phase.Began,2.5,X(-.08f));
-            Send(Phase.Moved,2.85,X(.01333333f));
+            Send(Phase.Began,2.5,X(edge-.08f));
+            Send(Phase.Moved,2.85,X(edge+.01333333f));
             Show(2.85);
             Assert.IsTrue(Part(4).Linked && Part(4).Path > .2);
             Shot("curl");
-            Send(Phase.Ended,3.1,X(.08f));
+            Send(Phase.Ended,3.1,X(edge+.08f));
             Show(3.1);
             Show(3.32,.16f);
             Shot("open",4,Body(4).Renderer.transform.localPosition);
@@ -667,24 +670,64 @@ namespace Blackheads.Tests
             Assert.That(Part(4).Path,Is.GreaterThan(.49));
         }
 
-        // Characterize the exported corner separately from the contact at the anchor.
-        // T4 has no tangent offset in BladeSection. Record the observed motion for the input owner.
+        // Derive the probe from the exported jaws independently of the blade profile.
+        Vector3 FlakeCenter(double travel)
+        {
+            var g = catalog.Grips(10).Single(g => g.Part == 0 && g.Travel == travel);
+            return (g.Left+g.Right)*.5f;
+        }
+
+        void PrepareFlake(double u)
+        {
+            var shape = catalog.Shapes()[9];
+            Open(Site(4,tip,"nose",shape));
+            Select(ToolKind.Spatula);
+            // Synthetic K3 preparation only. The probe itself uses the actual ToolDriver.
+            var key = Part(4).Key;
+            double path = shape.InitialFree + u*(1-shape.InitialFree);
+            double release = .01 + (path-shape.InitialFree)*shape.FirstSeconds;
+            loop.Session.Timeline.Push(.01,new Drive(key,ToolCode.Spatula,t:1,c:1,freeCorner:true),
+                driver.BladeCarrier(key));
+            loop.Session.Timeline.Push(release,new Drive(key,ToolCode.Spatula,action:ActionKind.Release));
+            Show(1);
+            Assert.AreEqual(path,Part(4).Path,1e-6);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FlakeProfileInterpolatesBetweenGrips(bool sparse)
+        {
+            // In the synthetic variant only the in-memory grip table skips one sample.
+            if (sparse) catalog[10].grips = catalog[10].grips.Where(g => g.u != .625).ToArray();
+            PrepareFlake(.5625);
+            var site = loop.Site(4);
+            var section = driver.BladeProfile(Part(4),site.Shape,site.Right);
+            var expected = sparse ? (3*FlakeCenter(.5)+FlakeCenter(.75))*.25f
+                                  : (FlakeCenter(.5)+FlakeCenter(.625))*.5f;
+            Assert.Less(Vector3.Distance(site.Rotation*expected,section.CenterOffsetM),1e-9f);
+        }
+
+        // A missing grip must not silently restore contact at the anchor.
+        [Test]
+        public void FlakeWithoutGripHasNoBladeContact()
+        {
+            catalog[10].grips = System.Array.Empty<Grip>();
+            PrepareFlake(.5);
+            Sweep(X(-.08f),X(.08f),2,.004);
+            Assert.IsTrue(poses.Any(p => p.Valid && p.Blade.HasValue));
+            Assert.IsFalse(poses.Any(p => p.Blade.HasValue && p.Points.Length > 2));
+            Assert.AreEqual(.6,Part(4).Path,1e-6);
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void FlakeGripProbe(bool atCorner)
         {
-            Open(Site(4,tip,"nose",catalog.Shapes()[9]));
-            Select(ToolKind.Spatula);
-            var grip = catalog.Grips(10).Single(g => g.Travel == .5);
-            float x = (grip.Left.x+grip.Right.x)*500;
+            PrepareFlake(.5);
+            var grip = FlakeCenter(.5);
+            float x = grip.x*1000;
             Assert.AreEqual(-.626628f,x,.0001f);
             var key = Part(4).Key;
-            // Synthetic setup at u=.5, then a short real stroke.
-            loop.Session.Timeline.Push(.01,new Drive(key,ToolCode.Spatula,t:1,c:1,freeCorner:true),
-                driver.BladeCarrier(key));
-            loop.Session.Timeline.Push(.21,new Drive(key,ToolCode.Spatula,action:ActionKind.Release));
-            Show(1);
-            Assert.AreEqual(.6,Part(4).Path,1e-6);
             float center = atCorner ? x : 0;
             var section = driver.BladeProfile(Part(4),loop.Session.ShapeFor(4),loop.Site(4).Right);
             Assert.Greater(Vector3.Dot(section.Opening,loop.Site(4).Right),.99f);
@@ -695,6 +738,12 @@ namespace Blackheads.Tests
             TestContext.WriteLine(System.FormattableString.Invariant(
                 $"Grip x={center:R} mm, radius={section.RadiusM*1000:R}, hits={hits}, path={Part(4).Path:R}"));
             Assert.IsTrue(poses.Any(p => p.Valid && p.Blade.HasValue));
+            Assert.AreEqual(atCorner,hits > 0);
+            if (atCorner) Assert.Greater(Part(4).Path,.600001);
+            else Assert.AreEqual(.6,Part(4).Path,1e-6);
+            Assert.Less(Vector3.Distance(loop.Site(4).Rotation*grip,section.CenterOffsetM),1e-9f);
+            Assert.AreEqual(key,Part(4).Key);
+            Assert.Zero(Now.Score);
             Assert.AreEqual(Owner.Target,Body(4).State.Owner);
             Assert.AreEqual(Part(4).Path,Body(4).State.Path);
             Assert.IsEmpty(Now.Mounts);
@@ -903,6 +952,7 @@ namespace Blackheads.Tests
             Show(3.8);
             var prior = Part(4);
             var profile = driver.BladeProfile(prior,loop.Session.ShapeFor(4),loop.Site(4).Right);
+            Assert.AreEqual(Vector3.zero,profile.CenterOffsetM);
             Assert.Greater(profile.ClearanceM,.0001f);
             // A tangent-plane offset misses the crossing timestamp on a curved face.
             // Solve the distance on the last (shorter than one T4 step) rest chord.

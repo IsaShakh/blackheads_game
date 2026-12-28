@@ -44,6 +44,7 @@ namespace Blackheads.Gestures
         private readonly GestureRouter router;
         private readonly Dictionary<string, Zone> zonesById = new(StringComparer.Ordinal);
         private readonly Dictionary<int, string> poreZones = new();
+        private readonly HashSet<int> needleRoutes = new();
 
         internal GestureRouter Router => router;
         public LoopSession Loop { get; }
@@ -75,7 +76,9 @@ namespace Blackheads.Gestures
             Loop = loop;
         }
 
-        internal CharacterSession WithPlacements(Placement[] active, SessionTarget[] targets)
+        internal bool CanContinueAfterAccess(int id) => needleRoutes.Contains(id);
+
+        internal CharacterSession WithPlacements(Placement[] active, SessionTarget[] targets, Route[] proofs = null)
         {
             var zones = new Zone[Zones.Count];
             for (int i = 0; i < zones.Length; i++)
@@ -88,8 +91,16 @@ namespace Blackheads.Gestures
                     if (site.Zone == original.Id) bindings.Add(site.Binding);
                 zones[i] = new Zone(original.Id, original.Mask, points, bindings.ToArray());
             }
-            return new CharacterSession(Layout.WithPlacements(active, targets), router, zones,
+            var session = new CharacterSession(Layout.WithPlacements(active, targets), router, zones,
                 MeshVersion, MasksVersion, ControlPointsVersion);
+            // Only K7's successful shared replay proves a continuation. Do not retain
+            // mutable proof arrays, cameras or author-supplied alternative routes.
+            if (proofs != null)
+                foreach (var route in proofs)
+                    if (route.Steps.Count >= 2 && route.Steps[0].Tool == ToolCode.VidalNeedle &&
+                        route.Steps[1].Tool is ToolCode.Loop or ToolCode.Fingers)
+                        session.needleRoutes.Add(route.Id);
+            return session;
         }
 
         public bool SelectZone(string zoneId)

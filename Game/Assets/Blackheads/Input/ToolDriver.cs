@@ -29,6 +29,8 @@ namespace Blackheads.Gestures
         float slideForce;
         public Func<PartState, Shape, Vector3, BladeSection> BladeProfile { get; set; }
         public Func<PartKey, Mount?> BladeCarrier { get; set; }
+        // F9 can veto a candidate if a moving body, grip or the rendered tip hides the apex.
+        public Func<ToolPose, bool> NeedleClear { get; set; }
         TissueRustle rustle;
         float tissueTravel, tissueSeconds;
         Vector2 offset;
@@ -81,6 +83,7 @@ namespace Blackheads.Gestures
             SetHandler(ToolCode.Spatula, blade);
             Vacuum = VacuumInput.Bind(input,character,rest,camera);
             SetHandler(ToolCode.Vacuum,Vacuum);
+            SetHandler(ToolCode.VidalNeedle,new VidalNeedleInput(input,rest,camera,this));
             loop.AudioStopped += SilenceBlade;
             loop.AudioStopped += SilenceTissue;
             RecordZone(character.ActiveZoneId);
@@ -149,8 +152,9 @@ namespace Blackheads.Gestures
         void PreparePointer(ToolKind kind, int id)
         {
             if (fixedCorrection || path.Active || probe) return;
-            offset = id >= 0 && kind == ToolKind.Loop && input.Router.Mode == GestureMode.Tool &&
-                handlers[ToolCode.Loop] is LoopContact
+            bool raised = kind == ToolKind.Loop && handlers[ToolCode.Loop] is LoopContact ||
+                kind == ToolKind.VidalNeedle && handlers[ToolCode.VidalNeedle] is VidalNeedleInput;
+            offset = id >= 0 && raised && input.Router.Mode == GestureMode.Tool
                 ? LoopContact.Offset(cameraView.pixelRect, Screen.dpi) : Vector2.zero;
         }
 
@@ -326,7 +330,11 @@ namespace Blackheads.Gestures
                         var old = last.Contacts[i];
                         stationary[i] = new TouchSample(old.Id, Phase.Stationary, old.Px, activeSeconds);
                     }
-                    Process(new Knot(last.Tool, last.View, stationary, last.Points, activeSeconds, Phase.Stationary));
+                    var points = last.Points;
+                    if (handlers[last.Tool] is VidalNeedleInput needle && queue.Count > 0 &&
+                        queue[0].Phase is Phase.Moved or Phase.Ended)
+                        points = new[] { needle.Interpolate(queue[0],activeSeconds) };
+                    Process(new Knot(last.Tool, last.View, stationary, points, activeSeconds, Phase.Stationary));
                 }
                 Commit(activeSeconds, false);
             }
@@ -443,6 +451,7 @@ namespace Blackheads.Gestures
             closed = true;
             foreach (var pose in poses)
             {
+                if (cancel && pose.Tool == ToolCode.VidalNeedle && pose.Valid) continue;
                 var published = pose.Tool == ToolCode.Loop && !probe && handlers[pose.Tool] is LoopContact contact
                     ? contact.Committed(pose, Current) : pose;
                 if (published.Tool == ToolCode.Spatula && blade != null)
@@ -560,6 +569,7 @@ namespace Blackheads.Gestures
             blade = null;
             BladeProfile = null;
             BladeCarrier = null;
+            NeedleClear = null;
             loop.AudioStopped -= SilenceTissue;
             SilenceTissue();
             tissue = null;

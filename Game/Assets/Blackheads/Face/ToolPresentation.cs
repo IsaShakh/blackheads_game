@@ -205,7 +205,7 @@ namespace Blackheads.Face
             driver.Posed += Present;
             Session.GroupCommitted -= Committed;
             Session.GroupCommitted += Committed;
-            Committed(driver.Current);
+            carriers?.Observe(driver.Current,driver,Session.Timeline.ActiveSeconds);
             Presentation.Restore(driver.Current);
             Presentation.View = driver.View;
             if (driver.LastPose is ToolPose pose) Present(pose);
@@ -340,6 +340,7 @@ namespace Blackheads.Face
                 Draw();
             }
 
+            carriers?.Retry(driver);
             var snapshot = driver.Current;
             double active = Session.Timeline.ActiveSeconds;
             if (cloth) cloth.Advance(seconds,active,selected && tool == ToolKind.Tissue,snapshot);

@@ -21,8 +21,12 @@ namespace Blackheads.Face
         TissueView tissue;
         SpatulaView blade;
         Snapshot confirmed;
+        bool waiting;
+        ViewSample lastAttempt;
         double active, surfaceTime;
         ToolPose? contact;
+        ContactShade shade;
+        bool surfaceChanged;
 
         internal CarrierSlots(LoopView loop,SkinCatalog catalog,Placement[] placements)
         {
@@ -48,9 +52,10 @@ namespace Blackheads.Face
         // GroupCommitted runs inside K3. Reserve the exact *future* stop before the
         // next sample can cross it, even if a single AdvanceTo spans the entire flight.
         // Register checks the whole footprint. Only a later Landed group makes it real.
-        internal void Observe(Snapshot current,ToolDriver driver)
+        internal void Observe(Snapshot current,ToolDriver driver,double? resumedAt = null)
         {
             if (current.Run != run) return;
+            waiting = false;
             foreach (var p in current.Parts)
             {
                 if (p.Owner == Owner.Landed) continue;
@@ -60,18 +65,26 @@ namespace Blackheads.Face
                     continue;
                 }
                 if (flights.ContainsKey(p.Key)) continue;
-                double start = current.At;
-                var history = skin.Session.Loop.Transitions;
-                for (int i = history.Count-1; i >= 0; --i)
-                {
-                    var item = history[i];
-                    if (!item.Key.Equals(p.Key) || item.After != Owner.InFlight) continue;
-                    start = item.At;
-                    break;
-                }
+                // On an ordinary detach the group time is E. A previously rejected
+                // mount starts moving only now, never from a timestamp in the past.
+                double start = resumedAt ?? current.At;
                 if (PartFlight.TryPlan(loop,Site(p.Key.Id),p,current,start,out var flight) &&
-                    driver.Register(flight.Seat)) flights.Add(p.Key,flight);
+                    driver.Register(flight.Seat))
+                {
+                    flights.Add(p.Key,flight);
+                    surfaceChanged = true;
+                }
+                else waiting = true;
             }
+            if (waiting) lastAttempt = driver.View;
+        }
+
+        // A camera move can make an entire footprint valid without a K3 change.
+        // Changes to neighbouring occupants already arrive through Observe.
+        internal void Retry(ToolDriver driver)
+        {
+            if (!waiting || lastAttempt.Equals(driver.View)) return;
+            Observe(driver.Current,driver,skin.Session.Loop.Timeline.ActiveSeconds);
         }
 
         internal void Apply(in ToolPose pose)
@@ -103,8 +116,10 @@ namespace Blackheads.Face
                         offset.magnitude < (p.Tool == ToolCode.Tissue ? TissueView.Radius : .00212f))
                         load = p.Factors[0];
                 }
+                var before = site.Pose;
                 site.Pose = FragmentMotion.Surface(site.Kind,site.Pose,Mathf.Clamp01((float)load),0,
                     at-surfaceTime,.045,.12);
+                surfaceChanged |= before.Pressure != site.Pose.Pressure || before.Relief != site.Pose.Relief;
                 skin.SetSurface(site.Site,site.Kind,site.Pose);
             }
             surfaceTime = at;
@@ -114,9 +129,7 @@ namespace Blackheads.Face
         {
             if (run != hiddenRun) return;
             contact = null;
-            tissue = null;
-            blade = null;
-            skin.Restore(skin.Session.Loop.Current);
+            Render(skin.Session.Loop.Current,skin.Session.Loop.Timeline.ActiveSeconds,null,null);
         }
 
         internal void Render(Snapshot current,double time,TissueView cloth,SpatulaView tray)
@@ -126,6 +139,9 @@ namespace Blackheads.Face
             tissue = cloth;
             blade = tray;
             AdvanceSurface(time);
+            bool changed = surfaceChanged || !ReferenceEquals(current,confirmed);
+            surfaceChanged = false;
+            if (changed) shade?.Reset();
             if (!ReferenceEquals(current,confirmed))
             {
                 confirmed = current;
@@ -135,6 +151,106 @@ namespace Blackheads.Face
                 foreach (var seat in current.Landings) seats.Add(seat.Key,seat);
             }
             skin.Restore(current);
+            if (current.LooseCount == 0 || !changed && shade?.Moving != true) return;
+            shade ??= new ContactShade(skin.Surface);
+            shade.Begin(changed);
+            foreach (var b in skin.Bodies)
+            {
+                if (!b.Renderer.enabled) continue;
+                if (b.State.Owner == Owner.Landed && seats.TryGetValue(b.State.Key,out var seat))
+                    shade.Project(b,seat,false);
+                else if (b.State.Owner == Owner.InFlight && flights.TryGetValue(b.State.Key,out var flight))
+                    shade.Project(b,flight.Seat,true);
+            }
+            shade.Upload();
+        }
+
+        // F3 SitePose reads local occlusion from finish.z on the display copy.
+        // Project the visible free mesh along the same key as the attached tip.
+        // Preserve the F3 field, including unrelated areas and UV seam duplicates.
+        sealed class ContactShade
+        {
+            readonly Mesh display;
+            readonly List<Vector3> samples = new(), vertices = new();
+            readonly List<Vector4> finish = new();
+            readonly List<(int index,Vector4 original)> touched = new();
+            bool applied;
+            internal bool Moving { get; private set; }
+
+            internal ContactShade(Mesh display)
+            {
+                this.display = display;
+                display.GetUVs(1,samples);
+            }
+
+            internal void Reset()
+            {
+                if (applied) display.SetUVs(3,finish);
+                applied = false;
+            }
+
+            internal void Begin(bool changed)
+            {
+                if (changed || finish.Count == 0) display.GetUVs(3,finish);
+                Moving = false;
+            }
+
+            static Vector3 Local(System.Numerics.Vector3 p) => new(p.X,p.Y,p.Z);
+
+            internal void Project(SkinParts.Body body,LandingData seat,bool moving)
+            {
+                Moving |= moving;
+                var origin = Local(seat.PointM);
+                var n = Local(seat.Normal);
+                var u = Local(seat.Tangent);
+                var v = Vector3.Cross(n,u);
+                var pose = body.Renderer.transform;
+                var offset = pose.localPosition-origin;
+                var rotation = pose.localRotation;
+                var right = Vector3.Cross(n,Vector3.up).normalized;
+                var light = .45f*right+.65f*Vector3.Cross(n,right);
+                var min = Vector2.positiveInfinity;
+                var max = Vector2.negativeInfinity;
+                float height = float.PositiveInfinity;
+                body.Mesh.GetVertices(vertices);
+                foreach (var vertex in vertices)
+                {
+                    var p = rotation*vertex+offset;
+                    float h = Mathf.Max(0,Vector3.Dot(p,n));
+                    height = Mathf.Min(height,h);
+                    var projected = p+h*light;
+                    var xy = new Vector2(Vector3.Dot(projected,u),Vector3.Dot(projected,v));
+                    min = Vector2.Min(min,xy);
+                    max = Vector2.Max(max,xy);
+                }
+                var centre = origin+.5f*((max.x+min.x)*u+(max.y+min.y)*v);
+                var width = .58f*(max-min)+Vector2.one*(.0001f+.4f*height);
+                float strength = .42f/(1+height*3900);
+                float limit = width.sqrMagnitude+.00000025f;
+                for (int i = 0; i < samples.Count; ++i)
+                {
+                    var d = samples[i]-centre;
+                    if (d.sqrMagnitude > limit) continue;
+                    float x = Vector3.Dot(d,u)/width.x, y = Vector3.Dot(d,v)/width.y;
+                    float z = Vector3.Dot(d,n)/.0005f;
+                    float falloff = Mathf.Max(0,1-x*x-y*y-z*z);
+                    float value = strength*falloff*falloff;
+                    var f = finish[i];
+                    if (value <= f.z) continue;
+                    touched.Add((i,f));
+                    f.z = value;
+                    finish[i] = f;
+                }
+            }
+
+            internal void Upload()
+            {
+                if (applied || touched.Count != 0) display.SetUVs(3,finish);
+                applied = touched.Count != 0;
+                for (int i = touched.Count-1; i >= 0; --i)
+                    finish[touched[i].index] = touched[i].original;
+                touched.Clear();
+            }
         }
 
         internal bool TryPlace(in Mount mount)

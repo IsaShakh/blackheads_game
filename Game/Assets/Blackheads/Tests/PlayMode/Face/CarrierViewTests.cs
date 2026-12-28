@@ -488,13 +488,30 @@ namespace Blackheads.Tests
         {
             Open(Site(4,tip,"nose",catalog.Shapes()[9]),Background(10));
             Shot("flake");
-            Sweep(X(.08f),X(-.08f),2,.3);
-            Assert.AreEqual(.2,Part(4).Path,1e-7);
+            Select(ToolKind.Spatula);
+            Send(Phase.Began,2,X(.08f));
+            Send(Phase.Moved,2.15,X(0));
+            Show(2.15);
+            Assert.Greater(loop.Skin.GetVector("_Blade").w,0);
             Shot("against");
-            Sweep(X(-.08f),X(.08f),2.4,.001);
+            Send(Phase.Ended,2.3,X(-.08f));
+            Show(2.3);
             Assert.AreEqual(.2,Part(4).Path,1e-7);
+            Send(Phase.Began,2.4,X(-.08f));
+            Send(Phase.Moved,2.4005,X(0));
+            Show(2.4005);
+            Assert.AreEqual(1,loop.Skin.GetVector("_Blade").w,1e-5f);
             Shot("force");
-            Sweep(X(-.08f),X(.08f),2.5,.6);
+            Send(Phase.Ended,2.401,X(.08f));
+            Show(2.401);
+            Assert.AreEqual(.2,Part(4).Path,1e-7);
+            Send(Phase.Began,2.5,X(-.08f));
+            Send(Phase.Moved,2.85,X(.01333333f));
+            Show(2.85);
+            Assert.IsTrue(Part(4).Linked && Part(4).Path > .2);
+            Shot("curl");
+            Send(Phase.Ended,3.1,X(.08f));
+            Show(3.1);
             Show(3.32,.16f);
             Shot("open",4,Body(4).Renderer.transform.localPosition);
             Show(4,.7f);
@@ -504,10 +521,8 @@ namespace Blackheads.Tests
             Assert.AreEqual(ResidueKind.Texture,Part(4).Residue);
             Assert.AreEqual((1,1,0),(Now.Score,Now.CollectedCount,Now.RemainingCount));
         }
-        // Synthetic T6 release only. K3 schedules real flights and T3 performs one live sweep.
-        [TestCase(false)]
-        [TestCase(true)]
-        public void PairOfGroupsIsCollectedInOrderWithoutDuplicatingTheId(bool samePoint)
+        // Only the unavailable T6 gesture is synthetic. K3 decides the release.
+        PartKey[] ReleasePair()
         {
             Open(Site(4,tip,"nose",catalog.Shapes()[7]));
             var keys = Now.Parts.Select(p => p.Key).ToArray();
@@ -521,6 +536,75 @@ namespace Blackheads.Tests
             Show(2);
             Assert.IsTrue(Now.Parts.All(p => p.Owner == Owner.Jaws));
             Assert.IsEmpty(Now.Landings);
+            return keys;
+        }
+
+        [Test]
+        public void RetryAfterTheSupportReturnsWithoutAnotherInput()
+        {
+            ReleasePair();
+            Aim(loop.Camera,tip.Position,tip.Normal,.0004f);
+            Show(2.15);
+            Assert.IsTrue(Now.Parts.All(p => p.Owner == Owner.InFlight));
+            Assert.IsEmpty(loop.Session.ScheduledLandings);
+            Show(2.9);
+            Assert.IsEmpty(Now.Landings);
+            Aim(loop.Camera,tip.Position,tip.Normal,.03f);
+            Show(3);
+            var seats = loop.Session.ScheduledLandings.ToArray();
+            Assert.AreEqual(2,seats.Length);
+            foreach (var seat in seats) Assert.AreEqual(3+14d/60,seat.At,1e-9);
+            Show(3.21);
+            Assert.IsEmpty(Now.Landings);
+            Show(3.4);
+            Assert.AreEqual(2,Now.Landings.Count);
+            Assert.IsTrue(Now.Parts.All(p => p.Owner == Owner.Landed));
+            Select(ToolKind.Tissue);
+            Send(Phase.Began,4,Local(seats[0].PointM));
+            Send(Phase.Moved,4.1,Local(seats[1].PointM));
+            Show(4.1);
+            Assert.AreEqual((1,2,0),(Now.Score,Now.CollectedCount,Now.RemainingCount));
+        }
+
+        [Test]
+        public void LandingShadowFollowsTheBodyAndClearsOnPickup()
+        {
+            Open(Site(4,tip,"nose",catalog.Shapes()[0]));
+            Select(ToolKind.Loop);
+            Send(Phase.Began,2,tip.Position);
+            Send(Phase.Ended,2.95,tip.Position);
+            Show(3.3);
+            var point = Local(Now.Landings.Single().PointM);
+            var restPoints = new List<Vector3>();
+            var finish = new List<Vector4>();
+            skin.Surface.GetUVs(1,restPoints);
+            float Occlusion()
+            {
+                skin.Surface.GetUVs(3,finish);
+                float max = 0;
+                for (int i = 0; i < restPoints.Count; ++i)
+                    if ((restPoints[i]-point).sqrMagnitude < 4.9e-7f)
+                        max = Mathf.Max(max,finish[i].z);
+                return max;
+            }
+            float onSkin = Occlusion();
+            TestContext.WriteLine(System.FormattableString.Invariant($"Contact shade {onSkin:R}"));
+            Assert.Greater(onSkin,.1f);
+            Show(3.5);
+            Assert.AreEqual(onSkin,Occlusion(),1e-5f);
+            Select(ToolKind.Tissue);
+            Send(Phase.Began,4,point);
+            Show(4.32);
+            Assert.AreEqual(Owner.Tissue,Part(4).Owner);
+            Assert.Less(Occlusion(),.03f);
+        }
+
+        // Synthetic T6 release only. K3 schedules real flights and T3 performs one live sweep.
+        [TestCase(false)]
+        [TestCase(true)]
+        public void PairOfGroupsIsCollectedInOrderWithoutDuplicatingTheId(bool samePoint)
+        {
+            var keys = ReleasePair();
             Show(2.15);
             Assert.IsTrue(Now.Parts.All(p => p.Owner == Owner.InFlight));
             Show(2.5);
@@ -552,7 +636,9 @@ namespace Blackheads.Tests
                 Tissue.Resolve(new TissueAnchor(anchor.Triangle,Local(anchor.Weights)),out var normal);
                 var depths = skin.Bodies.Select(b => b.Mesh.vertices.Select(v => Vector3.Dot(normal,
                     loop.transform.InverseTransformPoint(b.Renderer.transform.TransformPoint(v)))).ToArray()).ToArray();
-                Assert.IsTrue(depths[0].Max() < depths[1].Min() || depths[1].Max() < depths[0].Min());
+                float gap = Mathf.Max(depths[1].Min()-depths[0].Max(),depths[0].Min()-depths[1].Max());
+                TestContext.WriteLine(System.FormattableString.Invariant($"Stack clearance {gap*1000:R} mm"));
+                Assert.Greater(gap,0);
             }
             loop.enabled = false;
             loop.enabled = true;
@@ -878,6 +964,8 @@ namespace Blackheads.Tests
             Sweep(X(-2),X(2),6,.05);
             Assert.AreEqual((22,22,0),(Now.Score,Now.CollectedCount,Now.RemainingCount));
             Assert.AreEqual(1,loop.Session.Transitions.Count(t => t.Event == EventKind.Completed));
+            Show(6.8,.7f);
+            Shot("cleared");
             loop.RestartSession();
             Assert.AreEqual((0,0,22),(Now.Score,Now.CollectedCount,Now.RemainingCount));
             Assert.IsEmpty(Now.Mounts);
@@ -1007,6 +1095,28 @@ namespace Blackheads.Tests
             Assert.IsFalse(loop.LoopVisible);
         }
 
+        // Synthetic geometry. Exercise the solver's two longitudinal contact bands
+        // using the actual free F3 vertices and the orientation of a T3 mount.
+        [Test]
+        public void TissuePitchUsesBothEndsOfTheMeasuredBody()
+        {
+            Open(Site(4,tip,"nose",catalog.Shapes()[0]));
+            Select(ToolKind.Loop);
+            Send(Phase.Began,2,tip.Position);
+            Send(Phase.Ended,2.95,tip.Position);
+            Show(3.3);
+            var landing = Now.Landings.Single();
+            Assert.IsTrue(driver.TissueCarrier(landing.Key,Vector2.zero,out var proposal));
+            Assert.IsEmpty(Now.Mounts);
+            var rotation = proposal.Rotation;
+            var q = new Quaternion(rotation.X,rotation.Y,rotation.Z,rotation.W);
+            var vertices = new List<Vector3>(Body(4).Mesh.vertices);
+            var plug = new TissueDrape.Plug();
+            var pivot = Tissue.Sheet.FitBody(0,q,vertices,ref plug);
+            Assert.Less(vertices.Min(v => v.x)-pivot.x,.14f*plug.span);
+            Assert.Greater(vertices.Max(v => v.x)-pivot.x,.85f*plug.span);
+        }
+
         // Synthetic K6 restriction: the camera sees the anchor, not the entire free shape.
         [TestCase(5)]
         [TestCase(7)]
@@ -1119,7 +1229,7 @@ namespace Blackheads.Tests
             bool preview = Arg("-f4Album").StartsWith("preview");
             using var trace = System.IO.File.AppendText(album+"/frames.tsv");
             if (trace.BaseStream.Length == 0)
-                trace.WriteLine("file\tcaseId\tstage\tid\tmm\tangle\tlight\tpxX\tpxY\texposureEV\trun\tsequence\tactive\tAt\tscore\tcollected\tremaining\tparts\thead\tview\tprojection\tinputView\tinputProjection\tbodies\tloaded\tloop\ttissue\tblade");
+                trace.WriteLine("file\tcaseId\tstage\tid\tmm\tangle\tlight\tpxX\tpxY\texposureEV\trun\tsequence\tactive\tAt\tscore\tcollected\tremaining\tparts\thead\tview\tprojection\tinputView\tinputProjection\tbodies\tloaded\tloop\ttissue\tblade\tbladeLoad");
             try
             {
                 foreach (float mm in new[]{7.6f,46f})
@@ -1144,7 +1254,7 @@ namespace Blackheads.Tests
                     string name = $"{caseId}_{state.Run}_{state.Sequence}_{id}_{stage}_{(mm < 10 ? "macro" : "wide")}_{angle}_{light}.jpg";
                     System.IO.File.WriteAllBytes(album+"/"+name,encode(pixels,96));
                     trace.WriteLine(System.FormattableString.Invariant(
-                        $"{name}\t{caseId}\t{stage}\t{id}\t{mm}\t{angle}\t{light}\t{x:R}\t{y:R}\t0\t{state.Run}\t{state.Sequence}\t{loop.Session.Timeline.ActiveSeconds:R}\t{state.At:R}\t{state.Score}\t{state.CollectedCount}\t{state.RemainingCount}\t{parts}\t{Matrix(loop.transform.localToWorldMatrix)}\t{Matrix(inspection.worldToCameraMatrix)}\t{Matrix(inspection.projectionMatrix)}\t{Matrix(live.View)}\t{Matrix(live.Projection)}\t{transforms}\t{loop.Pressure:R}\t{loop.LoopVisible}\t{Tissue.Visible}\t{loop.Blade?.Visible == true}"));
+                        $"{name}\t{caseId}\t{stage}\t{id}\t{mm}\t{angle}\t{light}\t{x:R}\t{y:R}\t0\t{state.Run}\t{state.Sequence}\t{loop.Session.Timeline.ActiveSeconds:R}\t{state.At:R}\t{state.Score}\t{state.CollectedCount}\t{state.RemainingCount}\t{parts}\t{Matrix(loop.transform.localToWorldMatrix)}\t{Matrix(inspection.worldToCameraMatrix)}\t{Matrix(inspection.projectionMatrix)}\t{Matrix(live.View)}\t{Matrix(live.Projection)}\t{transforms}\t{loop.Pressure:R}\t{loop.LoopVisible}\t{Tissue.Visible}\t{loop.Blade?.Visible == true}\t{loop.Skin.GetVector("_Blade").w:R}"));
                 }
             }
             finally

@@ -62,8 +62,14 @@ namespace Blackheads.Face
                 case 4:
                     Ovoid(site,part,lip);
                     break;
+                case 5:
+                    Drop(site,part,lip);
+                    break;
                 case 6:
                     Funnel(site,part,lip);
+                    break;
+                case 9:
+                    Filament(site,part,lip);
                     break;
                 default: return;
             }
@@ -157,6 +163,103 @@ namespace Blackheads.Face
                 var color = Color.Lerp(new Color(tone,.69f*tone,.43f*tone,.29f),
                     new Color(.063f,.032f,.024f,.09f),PoreMotion.Ease(.83f,.98f,t));
                 Ring(bottom + t*(float)site.Shape.DepthMeters,a,.86f*a,color);
+            }
+        }
+
+        // Keep a finite contact ring on a cancelled last sample, even when
+        // converting the session's double-precision neck to render vertices.
+        const float MinimumNeckM = .000001f;
+
+        void Drop(SkinSite site, in PartState part, float lip)
+        {
+            var fractions = MassMotion.DropFractions(part,site.Shape);
+            double volume = site.Data.volumeM3;
+            float radius = (float)Math.Pow(3 * volume * fractions.Outside / (4*Math.PI),1d/3);
+            float length = part.Linked ? (float)(site.Data.bridgeLengthM * Math.Pow(part.Path,1d/3)) : 0;
+            float neck = part.Linked ? (float)Math.Sqrt(volume * fractions.Bridge / (Math.PI * length)) : 0;
+            if (part.Linked && part.Neck > 0) neck = Mathf.Max(MinimumNeckM,neck);
+            var baseColor = new Color(.71f,.49f,.25f,.73f);
+            var tipColor = new Color(.94f,.82f,.57f,.9f);
+            Ring(lip,0,0,baseColor);
+            if (part.Linked)
+            {
+                Ring(lip,neck,neck,baseColor);
+                Ring(lip+length,neck,neck,baseColor);
+            }
+            // r²(t) = (a² + (4R² − 3a²)t)(1−t). The integral over height
+            // 2R gives exactly 4πR³/3 outside the cylindrical bridge.
+            int rows = site.LowDetail ? 12 : 24;
+            for (int i = 1; i <= rows; ++i)
+            {
+                float t = .5f * (1 - Mathf.Cos(i * Mathf.PI / rows));
+                float a2 = neck * neck;
+                float r = Mathf.Sqrt((a2 + (4*radius*radius - 3*a2)*t) * (1-t));
+                Ring(lip+length+2*radius*t,r,r,Color.Lerp(baseColor,tipColor,Mathf.Sqrt(t)));
+            }
+        }
+
+        // Circular arc of a given length and end deflection. Restrict its
+        // angle to keep the surface from turning back through its support.
+        static float Rise(float angle)
+        {
+            float half = Mathf.Sin(.5f*angle);
+            return 2*half*half;
+        }
+
+        static float ArcAngle(float length, float lift)
+        {
+            if (lift <= 0 || length <= 0) return 0;
+            float lo = 0, hi = 1.5f;
+            for (int i = 0; i < 18; ++i)
+            {
+                float mid = (lo + hi) * .5f;
+                if (Rise(mid)*length < mid*lift) lo = mid;
+                else hi = mid;
+            }
+            return .5f*(lo+hi);
+        }
+
+        void Filament(SkinSite site, in PartState part, float lip)
+        {
+            var shape = site.Shape;
+            float length = (float)(shape.LengthM * part.Path);
+            float b = (float)shape.BodyRadiusM(part);
+            // RadiusM is recorded only on reaching full flow. Before then
+            // the initial ratio gives the same base with no jump at f=1.
+            float a = part.Path < 1 ? b*(float)shape.BaseRatio :
+                part.Linked ? Mathf.Max(MinimumNeckM,(float)part.NeckRadiusM) : 0;
+            if (length < b)
+            {
+                // A tiny portion starts as a cap, not a wide, paper-thin disk.
+                float scale = Mathf.Pow(length/b,1f/3);
+                a *= scale;
+                b *= scale;
+                length /= scale*scale;
+            }
+            var offset = new Vector3(part.Bend.X,part.Bend.Y,part.Bend.Z);
+            var bend = new Vector3(Vector3.Dot(offset,site.Right),Vector3.Dot(offset,site.Down),0);
+            float shift = bend.magnitude;
+            var along = shift > 0 ? bend/shift : Vector3.right;
+            var across = Vector3.Cross(Vector3.forward,along);
+            float angle = Mathf.Min(ArcAngle(length,shift),.8f*length/b);
+            float curveRadius = angle > 0 ? length/angle : 0;
+            var start = Vector3.forward*lip;
+            var creamy = new Color(.67f,.5f,.29f,.42f);
+            var pale = new Color(.86f,.72f,.49f,.69f);
+            if (a > 0) Section(start,default,default,creamy,true);
+            int rows = site.LowDetail ? 8 : 16;
+            for (int i = 0; i <= 2*rows; ++i)
+            {
+                // Half-length frustum and paraboloid, with denser rings at
+                // the rounded end. Each frame stays normal to the bent axis.
+                float u = (float)i/rows;
+                float t = i <= rows ? .5f*u : 1 - .5f*(2-u)*(2-u);
+                float radius = i <= rows ? Mathf.Lerp(a,b,u) : b*(2-u);
+                float turn = t*angle;
+                float forward = angle > 0 ? curveRadius*Mathf.Sin(turn) : length*t;
+                var centre = start + along*(curveRadius*Rise(turn)) + Vector3.forward*forward;
+                var normal = along*Mathf.Cos(turn) - Vector3.forward*Mathf.Sin(turn);
+                Section(centre,normal*radius,across*radius,Color.Lerp(creamy,pale,t),radius == 0);
             }
         }
     }

@@ -31,7 +31,7 @@ namespace Blackheads.Gestures
         private SpatulaSample(int[] empty) : this() => Ids = empty;
     }
 
-    internal sealed class SpatulaStroke
+    internal sealed partial class SpatulaStroke
     {
         // The edge is a straight 3 mm strip. No rounded caps or reach beyond the stroke.
         internal const float HalfWidth = .0015f;

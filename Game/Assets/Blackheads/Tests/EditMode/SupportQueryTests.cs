@@ -233,6 +233,21 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void SpatiallyInterleavedBlockersKeepOriginalFaceOrder()
+        {
+            var vertices = new System.Collections.Generic.List<Vector3>();
+            for (int i = 0; i < 80; i++)
+            {
+                float x = i == 17 ? 2 : i == 75 ? -3 : (i%2 == 0 ? 1 : -1)*(13+i*.1f);
+                vertices.Add(M(x,-3,-1));
+                vertices.Add(M(x,-2.95f,-1));
+                vertices.Add(M(x+.05f,-3,-1));
+            }
+            Build(vertices.ToArray());
+            Reject(Check(Area()), "occluded", 19);
+        }
+
+        [Test]
         public void FootprintMustFitViewportAndStayOnRestWithFiniteLocalGaps()
         {
             var lifted = new[] { new[] { M(-2,-2,-.25f) } };

@@ -92,6 +92,7 @@ namespace Blackheads.Gestures
                 RampSeconds = Number(d.RampSeconds), RampElapsed = Number(d.RampElapsed),
                 JawOpeningMeters = Number(d.JawOpeningMeters),
                 IntervalSeconds = Number(d.IntervalSeconds), DistanceAfterBM = Number(d.DistanceAfterBM),
+                MeasuredRate = Number(d.MeasuredRate),
                 Bend = d.Bend.HasValue ? XYZ(d.Bend.Value) : null, hasBend = d.Bend.HasValue, hasMount = sample.Mount.HasValue,
                 Valid = d.Valid, FreeCorner = d.FreeCorner, centerCrossed = d.CenterCrossed,
                 edgeReachable = d.EdgeReachable, Mount = sample.Mount.HasValue ? new Seat(sample.Mount.Value) : null
@@ -250,6 +251,7 @@ namespace Blackheads.Gestures
         {
             public string tool, action, reason;
             public double inputAt, P, T, C, DistanceM, RampSeconds, RampElapsed, JawOpeningMeters, IntervalSeconds, DistanceAfterBM;
+            public double MeasuredRate;
             public bool Valid, centerCrossed, edgeReachable, FreeCorner, hasBend, hasMount;
             public float[] Bend;
             public Seat Mount;

@@ -117,6 +117,7 @@ namespace Blackheads.Gestures
         private readonly SessionTarget[] definitions;
         internal bool HasDefinitions => definitions != null;
         private readonly Target[] targets;
+        internal readonly float[] SiteRadiiM;
         public int Count => targets.Length;
         public Target this[int index] => targets[index];
 
@@ -130,11 +131,12 @@ namespace Blackheads.Gestures
         }
 
         internal NoseLayout(Mesh mesh, Surface surface, Binding[] entries, string generatorSeed,
-            SurfacePackage support = null, SessionTarget[] definitions = null)
+            SurfacePackage support = null, SessionTarget[] definitions = null, float[] siteRadiiM = null)
         {
             rest = mesh;
             Support = support;
             this.definitions = definitions;
+            SiteRadiiM = siteRadiiM;
             if (int.TryParse(generatorSeed, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value))
                 seed = value;
             targets = new Target[entries.Length];
@@ -150,7 +152,7 @@ namespace Blackheads.Gestures
 
         internal NoseLayout WithPlacements(Placement[] active, SessionTarget[] approved) =>
             new NoseLayout(rest, Support.Geometry, Array.ConvertAll(active, site => site.Binding),
-                seed?.ToString(CultureInfo.InvariantCulture), Support, approved);
+                seed?.ToString(CultureInfo.InvariantCulture), Support, approved, Array.ConvertAll(active, site => site.RadiusM));
 
         // Same rules as FaceBinding.Pick. The caller supplies the rest collider and a world ray.
         public bool TryPick(MeshCollider collider, Ray ray, float radiusMeters, out Target target)

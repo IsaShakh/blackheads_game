@@ -23,6 +23,11 @@ namespace Blackheads.Gestures
         ToolPath path;
         LoopSession loop;
         TissueStroke tissue;
+        SpatulaStroke blade;
+        AudioSource slide;
+        float slideForce;
+        public Func<PartState, Shape, Vector3, BladeSection> BladeProfile { get; set; }
+        public Func<PartKey, Mount?> BladeCarrier { get; set; }
         TissueRustle rustle;
         float tissueTravel, tissueSeconds;
         Vector2 offset;
@@ -71,6 +76,9 @@ namespace Blackheads.Gestures
             SetHandler(ToolCode.Loop, new LoopContact(input, rest, camera));
             tissue = new TissueStroke(loop, rest, camera, input, support, package.Geometry);
             SetHandler(ToolCode.Tissue, tissue);
+            blade = new SpatulaStroke(character, rest, camera, input, this, support);
+            SetHandler(ToolCode.Spatula, blade);
+            loop.AudioStopped += SilenceBlade;
             loop.AudioStopped += SilenceTissue;
             RecordZone(character.ActiveZoneId);
         }
@@ -211,11 +219,13 @@ namespace Blackheads.Gestures
         {
             if (!input || advancing) return;
             advancing = true;
+            slideForce = 0;
             tissueTravel = tissueSeconds = 0;
             try
             {
                 Advance(activeSeconds);
                 if (tissue != null) Friction();
+                if (blade != null) Slide();
             }
             finally
             {
@@ -275,6 +285,16 @@ namespace Blackheads.Gestures
                 Process(new Knot(stroke.Tool, stroke.View, new[] { touch }, new[] { point }, activeSeconds,
                     Phase.Moved, measuredAt:measured), preview:true);
                 Commit(activeSeconds, false);
+            }
+            // Measure the full physical stroke once. Only publish the prefix up to this frame.
+            if (queue.Count > 0 && held is Knot edge && edge.Tool == ToolCode.Spatula &&
+                handlers[edge.Tool] == blade && (queue[0].HasTravel || queue[0].Phase == Phase.Ended) &&
+                activeSeconds > through && !SameStamp(activeSeconds, through) && !SameStamp(activeSeconds, queue[0].At))
+            {
+                blade.Preview(edge, queue[0], through);
+                Commit(activeSeconds, false);
+                path.HoldThrough(activeSeconds);
+                return;
             }
             // During replay, motion already recorded beyond this presentation frame is
             // not a hold. Keep the physical endpoints and visit each subdivision just once.
@@ -387,9 +407,12 @@ namespace Blackheads.Gestures
         void Commit(double at, bool cancel)
         {
             int mounted = Current.Mounts.Count;
+            int transitions = loop.Transitions.Count;
             tissue?.Submit(TissueCarrier, closed ? through : -1);
+            blade?.Submit(at, closed ? through : -1);
             if (!probe) loop.Timeline.Flush(at, cancel ? at : null);
             tissue?.Publish(poses, mounted);
+            blade?.Publish(poses, transitions);
             if (cancel || input.Router.SelectedTool != ToolKind.Tissue || input.Router.Mode != GestureMode.Tool)
                 tissue?.StopFlip();
             else if (poses.Count == 0 && tissue?.Flip(at) is ToolPose flip) poses.Add(flip);
@@ -399,6 +422,12 @@ namespace Blackheads.Gestures
             {
                 var published = pose.Tool == ToolCode.Loop && !probe && handlers[pose.Tool] is LoopContact contact
                     ? contact.Committed(pose, Current) : pose;
+                if (published.Tool == ToolCode.Spatula && blade != null)
+                {
+                    if (!published.Valid) slideForce = 0;
+                    else if (published.Blade is SpatulaSample sample && sample.Speed > 0)
+                        slideForce = sample.Force;
+                }
                 LastPose = published;
                 Posed?.Invoke(published);
             }
@@ -416,6 +445,28 @@ namespace Blackheads.Gestures
                 rustle = voice.AddComponent<TissueRustle>();
             }
             rustle.Tick(tissueTravel, tissueSeconds, loop.SoundEnabled);
+        }
+
+        void Slide()
+        {
+            if (slideForce <= 0 || !loop.SoundEnabled || input.Router.SelectedTool != ToolKind.Spatula ||
+                input.Router.Mode != GestureMode.Tool || unbindRequested) { SilenceBlade(); return; }
+            if (!slide)
+            {
+                var voice = new GameObject("Blade slide");
+                voice.transform.SetParent(transform, false);
+                slide = voice.AddComponent<AudioSource>();
+                SpatulaInput.PrepareSlide(slide);
+            }
+            SpatulaInput.PlaySlide(slide, slideForce);
+        }
+
+        void SilenceBlade()
+        {
+            slideForce = 0;
+            if (!slide || slide.volume == 0) return;
+            slide.volume = 0;
+            slide.Stop();
         }
 
         void SilenceTissue()
@@ -469,6 +520,17 @@ namespace Blackheads.Gestures
             input.RemoveToolChoices();
             if (restoreMerging) InputSystem.settings.disableRedundantEventsMerging = false;
             handlers.Clear();
+            loop.AudioStopped -= SilenceBlade;
+            SilenceBlade();
+            if (slide)
+            {
+                Destroy(slide.clip);
+                Destroy(slide.gameObject);
+                slide = null;
+            }
+            blade = null;
+            BladeProfile = null;
+            BladeCarrier = null;
             loop.AudioStopped -= SilenceTissue;
             SilenceTissue();
             tissue = null;

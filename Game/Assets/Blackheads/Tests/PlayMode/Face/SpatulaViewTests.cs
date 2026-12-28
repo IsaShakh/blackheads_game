@@ -26,6 +26,7 @@ namespace Blackheads.Tests
         public IEnumerator Load()
         {
             LoopView.EditorLaunchForNextLoad = true;
+            LoopView.EditorFaceForNextLoad = true;
             yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/Blackheads/Scenes/Nose.unity",
                 new LoadSceneParameters(LoadSceneMode.Single));
             yield return null;

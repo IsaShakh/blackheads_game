@@ -614,6 +614,60 @@ namespace Blackheads.Tests
             Assert.That(poses.Count(p => p.Key?.Id == 4), Is.EqualTo(1));
         }
 
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void PreviewCannotBeatCancellationOnTheSameK3Stamp(bool split)
+        {
+            Open(Site(9,Plug,-2), Site(10,Plug,2));
+            Send(Phase.Began,.1,-6);
+            Send(Phase.Moved,.1+.2,2);
+            router.Handle(2,Phase.Began,Vector2.zero,.1+.2,true);
+            driver.AdvanceTo(.2);
+            if (split) driver.AdvanceTo(.3);
+            driver.AdvanceTo(.31);
+            CollectionAssert.AreEqual(new[] { 9 }, Tray);
+            CollectionAssert.AreEqual(new[] { 9 }, poses.Where(p => p.Valid).SelectMany(p => p.Blade.Value.Ids));
+            Assert.That(Session.Transitions.All(t => t.Key.Id == 9), Is.True);
+        }
+
+        [Test]
+        public void ProfileCanExposeAWiderHookThanItsPlacement()
+        {
+            Open(Site(4,Deep));
+            Raise();
+            driver.BladeProfile = (_,_,_) => new BladeSection(.0008f,.0004f,.0004f,default);
+            Pass(-2,2,1.1);
+            Assert.That(Tray, Is.EqualTo(new[] { 4 }));
+            Assert.That(Session.Transitions.First(t => t.Event == EventKind.Collected).At,
+                Is.EqualTo(1.124).Within(1e-6));
+        }
+
+        [Test]
+        public void EntireActivePortionContributesOutsideItsPlacement()
+        {
+            Open(Site(4,Shape.Filament(.001,.0008,.1,.02,.1,.4)));
+            Pass(-2,2);
+            Assert.That(Part(4).Path, Is.EqualTo(.032*(.5-.1)/.9/.02).Within(.0001));
+        }
+
+        [TestCase(7.1f, true)]
+        [TestCase(3, false)]
+        public void OnlyTheTurnCrossesTheMask(float y, bool broken)
+        {
+            // The excluded texel at x = 0..0.2, y = 6.1..6.15 lies in the
+            // quarter-turn sector. Neither straight sweep touches it.
+            Open(Site(4,Plug,-5));
+            Send(Phase.Began,.01,-3,y);
+            Send(Phase.Moved,.05,-.9f,y);
+            Send(Phase.Moved,.09,-.9f,y+1);
+            driver.AdvanceTo(.09);
+            Assert.That(poses.Any(p => !p.Valid && p.At <= .05), Is.False);
+            Assert.That(poses.Any(p => !p.Valid && p.At > .05), Is.EqualTo(broken));
+            Assert.That(poses.Last().Valid, Is.True);
+            Assert.That(Tray, Is.Empty);
+        }
+
     }
 }
 #endif

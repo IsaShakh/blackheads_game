@@ -177,9 +177,9 @@ namespace Blackheads.Gestures
         }
 
         internal void Revoke(int id, double at) => path.Revoke(id, at);
-        internal void CompletePrefix(int id, Vector2 px, double at, bool ui)
+        internal void CompletePrefix(int id, Vector2 px, double at, bool ui, Phase phase)
         {
-            if (!Changed && !Stale(at)) path.CompletePrefix(id, px, at, ui);
+            if (!Changed && !Stale(at)) path.CompletePrefix(id,px,at,ui,phase);
         }
         internal void Cancel(double at) => path.Cancel(at);
         internal void Drain() => AdvanceTo(Math.Max(Now, input.Router.ContactTime));

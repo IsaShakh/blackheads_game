@@ -187,22 +187,36 @@ namespace Blackheads.Session
         public void ContinueLoop(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Loop);
         public void ContinueVacuum(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Vacuum);
 
+        // A second grip is only admissible if the old one will still be linked
+        // when it leaves the aperture. Use K3's exact rounding and loss priority.
+        public bool VacuumFinishesBefore(double from, in Drive travel, double loss) =>
+            ProjectLoad(from,travel,ToolCode.Vacuum,out var projected) >= 0 && projected.Due < Stamp(loss);
+
         void ContinueLoad(double from, in Drive travel, ToolCode tool)
         {
+            int index = ProjectLoad(from,travel,tool,out var next);
+            if (index < 0) return;
+            holds[index] = next;
+            if (DriveRecorded != null) Trace(next.Start,ActiveSeconds,false);
+        }
+
+        int ProjectLoad(double from, in Drive travel, ToolCode tool, out Hold projected)
+        {
+            projected = default;
             if (stopped || flushing || Stamp(from) != closed || travel.Tool != tool ||
                 !travel.Valid || travel.Action != ActionKind.Load ||
-                !session.Ledger.TryRead(travel.Key, out var part)) return;
+                !session.Ledger.TryRead(travel.Key, out var part)) return -1;
             for (int i = 0; i < holds.Count; i++)
             {
                 var old = holds[i].Start.Input;
                 if (old.Tool != tool || !old.Key.Equals(travel.Key)) continue;
                 var next = new Sample(closed, from, travel, holds[i].Start.Mount);
                 var shape = session.ShapeFor(travel.Key.Id);
-                if (LoadError(part, next, shape) != "") return;
-                holds[i] = new Hold(next, part, shape);
-                if (DriveRecorded != null) Trace(next, ActiveSeconds, false);
-                return;
+                if (LoadError(part, next, shape) != "") return -1;
+                projected = new Hold(next,part,shape);
+                return i;
             }
+            return -1;
         }
 
         public void Flush(double through, double? cancelAt = null)

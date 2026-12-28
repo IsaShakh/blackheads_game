@@ -22,6 +22,7 @@ namespace Blackheads.Gestures
         Mount? mount;
         Vector3? waitAt;
         Vector2 lastPixel;
+        Vector3 lastMouth;
         float lastApplied;
 
         public Func<PartKey, Mount?> Carrier { get; set; }
@@ -253,7 +254,8 @@ namespace Blackheads.Gestures
         public void Process(in ToolSpan span, ToolFrame output)
         {
             var phase = span.Current[0].Phase;
-            if (phase == Phase.Began)
+            // Same-stamp Began + Moved is represented by the last sample.
+            if (phase == Phase.Began || span.Previous.Length == 0)
             {
                 ring = null;
                 waitAt = null;
@@ -275,6 +277,18 @@ namespace Blackheads.Gestures
             if (next != null && !Waiting(anchor,next)) waitAt = null;
             Vector3 mouth = default;
             selected = next != null && !waitAt.HasValue ? Pick(next,old,out applied,out mouth) : null;
+            bool changed = !Nullable.Equals(old,selected);
+            if (old.HasValue && !same) Travel(span,old.Value,changed,applied,output);
+            bool finishing = output.LostAt is double loss && output.Travel is Drive travel &&
+                character.Loop.Timeline.VacuumFinishesBefore(span.From,travel,loss);
+            if (finishing)
+            {
+                // Keep the accepted key and its guide for presentation. Do not
+                // reserve a seat or start an invisible hold for the next part.
+                selected = null;
+                applied = 0;
+                mouth = lastMouth;
+            }
             if (selected is PartKey key && !Nullable.Equals(old,selected))
             {
                 mount = Carrier == null ? new Mount(key,0,default,System.Numerics.Quaternion.Identity) : Carrier(key);
@@ -287,8 +301,6 @@ namespace Blackheads.Gestures
                 }
             }
 
-            bool changed = !Nullable.Equals(old,selected);
-            if (old.HasValue && !same) Travel(span,old.Value,changed,applied,output);
             if (!old.HasValue && selected.HasValue && !same && ring != null &&
                 phase != Phase.Began && span.To > span.From) Enter(span,selected.Value,applied,anchor,output);
             lastApplied = applied;
@@ -300,6 +312,7 @@ namespace Blackheads.Gestures
                 output.Mounts = new[] { mount.Value };
             }
             lastPixel = px;
+            lastMouth = mouth;
             ring = next;
             if (next == null)
             {
@@ -308,10 +321,11 @@ namespace Blackheads.Gestures
                     null,default,default,default,null,null,0,0,false) };
                 return;
             }
-            output.Poses = new[] { new ToolPose(character.Loop.Current.Run,span.To,ToolCode.Vacuum,selected,
-                next.Center.Position,next.Center.Normal,next.Axis,selected.HasValue ? Path(next,mouth) : next.Points,
+            var displayed = finishing ? old : selected;
+            output.Poses = new[] { new ToolPose(character.Loop.Current.Run,span.To,ToolCode.Vacuum,displayed,
+                next.Center.Position,next.Center.Normal,next.Axis,displayed.HasValue ? Path(next,mouth) : next.Points,
                 new[] { next.Seal,next.Suction,next.Suction>0 ? applied/next.Suction : 0,0f,0f,(float)next.Mask },0,
-                selected.HasValue ? mount.Value.CarrierId : 0,true) };
+                displayed.HasValue ? mount.Value.CarrierId : 0,true) };
         }
 
         internal void Committed(List<ToolPose> poses, int first, bool stopped)

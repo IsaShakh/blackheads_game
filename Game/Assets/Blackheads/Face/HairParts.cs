@@ -564,7 +564,8 @@ namespace Blackheads.Face
             float arc = y*(3-4*y*y);
             float crease = x*(4*x*x-3)*2*x*y;
             float tilt = .48f*x - .29f*y + .37f*arc - .26f*crease;
-            float lip = .704f + .018f*tilt;
+            float gather = Mathf.Sin(4.5f*x + 3.4f*y - .8f);
+            float lip = .704f + .018f*tilt + .009f*gather;
             float s = Mathf.Sin(.5f*Mathf.PI*Mathf.Clamp01(u/lip));
             float level = s*s;
             float path = (float)part.Path;
@@ -581,7 +582,9 @@ namespace Blackheads.Face
             float empty = s*(.57f+.38f*level);
             float lining = .5f*(float)data.mouthDiameterM*Mathf.Lerp(empty,expanded,fill);
             float roll = PoreMotion.Ease(lip-.094f,1,u);
-            lining *= 1 + s*(.026f*tilt + .018f*crease + .011f*arc);
+            // The broad body smooths the shallow folds around the opening.
+            float wrinkle = .04f*gather*(1-fill*(1-cap));
+            lining *= 1 + s*(.026f*tilt + .018f*crease + .011f*arc + level*wrinkle);
             float r = Mathf.Lerp(lining,radius,roll);
 
             float crest = PoreMotion.Ease(lip-.154f,lip+.038f,u)

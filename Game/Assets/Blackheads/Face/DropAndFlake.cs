@@ -194,14 +194,21 @@ namespace Blackheads.Face
                 p.z += .063f*p.y;
                 points[first+j] = p;
 
-                float layer = t + .022f*d.x + .031f*d.y*d.x;
-                float light = .51f + .22f*Mathf.Cos(39*layer + d.y)
-                    + .16f*Mathf.Sin(20*t - 3*d.x) + .11f*Mathf.Sin(68*layer + 1);
-                var wax = Color.Lerp(new Color(.48f,.293f,.155f,.18f),
-                    new Color(.87f,.715f,.456f,.35f),light);
+                // Long, gently twisting streaks interrupt the short keratin
+                // layers. Oxidation follows their edges partway down the side.
+                float streak = Mathf.Sin(6.7f*d.x - 2.5f*d.y + 2.2f*t);
+                float seam = Mathf.Cos(3.1f*d.x + 4.8f*d.y - 1.4f*t);
+                float layer = t + .035f*d.x - .058f*d.x*d.y + .023f*streak;
+                float light = .45f + .14f*streak + .12f*seam
+                    + .108f*Mathf.Cos(27*layer + 8*t*t + 1.8f*d.y)
+                    + .078f*Mathf.Sin(53*layer - 3*d.x);
+                var wax = Color.Lerp(new Color(.415f,.235f,.122f,.16f),
+                    new Color(.82f,.654f,.41f,.29f),light);
                 var oxide = Color.Lerp(new Color(.031f,.014f,.009f,.055f),
                     new Color(.124f,.065f,.038f,.125f),light);
-                colors[first+j] = Color.Lerp(wax,oxide,PoreMotion.Ease(.832f,.957f,layer+.016f*d.y));
+                float edge = t + .047f*seam - .036f*streak + .021f*d.x
+                    + .026f*Mathf.Sin(7*d.y + 4*d.x);
+                colors[first+j] = Color.Lerp(wax,oxide,PoreMotion.Ease(.72f,.932f,edge));
             }
         }
 

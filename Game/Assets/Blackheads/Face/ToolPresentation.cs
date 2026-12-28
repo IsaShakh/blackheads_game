@@ -95,6 +95,11 @@ namespace Blackheads.Face
 
         void ConnectTools()
         {
+            // Unbind inside Posed completes after the entire batch. TickTools retries
+            // with the latest session when the old driver has released the router.
+            if (driver.Current != null || !driver.isActiveAndEnabled) return;
+            // Finger timestamps from the previous clock could otherwise suppress a release.
+            input.Router.Reset();
             driver.Bind(input,Character,surface,view,Layout.Support);
             if (correction.HasValue) driver.SetCorrection(correction.Value,gain);
             driver.Posed += Present;
@@ -116,7 +121,7 @@ namespace Blackheads.Face
         void Present(ToolPose pose)
         {
             // GestureInput may drain the last cancellation after the scene camera is gone.
-            if (!view || !surface || !connected) return;
+            if (!view || !surface || !connected || pose.Run != Session.Current.Run) return;
             Presentation.View = driver.View;
             Presentation.Apply(pose,driver.Current);
         }
@@ -154,6 +159,7 @@ namespace Blackheads.Face
 
         void TickTools(float seconds)
         {
+            UpdateProfileControls();
             if (!driver || !driver.isActiveAndEnabled)
             {
                 if (Presentation.LastPose.HasValue) Presentation.Hide();
@@ -164,6 +170,7 @@ namespace Blackheads.Face
                 Presentation.Hide();
                 ConnectTools();
             }
+            if (driver.Current?.Run != Session.Current.Run) return;
             if (orbit.Zone != Character.ActiveZoneId) SelectZone(Character.ActiveZoneId);
             if (input.Router.Mode == GestureMode.Camera) orbit.Move(seconds);
             else orbit.Stop();
@@ -180,12 +187,31 @@ namespace Blackheads.Face
         }
 
         Text errorLabel, zoneLabel;
+        Transform diagnosticPanel;
+
+        void UpdateProfileControls()
+        {
+            bool expanded = diagnosticPanel && diagnosticPanel.gameObject.activeInHierarchy;
+            if (zoneLabel)
+            {
+                var panel = zoneLabel.transform.parent.gameObject;
+                bool visible = connected && !expanded;
+                if (panel.activeSelf != visible) panel.SetActive(visible);
+            }
+            if (errorLabel && ProfileError != null)
+            {
+                var rect = (RectTransform)errorLabel.transform.parent;
+                rect.anchoredPosition = new Vector2(0,expanded ? -242 : -64);
+            }
+        }
+
         bool Refuse(int id,string reason)
         {
             ProfileError = $"ID {id} · {reason}";
             if (!errorLabel) errorLabel = Panel("Profile Error",0,-64,358,68);
             errorLabel.transform.parent.gameObject.SetActive(true);
             errorLabel.text = "Профиль не загружен\n"+ProfileError;
+            UpdateProfileControls();
             return false;
         }
 
@@ -194,10 +220,12 @@ namespace Blackheads.Face
             if (!zoneLabel)
             {
                 zoneLabel = Panel("Face Zones",-58,-10,242,44);
+                var diagnostics = input.GetComponentInChildren<LoopDiagnostics>();
+                if (diagnostics) diagnosticPanel = diagnostics.transform.Find("Diagnostics Panel");
                 Arrow(-1,"<");
                 Arrow(1,">");
             }
-            zoneLabel.transform.parent.gameObject.SetActive(connected);
+            UpdateProfileControls();
             zoneLabel.text = orbit.Zone switch
             {
                 "nose" => "Нос", "left-cheek" => "Левая щека", "right-cheek" => "Правая щека",

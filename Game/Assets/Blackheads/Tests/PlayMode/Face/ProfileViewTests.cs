@@ -360,6 +360,82 @@ namespace Blackheads.Tests
             Assert.IsFalse(replacement.LoopVisible);
         }
 
+        [Test]
+        public void RestartWhileHeldAcceptsTheFirstNewFingerOnTheNewClock()
+        {
+            Router.SetMode(GestureMode.Tool);
+            loop.SetCorrection(Vector2.zero,1);
+            Router.Handle(1,Phase.Began,Center,10);
+            driver.AdvanceTo(10);
+            Assert.IsTrue(driver.LastPose?.Valid);
+            var run = driver.Current.Run;
+            loop.RestartSession();
+            Assert.AreNotEqual(run,driver.Current.Run);
+            Router.Handle(1,Phase.Ended,Center,.1);
+            Router.Handle(2,Phase.Began,Center,.2);
+            driver.AdvanceTo(.2);
+            Assert.IsTrue(driver.LastPose?.Valid);
+            Assert.AreEqual(driver.Current.Run,loop.Presentation.LastPose.Value.Run);
+            Router.Handle(2,Phase.Ended,Center,.3);
+            driver.AdvanceTo(.3);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ReconnectFromPoseWaitsForTheDriverToFinishPublishing(bool restart)
+        {
+            var session = loop.Session;
+            Router.SetMode(GestureMode.Tool);
+            loop.SetCorrection(Vector2.zero,1);
+            int requests = 0;
+            driver.Posed += OnPose;
+            void OnPose(ToolPose pose)
+            {
+                driver.Posed -= OnPose;
+                requests++;
+                if (restart) loop.RestartSession();
+                else { loop.enabled = false; loop.enabled = true; }
+            }
+            Send(1,Phase.Began,Center);
+            driver.AdvanceTo(time);
+            loop.Tick(1f/30);
+            Assert.AreEqual(1,requests);
+            Assert.AreEqual(restart,loop.Session != session);
+            Assert.AreSame(loop.Session.Current,driver.Current);
+            Assert.AreSame(driver.Current,loop.Presentation.Current);
+            Assert.IsFalse(loop.LoopVisible);
+            Assert.IsNull(loop.Presentation.LastPose);
+            Assert.AreEqual(1,input.GetComponentsInChildren<VacuumInput>().Length);
+            Send(1,Phase.Ended,Center);
+            Send(2,Phase.Began,Center);
+            driver.AdvanceTo(time);
+            loop.Tick(1f/30);
+            Assert.IsTrue(loop.LoopVisible);
+            Assert.AreEqual(driver.Current.Run,loop.Presentation.LastPose.Value.Run);
+            Send(2,Phase.Ended,Center);
+            driver.AdvanceTo(time);
+        }
+
+        [Test]
+        public void DiagnosticsRemainReadableAndZoneButtonsReturnAfterClosing()
+        {
+            var diagnostics = input.GetComponentInChildren<LoopDiagnostics>();
+            var zones = diagnostics.transform.parent.Find("Face Zones").gameObject;
+            var panel = diagnostics.transform.Find("Diagnostics Panel").gameObject;
+            Assert.IsTrue(zones.activeInHierarchy);
+            diagnostics.SendMessage("Toggle");
+            loop.Tick(1f/30);
+            Assert.IsTrue(panel.activeInHierarchy);
+            Assert.IsFalse(zones.activeInHierarchy,"Zone controls obscure mode and FPS");
+            diagnostics.SendMessage("Toggle");
+            loop.Tick(1f/30);
+            Assert.IsTrue(zones.activeInHierarchy);
+            zones.transform.Find("Next Zone").GetComponent<Button>().onClick.Invoke();
+            Assert.AreEqual("left-cheek",loop.Character.ActiveZoneId);
+            zones.transform.Find("Previous Zone").GetComponent<Button>().onClick.Invoke();
+            Assert.AreEqual("nose",loop.Character.ActiveZoneId);
+        }
+
         void Send(int id,Phase phase,Vector2 pixel) => Router.Handle(id,phase,pixel,time+=.03);
         void Drag(Vector2 delta)
         {

@@ -14,6 +14,7 @@ namespace Blackheads.Face
     {
         const int Carrier = (int)ToolCode.Tissue;
         const double Capture = .083;
+        const float LayerGapMm = .035f;
         readonly LoopView loop;
         readonly TissueSheet sheet;
         readonly Dictionary<PartKey,Pose> proposals = new();
@@ -31,6 +32,7 @@ namespace Blackheads.Face
             public Vector3 pivot;
             public Vector2 uv;
             public float radius;
+            public Mesh mesh;
         }
 
         internal TissueMounts(LoopView loop,TissueSheet sheet,long run)
@@ -195,7 +197,7 @@ namespace Blackheads.Face
                 {
                     if (Vector2.Distance(uv,slots[k].uv) >= r+slots[k].radius) continue;
                     var lower = job.plugs[k];
-                    plug.depth = Mathf.Max(plug.depth,lower.depth+lower.thickness+.035f);
+                    plug.depth = Mathf.Max(plug.depth,lower.depth+lower.thickness+LayerGapMm);
                     layer++;
                 }
                 // Fan successive silhouettes about their *same* fibre.
@@ -213,10 +215,50 @@ namespace Blackheads.Face
                     break;
                 }
                 job.plugs[j] = plug;
-                slots[j] = new Slot { key = mount.Key, rotation = local, pivot = pivot, uv = uv, radius = r };
+                slots[j] = new Slot { key = mount.Key, rotation = local, pivot = pivot, uv = uv, radius = r,
+                    mesh = body.Mesh };
                 return true;
             }
             return false;
+        }
+
+        Pose Solved(int index)
+        {
+            var plug = sheet.job.plugs[index];
+            var slot = slots[index];
+            var rotation = (Quaternion)plug.rotation;
+            return new Pose(((Vector3)plug.position-rotation*slot.pivot)*.001f,rotation*slot.rotation);
+        }
+
+        // The drape reserves thickness before it pitches the lowest body.
+        // At a shared fibre, measure the resulting full F3 meshes along its
+        // actual normal, in slot order independent of renderer traversal.
+        Pose Stack(int index)
+        {
+            var plug = sheet.job.plugs[index];
+            var pose = Solved(index);
+            if (plug.depth == 0 || plug.blend < 1) return pose;
+            var origin = sheet.Resolve(plug.anchor,out var normal);
+            float top = float.NegativeInfinity;
+            for (int i = 0; i <= index; ++i)
+            {
+                if (slots[i].uv != slots[index].uv || sheet.job.plugs[i].blend < 1) continue;
+                var placed = i == index ? pose : Solved(i);
+                var axis = Quaternion.Inverse(placed.rotation)*normal;
+                slots[i].mesh.GetVertices(vertices);
+                float low = float.PositiveInfinity, high = float.NegativeInfinity;
+                foreach (var vertex in vertices)
+                {
+                    float h = Vector3.Dot(axis,vertex);
+                    low = Mathf.Min(low,h);
+                    high = Mathf.Max(high,h);
+                }
+                float height = Vector3.Dot(placed.position-origin,normal);
+                float lift = Mathf.Max(0,top+LayerGapMm*.001f-(height+low));
+                if (i == index) pose.position += normal*lift;
+                top = height+high+lift;
+            }
+            return pose;
         }
 
         internal Pose? Resolve(in Mount mount)
@@ -224,11 +266,7 @@ namespace Blackheads.Face
             if (mount.CarrierId != Carrier || mount.Key.Run != Run || (uint)mount.Slot >= slots.Length) return null;
             var slot = slots[mount.Slot];
             var plug = sheet.job.plugs[mount.Slot];
-            if (slot.key.Equals(mount.Key) && plug.blend > 0)
-            {
-                var rotation = (Quaternion)plug.rotation;
-                return new Pose(((Vector3)plug.position-rotation*slot.pivot)*.001f,rotation*slot.rotation);
-            }
+            if (slot.key.Equals(mount.Key) && plug.blend > 0) return Stack(mount.Slot);
             foreach (var item in pending)
                 if (mount.Key.Equals(item.key)) return item.start;
             return null;

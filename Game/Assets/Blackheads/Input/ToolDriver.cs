@@ -25,7 +25,7 @@ namespace Blackheads.Gestures
         Vector2 offset;
         float gain = 1;
         double through, watermark;
-        bool closed;
+        bool closed, advancing, unbindRequested, disconnecting;
         ViewSample? recorded;
         Knot? held;
         bool probe, restoreMerging;
@@ -38,6 +38,7 @@ namespace Blackheads.Gestures
             head.localToWorldMatrix, cameraView.pixelRect, Screen.safeArea, Screen.dpi, offset, gain);
 
         internal double Now => Math.Max(through, input.ActiveTime);
+        internal bool InViewport(Vector2 px) => cameraView && cameraView.pixelRect.Contains(px) && Screen.safeArea.Contains(px);
         internal bool Routes(ToolKind kind) => !probe || kind is not (ToolKind.Loop or ToolKind.Tissue);
 
         public static ToolCode Code(ToolKind kind) => kind switch
@@ -85,6 +86,7 @@ namespace Blackheads.Gestures
             cameraView = camera;
             loop = session;
             through = Math.Max(loop.Timeline.ActiveSeconds, loop.Current.At);
+            input.ClearPresses();
             input.StartClock(through);
             closed = through > 0;
             watermark = through;
@@ -150,7 +152,8 @@ namespace Blackheads.Gestures
         public void HistoryLost(double at)
         {
             Record("gap", at);
-            input.Router.Cancel(through);
+            input.ClearPresses();
+            input.Router.Reset(through);
             AdvanceTo(at);
         }
 
@@ -178,7 +181,22 @@ namespace Blackheads.Gestures
 
         public void AdvanceTo(double activeSeconds)
         {
-            if (!input) return;
+            if (!input || advancing) return;
+            advancing = true;
+            try { Advance(activeSeconds); }
+            finally
+            {
+                advancing = false;
+                if (unbindRequested)
+                {
+                    unbindRequested = false;
+                    Unbind();
+                }
+            }
+        }
+
+        void Advance(double activeSeconds)
+        {
             if (!double.IsFinite(activeSeconds) || activeSeconds < through) throw new ArgumentOutOfRangeException();
             if (path.Active && Changed) input.Router.Cancel(activeSeconds);
 
@@ -289,7 +307,21 @@ namespace Blackheads.Gestures
 
         public void Unbind()
         {
-            if (!input) return;
+            if (!input || disconnecting) return;
+            // GroupCommitted and Posed may retire the view while this very batch is being published.
+            if (advancing)
+            {
+                unbindRequested = true;
+                return;
+            }
+            disconnecting = true;
+            try { Disconnect(); }
+            finally { disconnecting = false; }
+        }
+
+        void Disconnect()
+        {
+            input.ClearPresses();
             if (Routes(input.Router.SelectedTool)) input.Router.Cancel(Now);
             bool stopping = path.Pending.Exists(k => k.Phase == Phase.Canceled);
             Drain();

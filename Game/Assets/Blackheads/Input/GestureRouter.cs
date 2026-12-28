@@ -15,6 +15,7 @@ namespace Blackheads.Gestures
 
         private const double MaxTapTime = 0.3;
         private readonly HashSet<int> held = new();
+        private readonly Dictionary<int, double> began = new();
         private readonly HashSet<int> passiveUi = new();
         private readonly float tapRadius;
         private State state;
@@ -84,19 +85,26 @@ namespace Blackheads.Gestures
         internal void Reset(double at)
         {
             held.Clear();
+            began.Clear();
             passiveUi.Clear();
             Cancel(at);
         }
 
         // Diagnostics do not interrupt a gesture, but cannot bypass a pending release.
-        internal void BeginPassiveTouch(int id)
+        internal bool PredatesCapture(int id, double at) => began.TryGetValue(id, out double startAt) && at < startAt;
+
+        internal void BeginPassiveTouch(int id, double time)
         {
+            began[id] = time;
             if (state == State.WaitForRelease) held.Add(id);
             else passiveUi.Add(id);
         }
 
         public void Handle(int id, Phase phase, Vector2 position, double time, bool overUi = false)
         {
+            if (PredatesCapture(id, time)) return;
+            if (phase is Phase.Ended or Phase.Canceled) began.Remove(id);
+            if (Driver && !Routed && Mode == GestureMode.Tool && !Driver.InViewport(position)) overUi = true;
             ContactTime = time;
             if (phase == Phase.Canceled) Driver?.Revoke(id, time);
             if (held.Contains(id) && phase is Phase.Moved or Phase.Ended)
@@ -115,7 +123,11 @@ namespace Blackheads.Gestures
             switch (phase)
             {
                 case Phase.Began:
-                    if (held.Add(id)) Begin(id, position, time, overUi);
+                    if (held.Add(id))
+                    {
+                        began[id] = time;
+                        Begin(id, position, time, overUi);
+                    }
                     break;
                 case Phase.Moved:
                     if (held.Contains(id)) Move(id, position);
@@ -133,7 +145,12 @@ namespace Blackheads.Gestures
         private void Begin(int id, Vector2 point, double time, bool overUi)
         {
             // UI fingers still count towards the all-fingers-released barrier.
-            if (state == State.WaitForRelease) return;
+            if (state == State.WaitForRelease)
+            {
+                // A just-ended pair may still have one finger down on this exact boundary.
+                if (overUi) Driver?.Cancel(time);
+                return;
+            }
             if (overUi || state == State.Pair || state == State.Pinch ||
                 state == State.Contact && (SelectedTool != ToolKind.Fingers || !Routed))
             {

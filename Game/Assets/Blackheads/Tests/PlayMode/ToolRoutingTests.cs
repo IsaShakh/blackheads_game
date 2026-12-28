@@ -122,6 +122,37 @@ namespace Blackheads.Tests
         }
 
         [UnityTest]
+        public IEnumerator LoopLeavingViewportRequiresFreshContact()
+        {
+            yield return TapToolButton(1);
+            Send(2, Phase.Began, center);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Not.Null);
+            Send(2, Phase.Moved, new Vector2(view.pixelRect.xMax + 5, center.y));
+            Send(2, Phase.Moved, center);
+            yield return null;
+            Assert.That(GameObject.Find("Contact Marker"), Is.Null);
+            Send(2, Phase.Ended, center);
+            yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator OldButtonReleaseCannotChangeReboundSession()
+        {
+            yield return TapToolButton(1);
+            var input = Object.FindFirstObjectByType<GestureInput>();
+            var scene = input.GetComponent<TestSurfaceView>();
+            Vector2 button = ButtonCenter("Camera Mode");
+            Send(2, Phase.Began, button);
+            yield return null;
+            scene.enabled = false;
+            scene.enabled = true;
+            Send(2, Phase.Ended, button);
+            yield return null;
+            Assert.That(input.Router.Mode, Is.EqualTo(GestureMode.Tool));
+        }
+
+        [UnityTest]
         public IEnumerator EveryChoiceIsReachableAndOnlyItsOwnRouteRuns()
         {
             var input = Object.FindFirstObjectByType<GestureInput>();
@@ -273,6 +304,67 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void UnbindFromCommittedGroupNeverReentersFlush()
+        {
+            live.Loop.GroupCommitted += _ => driver.Unbind();
+            router.Handle(1, Phase.Began, point, .1);
+            driver.AdvanceTo(2);
+            Assert.That(driver.Current, Is.Null);
+            Assert.That(live.Loop.Score, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void MissingEndCannotBlockFreshIdAfterHistoryLoss()
+        {
+            router.Handle(1, Phase.Began, point, .1);
+            driver.AdvanceTo(.2);
+            driver.HistoryLost(3);
+            router.Handle(1, Phase.Moved, point, 3.1);
+            router.Handle(7, Phase.Began, point, 3.2);
+            driver.AdvanceTo(3.2);
+            Assert.That(spans.Last().Current[0].Id, Is.EqualTo(7));
+            Assert.That(spans.Last().From, Is.EqualTo(3.2));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ButtonCancelsPairEvenIfOneFingerEndedFirst(bool buttonFirst)
+        {
+            router.SelectTool(ToolKind.Fingers);
+            router.Handle(1, Phase.Began, point, .1);
+            router.Handle(2, Phase.Began, point + Vector2.right, .2);
+            if (buttonFirst) router.Handle(3, Phase.Began, point, .3, true);
+            router.Handle(1, Phase.Ended, point, .3);
+            if (!buttonFirst) router.Handle(3, Phase.Began, point, .3, true);
+            driver.AdvanceTo(.4);
+            Assert.That(spans.Count(s => s.Cancel), Is.EqualTo(1));
+            Assert.That(spans.Last().To, Is.EqualTo(.3));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ReusedIdIgnoresEventsFromBeforeFreshBegin(bool cameraMode)
+        {
+            if (cameraMode) router.SetMode(GestureMode.Camera);
+            int turns = 0;
+            router.Rotate += _ => turns++;
+            router.Handle(1, Phase.Began, point, .1);
+            router.Reset();
+            router.Handle(1, Phase.Began, point, .3);
+            router.Handle(1, Phase.Moved, point + Vector2.right * 100, .15);
+            Assert.That(turns, Is.Zero);
+            router.Handle(1, Phase.Ended, point, .2);
+            router.Handle(1, Phase.Moved, point + Vector2.left * 110, .4);
+            driver.AdvanceTo(.4);
+            if (cameraMode) Assert.That(turns, Is.EqualTo(1));
+            else
+            {
+                Assert.That(spans.Last().Cancel, Is.False);
+                Assert.That(spans.Last().Current[0].Phase, Is.EqualTo(Phase.Moved));
+            }
+        }
+
+        [Test]
         public void GapNeverSynthesizesAHoldOrResumesOnMoved()
         {
             router.Handle(1, Phase.Began, point, .1);
@@ -334,11 +426,13 @@ namespace Blackheads.Tests
             Assert.That(legacy, Is.Zero);
         }
 
-        [Test]
-        public void CorrectedPointLeavingViewportFinishesOnlyVisibleSegment()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CorrectedPointLeavingViewportFinishesOnlyVisibleSegment(bool showHold)
         {
             driver.SetCorrection(Vector2.right * camera.pixelWidth * .25f, 1);
             router.Handle(1, Phase.Began, point, .1);
+            if (showHold) driver.AdvanceTo(.30);
             router.Handle(1, Phase.Moved, point + Vector2.right * camera.pixelWidth * .4f, .5);
             router.Handle(1, Phase.Moved, point, .6);
             driver.AdvanceTo(2);

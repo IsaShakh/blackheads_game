@@ -38,7 +38,8 @@ namespace Blackheads.Gestures
         internal ViewSample Frozen { get; private set; }
         internal bool Active => touches.Count != 0;
         ToolCode tool;
-        double confirmed;
+        // Interpolate from physical samples only. A display hold merely closes K3 time.
+        double confirmed, closed;
 
         internal ToolPath(GestureInput input) => this.input = input;
 
@@ -86,7 +87,7 @@ namespace Blackheads.Gestures
             {
                 // A cancellation still carries the visible prefix, never an off-screen Ended.
                 px = Vector2.Lerp(old.Px, px, visible);
-                at = confirmed + (at - confirmed) * visible;
+                at = Math.Max(closed, confirmed + (at - confirmed) * visible);
                 phase = Phase.Canceled;
             }
             touches[index] = new TouchSample(id, phase, px, at);
@@ -111,16 +112,13 @@ namespace Blackheads.Gestures
             Pending.Add(new Knot(tool, Frozen, touches.ToArray(), points, at, phase));
         }
 
-        internal void HoldThrough(double at)
-        {
-            if (Active) confirmed = Math.Max(confirmed, at);
-        }
+        internal void HoldThrough(double at) => closed = at;
 
         internal void Cancel(double at)
         {
             if (Active && (tool != ToolCode.Fingers || touches.Count == 2))
             {
-                Save(Math.Max(confirmed, at), Phase.Canceled);
+                Save(Math.Max(closed, Math.Max(confirmed, at)), Phase.Canceled);
                 Pending[^1] = Pending[^1].Cancelled();
             }
             touches.Clear();

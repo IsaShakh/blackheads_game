@@ -61,6 +61,8 @@ namespace Blackheads.Gestures
             ResetInput();
         }
 
+        internal void ClearPresses() => buttonPresses.Clear();
+
         internal void ResetInput()
         {
             buttonPresses.Clear();
@@ -112,13 +114,14 @@ namespace Blackheads.Gestures
                 Router.Driver.Record("touch", time, new TouchSample(id, phase, point, time,
                     target != null, diagnostics, Time.realtimeSinceStartupAsDouble));
             }
+            if (Router.PredatesCapture(id, time)) return;
             // Resolve releases in input order. uGUI may also send onClick for a canceled touch.
             if (phase == Phase.Began)
             {
                 if (button && button.IsInteractable() &&
                     (diagnostics || button == cameraButton || button == toolButton || toolChoices.ContainsKey(button)))
                     buttonPresses[id] = button;
-                if (diagnostics) Router.BeginPassiveTouch(id);
+                if (diagnostics) Router.BeginPassiveTouch(id, time);
                 else Router.Handle(id, phase, point, time, overUi: target != null);
                 return;
             }

@@ -17,7 +17,7 @@ namespace Blackheads.Face
         static readonly Vector3[] curve = new Vector3[Segments + 1];
 
         internal static void Build(Mesh mesh, in SkinSite site, in PartState part,
-            bool splitBefore, bool splitAfter)
+            bool splitBefore, bool splitAfter, float seamTravelM = -1f)
         {
             vertices.Clear();
             normals.Clear();
@@ -43,16 +43,15 @@ namespace Blackheads.Face
                     float free = (float)(site.Shape.LengthsM[strand] - group.DepthM);
                     if (free + travel <= 0) continue;
                     float angle = Tau * (float)(start + group.Share * (i + .5) / group.Indices.Count);
-                    int last = Strand(angle, outer, free, travel, strand);
-                    float warmth = .75f + .23f * Mathf.Cos(4.2f * strand);
-                    Tube(last, sides, radius, new Color(.092f * warmth, .041f * warmth, .020f * warmth, .42f));
+                    BundleStrand(angle, outer, radius, free, travel, (float)group.DepthM, strand, i == 1, sides);
                 }
 
                 // Parts are in linear order. A split in a two-sector ring opens
                 // both interfaces. Never draw internal end faces on an intact fan.
                 bool pair = site.Shape.Groups.Count == 2 && (splitBefore || splitAfter);
-                Sheath(Tau * (float)start, Tau * (float)(start + group.Share), outer,
-                    travel, splitBefore || pair, splitAfter || pair, site.LowDetail);
+                BundleSheath((float)start, (float)(start + group.Share), outer, (float)group.DepthM,
+                    travel, seamTravelM < 0 || pair ? travel : seamTravelM,
+                    splitBefore || pair, splitAfter || pair, site.LowDetail, site.Shape);
             }
             mesh.SetVertices(vertices);
             mesh.SetNormals(normals);
@@ -92,25 +91,83 @@ namespace Blackheads.Face
             }
         }
 
-        // The extracted length stays parallel inside the sheath. Each additional
-        // link has unit tangent and a fixed length, including the last short link.
-        static int Strand(float angle, float outer, float free, float travel, int strand)
+        // The second hair of each sector carries the exported grip. Keep its
+        // first 0.1 mm radial, with a pair of opposed vertices on the grip axis.
+        static void BundleStrand(float angle, float outer, float radius, float free, float travel,
+            float depth, int strand, bool grip, int sides)
         {
             Vector3 radial = new(Mathf.Cos(angle), Mathf.Sin(angle), 0);
+            Vector3 across = new(-radial.y, radial.x, 0);
+            float offset = outer * (grip ? .75f : .39f + .14f * Mathf.Cos(1.72f * strand));
+            // Converge under the collar. The inclined segment still measures
+            // exactly travel and terminates at the start of the exported fan.
+            float lean = (offset - .21f * outer) / depth;
+            var embedded = lean * radial + Mathf.Sqrt(1 - lean * lean) * Vector3.forward;
             int last = 0;
-            curve[0] = radial * (.75f * outer);
-            if (travel > 0) curve[++last] = curve[0] + Vector3.forward * travel;
-            int links = Mathf.Min(Segments - 1, Mathf.CeilToInt(free / .0001f - 1e-5f));
-            for (int j = 0; j < links; ++j)
+            curve[0] = radial * offset + travel * Vector3.forward;
+            if (travel > 0)
             {
-                float length = j == links-1 ? free : Mathf.Min(.0001f, free);
-                float spread = .22f + .073f * Mathf.Min(j, 5) * (1 + .26f * Mathf.Sin(2.4f * strand));
-                var direction = spread * radial + Mathf.Sqrt(1 - spread * spread) * Vector3.forward;
-                curve[last + 1] = curve[last] + direction * length;
-                last++;
-                free -= length;
+                // The shortest shaft emerges from a recess. Limit the taper
+                // to its last 60 microns even when the full root is exposed.
+                if (free == 0) curve[++last] = curve[0] - Mathf.Min(.00006f, travel*.5f) * embedded;
+                curve[++last] = curve[0];
+                curve[0] -= travel * embedded;
             }
-            return last;
+            int collar = last;
+            float turn = -.7f * Mathf.Sin(2.3f * strand + 2.4f);
+            int steps = Mathf.Min(Segments - last, Mathf.CeilToInt(free / .00005f - 1e-5f));
+            for (int i = 0; i < steps; ++i)
+            {
+                // Rotate only the azimuth, preserving each link's axial rise
+                // and length from skin_shapes.bundle in both detail levels.
+                float spread = .22f + .073f * Mathf.Min(i / 2, 5) * (1 + .26f * Mathf.Sin(2.4f * strand));
+                float a = turn * PoreMotion.Ease(grip ? 2 : 0, steps, i + .5f);
+                var heading = Mathf.Cos(a) * radial + Mathf.Sin(a) * across;
+                var direction = spread * heading + Mathf.Sqrt(1 - spread * spread) * Vector3.forward;
+                curve[last + 1] = curve[last] + direction * (free / steps);
+                last++;
+            }
+
+            int first = vertices.Count;
+            float tone = .77f + .18f * Mathf.Cos(4.2f * strand);
+            for (int i = 0; i <= last; ++i)
+            {
+                var axis = curve[Mathf.Min(last,i+1)] - curve[Mathf.Max(0,i-1)];
+                Vector3 tangent = i <= collar ? embedded : (axis * 1e6f).normalized;
+                if (!grip || i != collar + 2) across = Vector3.ProjectOnPlane(across, tangent).normalized;
+                var up = Vector3.Cross(tangent, across).normalized;
+                float u = steps == 0 ? (float)i / last : Mathf.Max(0, i - collar) / (float)steps;
+                float r = radius * (1 - .92f * PoreMotion.Ease(.5f, 1, u));
+                float brown = tone * (.071f + .038f * u);
+                Color pigment = new(brown, .43f * brown, .21f * brown, .4f + .16f * u);
+                for (int j = 0; j < sides; ++j)
+                {
+                    float a = Tau * j / sides;
+                    var n = Mathf.Cos(a) * across + Mathf.Sin(a) * up;
+                    Vertex(curve[i] + r*n, n, pigment);
+                    if (i == 0) continue;
+                    int from = first + (i-1)*sides + j;
+                    int next = first + (i-1)*sides + (j+1)%sides;
+                    Quad(from, next, next+sides, from+sides);
+                }
+            }
+            // Close both ends with their own axial normals.
+            for (int end = 0; end < 2; ++end)
+            {
+                int ring = first + end*last*sides;
+                int pole = vertices.Count;
+                var n = end == 0 ? -embedded : steps == 0 ? embedded :
+                    ((curve[last] - curve[last-1]) * 1e6f).normalized;
+                Vertex(curve[end*last], n, colors[ring]);
+                for (int j = 0; j < sides; ++j)
+                {
+                    Vertex(vertices[ring+j], n, colors[ring]);
+                    int a = pole + 1 + j, b = pole + 1 + (j+1)%sides;
+                    indices.Add(pole);
+                    indices.Add(end == 0 ? b : a);
+                    indices.Add(end == 0 ? a : b);
+                }
+            }
         }
 
         static void Vertex(Vector3 p, Vector3 n, Color c)
@@ -168,46 +225,91 @@ namespace Blackheads.Face
             }
         }
 
-        // An open-centred band of keratin, never a wax cap. The same angle is
-        // used on shared boundaries until the ledger records a permanent seam.
-        static void Sheath(float start, float end, float radius, float travel,
-            bool splitBefore, bool splitAfter, bool lowDetail)
+        // Meridian of the filled sheath in fractions of the depth and mouth
+        // radius. A fuller lower third compensates for both rounded ends.
+        static readonly (float height, float width, float slope)[] BundleProfile =
         {
-            float gap = Mathf.Min(.044f, .12f * (end - start));
+            (.010f,.63f,-3.0f), (.040f,.92f,-.89f), (.110f,1.05f,-.24f),
+            (.230f,1.12f,0), (.410f,1.085f,.05f), (.560f,1.04f,.05f),
+            (.700f,1.015f,.07f), (.815f,.95f,.16f), (.900f,.84f,.30f),
+            (.956f,.73f,.57f), (.980f,.48f,1.75f)
+        };
+
+        static void BundleSheath(float start, float end, float radius, float depth,
+            float travel, float seamTravel, bool splitBefore, bool splitAfter, bool lowDetail, in Shape shape)
+        {
+            int count = shape.LengthsM.Count;
+            int steps = Mathf.Max(3, Mathf.RoundToInt((end-start) * count) * (lowDetail ? 6 : 10));
+            float gap = Mathf.Min(.003f, .12f * (end-start));
             if (splitBefore) start += gap;
             if (splitAfter) end -= gap;
-            int steps = Mathf.Max(3, Mathf.CeilToInt((end-start) / Tau * (lowDetail ? 20 : 40)));
-            int first = vertices.Count;
-            var keratin = new Color(.37f, .224f, .108f, .17f);
+            int bottom = vertices.Count, top = bottom + 1;
+            Vertex(Vector3.forward * (seamTravel - depth), Vector3.back, new Color(.42f,.29f,.19f,.17f));
+            Vertex(Vector3.forward * BundleCrown(seamTravel, depth, .977f), Vector3.forward,
+                new Color(.155f,.077f,.036f,.16f));
+            int rows = BundleProfile.Length;
             for (int i = 0; i <= steps; i++)
             {
-                float angle = Mathf.Lerp(start, end, (float)i / steps);
+                // Both ends of the ring use exactly the same angle, including
+                // the wrap at one turn. Before a split the two sides share the
+                // average travel at the seam, fading to their own at each hair.
+                float turns = i == steps ? end : Mathf.Lerp(start, end, (float)i / steps);
+                float angle = turns == 1 ? 0 : Tau * turns;
                 Vector3 radial = new(Mathf.Cos(angle), Mathf.Sin(angle), 0);
-                Vector3 outer = radius * radial, inner = .87f * outer;
-                Vector3 bottom = Vector3.forward * Mathf.Min(0, travel - .00005f);
-                Vector3 top = Vector3.forward * (.000021f + .91f * travel + .000007f * Mathf.Cos(3 * angle));
-                Vertex(outer + bottom, radial, keratin);
-                Vertex(outer + top, radial, keratin);
-                Vertex(outer + top, Vector3.forward, keratin);
-                Vertex(inner + top, Vector3.forward, keratin);
-                Vertex(inner + top, -radial, keratin);
-                Vertex(inner + bottom, -radial, keratin);
-                Vertex(inner + bottom, Vector3.back, keratin);
-                Vertex(outer + bottom, Vector3.back, keratin);
-                if (i == 0) continue;
-                for (int j = first + 8*(i-1); j < first + 8*i; j+=2)
-                    Quad(j, j+8, j+9, j+1);
-            }
-            if (splitBefore) Edge(first, -1);
-            if (splitAfter) Edge(first + 8*steps, 1);
+                float distance = count * Mathf.Min(turns-start, end-turns);
+                float slide = Mathf.Lerp(seamTravel, travel, PoreMotion.Ease(0, .48f, distance));
+                float ridge = .5f - .5f * Mathf.Cos(angle * count);
+                float fold = Mathf.Sin(2*angle + .3f);
+                int strand = Mathf.Min(count-1, (int)(turns * count));
+                float recess = (float)shape.LengthsM[strand] == depth ?
+                    .32f * ridge * PoreMotion.Ease(0, .15f*depth, slide) : 0;
 
-            void Edge(int from, int sign)
+                int current = vertices.Count, previous = current - rows;
+                foreach (var (h, width, slope) in BundleProfile)
+                {
+                    float crown = PoreMotion.Ease(.71f, 1, h);
+                    float wave = Mathf.Sin(3*angle + 5*h);
+                    float lobe = (ridge - .5f) * (.066f + .23f*crown);
+                    float r = radius * width * (1 + lobe + .038f*fold + .027f*wave);
+                    float z = BundleCrown(slide, depth, h) +
+                        crown * radius * (.071f*(ridge-.5f) + .038f*wave - recess);
+                    // Soft brown tracks under the keratin line up with the
+                    // emerging shafts. The root and exposed folds catch light.
+                    float shade = .08f + .28f*h + .28f*ridge*ridge + .27f*crown + .08f*wave + .04f*fold;
+                    var tint = Color.Lerp(new Color(.54f,.39f,.245f,.2f), new Color(.14f,.07f,.031f,.13f), shade);
+                    Vertex(r*radial + z*Vector3.forward, (radial + slope*Vector3.forward).normalized, tint);
+                }
+                if (i > 0)
+                {
+                    indices.Add(bottom); indices.Add(current); indices.Add(previous);
+                    for (int j = 0; j < rows-1; ++j)
+                        Quad(previous+j, current+j, current+j+1, previous+j+1);
+                    indices.Add(top); indices.Add(previous+rows-1); indices.Add(current+rows-1);
+                }
+            }
+            if (splitBefore) BundleCut(top+1, rows, bottom, -1);
+            if (splitAfter) BundleCut(top+1 + steps*rows, rows, bottom, 1);
+        }
+
+        // The small flared lip sits at the opening at rest. The entire root
+        // stays behind the skin until it has physically travelled out.
+        static float BundleCrown(float travel, float depth, float height) =>
+            travel - depth*(1-height) + .061f*(depth-travel)*PoreMotion.Ease(.76f, .98f, height);
+
+        static void BundleCut(int from, int rows, int bottom, int sign)
+        {
+            var n = sign * Vector3.Cross(Vector3.forward, normals[from]).normalized;
+            int middle = vertices.Count;
+            Vertex((vertices[bottom] + vertices[bottom+1]) * .5f, n, new Color(.29f,.165f,.081f,.13f));
+            for (int i = -1; i <= rows; ++i)
             {
-                var normal = sign * Vector3.Cross(Vector3.forward, normals[from]);
-                int j = vertices.Count;
-                for (int i = 0; i < 4; i++) Vertex(vertices[from + i*2], normal, keratin);
-                if (sign < 0) Quad(j, j+1, j+2, j+3);
-                else Quad(j, j+3, j+2, j+1);
+                int v = i < 0 ? bottom : i == rows ? bottom+1 : from+i;
+                int k = vertices.Count;
+                Vertex(vertices[v], n, colors[v]);
+                if (i < 0) continue;
+                indices.Add(middle);
+                indices.Add(sign < 0 ? k-1 : k);
+                indices.Add(sign < 0 ? k : k-1);
             }
         }
     }
@@ -557,12 +659,15 @@ namespace Blackheads.Face
             }
             if (site.Kind == 8 && retained > 0)
             {
-                bool covered = CoveredSector(x, y);
-                float shade = Oval(x, y, (float)data.mouthDiameterM * .66f);
-                surface.z = covered ? .57f * shade : 0;
-                surface.y = covered ? shade : 0;
-                if (covered)
-                    fillHeight = 1 - PoreMotion.Ease(.52f, .71f, Mathf.Sqrt(x*x+y*y)/(float)data.mouthDiameterM);
+                float mouth = (float)data.mouthDiameterM;
+                float r = Mathf.Sqrt(x*x + y*y);
+                float cover = BundleCoverage(x, y, r, mouth);
+                float shade = cover * Oval(x, y, mouth*.77f, .94f);
+                surface.z = .54f * shade;
+                surface.y = shade;
+                // Keep a shallow pocket below the collar. Its soft edge sits
+                // in the same wall even when only one sector remains.
+                fillHeight = .73f * cover * (1 - PoreMotion.Ease(.31f, .75f, r/mouth));
             }
             if (site.Kind == 9)
             {
@@ -604,17 +709,23 @@ namespace Blackheads.Face
             float ToAxis(Vector3 p) => Sq(p.y) + Sq(p.z) + Sq(p.x-Mathf.Clamp(p.x, start, end));
         }
 
-        bool CoveredSector(float x, float y)
+        float BundleCoverage(float x, float y, float r, float mouth)
         {
+            if (retained >= 1) return 1;
             float angle = Mathf.Atan2(y, x) / (2 * Mathf.PI);
             if (angle < 0) angle += 1;
             double end = 0;
             for (int i = 0; i < linked.Length; ++i)
             {
+                float start = (float)end;
                 end += site.Shape.Groups[i].Share;
-                if (angle < end) return linked[i];
+                if (angle >= end) continue;
+                float arc = Mathf.Min(angle - start, (float)end - angle);
+                float edge = r * Mathf.Sin(2 * Mathf.PI * Mathf.Min(.25f, arc));
+                float side = PoreMotion.Ease(0, .14f * mouth, edge);
+                return Mathf.Lerp(retained, linked[i] ? 1 : 0, side);
             }
-            return false;
+            return 0;
         }
 
         float ArcShadow(Vector3 point)

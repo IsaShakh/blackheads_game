@@ -51,6 +51,7 @@ namespace Blackheads.Gestures
 
         private void OnEnable()
         {
+            session.AudioStopped += Silence;
             var settings = InputSystem.settings;
             if (settings.disableRedundantEventsMerging) return;
             changedSettings = settings;
@@ -59,6 +60,7 @@ namespace Blackheads.Gestures
 
         private void OnDisable()
         {
+            session.AudioStopped -= Silence;
             Stop();
             if (changedSettings) changedSettings.disableRedundantEventsMerging = false;
             changedSettings = null;
@@ -85,6 +87,11 @@ namespace Blackheads.Gestures
         private void Stop()
         {
             stroke.Release();
+            Silence();
+        }
+
+        private void Silence()
+        {
             travel = 0;
             if (rustle) rustle.Stop();
         }
@@ -94,8 +101,7 @@ namespace Blackheads.Gestures
             if (!isActiveAndEnabled) return;
             if (phase == Phase.Canceled)
             {
-                stroke.Release();
-                travel = 0;
+                Stop();
                 return;
             }
             if (phase == Phase.Ended && !Pose.HasValue) return;

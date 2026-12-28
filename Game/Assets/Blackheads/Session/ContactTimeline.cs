@@ -59,10 +59,26 @@ namespace Blackheads.Session
             (State, ConsumedSeconds, Destination) = (state, consumedSeconds, destination);
     }
 
+    // Recorded at the calculation boundary, before ownership changes, never on a render tick.
+    public readonly struct DriveTrace
+    {
+        public readonly double InputAt, At;
+        public readonly Drive Input;
+        public readonly Mount? Mount;
+        public readonly PartState State;
+        public readonly bool CanScrapeFromRest;
+        public readonly string Reason;
+
+        internal DriveTrace(double inputAt, double at, Drive input, Mount? mount, PartState state,
+            bool direct, string reason) =>
+            (InputAt, At, Input, Mount, State, CanScrapeFromRest, Reason) =
+            (inputAt, at, input, mount, state, direct, reason);
+    }
+
     // One active clock per run. Push every sample on a boundary before closing it with Flush.
     public sealed class ContactTimeline
     {
-        private const double Hz = 1_000_000_000d;
+        internal const double Hz = 1_000_000_000d;
         private readonly LoopSession session;
         private readonly List<Sample> inputs = new();
         private readonly List<Hold> holds = new();
@@ -73,6 +89,9 @@ namespace Blackheads.Session
         private long closed = -1;
         private bool stopped, flushing;
         internal bool HasHistory { get; private set; }
+        internal double ActiveSeconds => Math.Max(0, closed) / Hz;
+        public event Action<DriveTrace> DriveRecorded;
+        public event Action<double> Cancelled;
 
         internal ContactTimeline(LoopSession session) => this.session = session;
         internal void Stop() => stopped = true;
@@ -81,10 +100,12 @@ namespace Blackheads.Session
         private readonly struct Sample
         {
             internal readonly long At;
+            internal readonly double InputAt;
             internal readonly Drive Input;
             internal readonly Mount? Mount;
 
-            internal Sample(long at, Drive input, Mount? mount) => (At, Input, Mount) = (at, input, mount);
+            internal Sample(long at, double inputAt, Drive input, Mount? mount) =>
+                (At, InputAt, Input, Mount) = (at, inputAt, input, mount);
         }
 
         // Evaluate the integral from the original knot, never from the previous display frame.
@@ -121,7 +142,7 @@ namespace Blackheads.Session
             internal bool LosesPressure(in Drive next) => TargetMotion.LosesPressure(initial.Kind, next, shape);
         }
 
-        private static long Stamp(double seconds)
+        internal static long Stamp(double seconds)
         {
             double ticks = seconds * Hz;
             if (!(ticks >= 0 && ticks < long.MaxValue)) throw new ArgumentOutOfRangeException(nameof(seconds));
@@ -142,7 +163,7 @@ namespace Blackheads.Session
             // A listener can insert a new boundary before already queued future samples.
             int index = inputs.Count;
             while (index > 0 && inputs[index - 1].At > stamp) index--;
-            inputs.Insert(index, new Sample(stamp, input, mount));
+            inputs.Insert(index, new Sample(stamp, at, input, mount));
         }
 
         public void Flush(double through, double? cancelAt = null)
@@ -200,7 +221,8 @@ namespace Blackheads.Session
                 else if (d.Action == ActionKind.Release) released.Add(d.Key);
                 else if (d.Action == ActionKind.Load)
                 {
-                    if (loads.TryGetValue(d.Key, out var other) && !sample.Equals(other))
+                    if (loads.TryGetValue(d.Key, out var other) &&
+                        (!d.Equals(other.Input) || !Nullable.Equals(sample.Mount, other.Mount)))
                         lost.Add(d.Key);
                     else loads[d.Key] = sample;
                 }
@@ -225,7 +247,7 @@ namespace Blackheads.Session
                 session.SetMotion(pose, seconds);
                 if (detach)
                     changes.Add(new PartChange(pose, step.Destination.Value, hold.Start.Mount,
-                        openOnDetach: released.Contains(key)));
+                        openOnDetach: released.Contains(key), tool: hold.Start.Input.Tool));
                 if (ended || update || detach) holds.RemoveAt(i);
             }
 
@@ -246,11 +268,49 @@ namespace Blackheads.Session
                     if (part.Owner == Owner.Jaws && (cancel || lost.Contains(part.Key)))
                         changes.Add(new PartChange(part, Owner.InFlight));
             }
+            if (DriveRecorded != null)
+                for (int i = first; i < end; i++) Trace(inputs[i], seconds, cancel);
+            if (cancel)
+            {
+                session.StopAudio();
+                Cancelled?.Invoke(seconds);
+            }
+            else if (lost.Count > 0 || released.Count > 0) session.StopAudio();
             if (changes.Count > 0) session.CommitTimelineGroup(seconds, changes);
             else session.Ledger.UpdateSeams();
             if (stopped || cancel) return;
             foreach (var entry in loads)
                 if (!lost.Contains(entry.Key) && !released.Contains(entry.Key)) Begin(entry.Value);
+            if (first < end || changes.Count > 0)
+            {
+                foreach (var hold in holds)
+                    if (hold.Start.Input.Tool == ToolCode.Vacuum)
+                    {
+                        session.Motor(seconds, hold.Start.Input.Key);
+                        return;
+                    }
+                session.StopMotor();
+            }
+        }
+
+        void Trace(in Sample sample, double at, bool cancel)
+        {
+            var d = sample.Input;
+            if (!session.Ledger.TryRead(d.Key, out var state)) return;
+            var shape = session.ShapeFor(d.Key.Id);
+            string reason = cancel ? "cancel" : lost.Contains(d.Key) ? "support" : "";
+            if (reason.Length == 0 && d.Action == ActionKind.Cross && d.Tool == ToolCode.Spatula && state.Kind == 1)
+            {
+                if (!state.Linked) reason = "released";
+                else if (!TargetMotion.Advance(state, d, shape, 0).Destination.HasValue)
+                    reason = state.Path > 0 ? "edge" : !shape.CanScrapeFromRest ? "rest" : "center";
+                else if (!PartLedger.ValidTransfer(new PartChange(state, Owner.Tray, sample.Mount), false))
+                    reason = "mount";
+                else foreach (var change in changes)
+                    if (change.Before.Key.Equals(d.Key) && (change.After.Owner != Owner.Tray ||
+                        !Nullable.Equals(change.Mount, sample.Mount))) reason = "conflict";
+            }
+            DriveRecorded?.Invoke(new DriveTrace(sample.InputAt, at, d, sample.Mount, state, shape.CanScrapeFromRest, reason));
         }
 
         private void Begin(in Sample sample)

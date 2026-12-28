@@ -7,7 +7,8 @@ namespace Blackheads.Gestures
     public sealed class LoopFeedback : MonoBehaviour
     {
         private AudioSource source;
-        private AudioClip pop;
+        private AudioSource continuous;
+        private AudioClip pop, access, rustle, motor;
         private LoopSession session;
 
         private void Awake()
@@ -16,6 +17,8 @@ namespace Blackheads.Gestures
             source.playOnAwake = false;
             source.spatialBlend = 0;
             pop = CreatePop();
+            access = CreateNoise("Needle click", .016f, .09f, .85f);
+            rustle = CreateNoise("Jaw rustle", .055f, .12f, .18f);
 #if UNITY_IOS && !UNITY_EDITOR
             BlackheadsPrepareHaptics();
 #endif
@@ -35,20 +38,76 @@ namespace Blackheads.Gestures
         private void Subscribe()
         {
             if (session == null) return;
-            session.SoundRequested += PlaySound;
-            session.HapticRequested += Pulse;
+            session.FeedbackRequested += Play;
+            session.AudioStopped += Silence;
         }
 
         private void Unsubscribe()
         {
             if (session == null) return;
-            session.SoundRequested -= PlaySound;
-            session.HapticRequested -= Pulse;
+            session.FeedbackRequested -= Play;
+            session.AudioStopped -= Silence;
+            Silence();
+            if (source) source.Stop();
         }
 
-        private void OnDestroy() => Destroy(pop);
+        private void OnDestroy()
+        {
+            Destroy(pop);
+            Destroy(access);
+            Destroy(rustle);
+            if (continuous) Destroy(continuous);
+            if (motor) Destroy(motor);
+        }
 
-        private void PlaySound() => source.PlayOneShot(pop);
+        private void Silence()
+        {
+            if (continuous)
+            {
+                continuous.volume = 0;
+                continuous.Stop();
+            }
+            if (source && !session.SoundEnabled) source.Stop();
+        }
+
+        private void Play(Feedback cue)
+        {
+            if (!isActiveAndEnabled) return;
+            if (cue.Sound && session.SoundEnabled)
+            {
+                if (cue.Cue == CueKind.Motor)
+                {
+                    if (!continuous)
+                    {
+                        continuous = gameObject.AddComponent<AudioSource>();
+                        continuous.playOnAwake = false;
+                        continuous.loop = true;
+                        continuous.clip = motor = VacuumInput.CreateAir();
+                    }
+                    continuous.volume = .28f;
+                    if (!continuous.isPlaying) continuous.Play();
+                }
+                else source.PlayOneShot(cue.Cue == CueKind.Access ? access :
+                    cue.Cue == CueKind.Friction ? rustle : pop);
+            }
+            if (cue.Haptic && session.HapticsEnabled) Pulse();
+        }
+
+        private static AudioClip CreateNoise(string name, float seconds, float gain, float filter)
+        {
+            const int rate = 22050;
+            var random = new System.Random(8);
+            var samples = new float[(int)(rate * seconds)];
+            float value = 0;
+            for (int i = 0; i < samples.Length; i++)
+            {
+                value = Mathf.Lerp(value, (float)random.NextDouble() * 2 - 1, filter);
+                samples[i] = gain * value * Mathf.Exp(-6f * i / samples.Length);
+            }
+            var clip = AudioClip.Create(name, samples.Length, 1, rate, false);
+            clip.SetData(samples, 0);
+            return clip;
+        }
 
         private static AudioClip CreatePop()
         {

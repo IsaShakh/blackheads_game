@@ -81,11 +81,13 @@ namespace Blackheads.Gestures
         private void OnEnable()
         {
             if (stroke != null) stroke.Sampled += Respond;
+            if (character != null) character.Loop.AudioStopped += Silence;
         }
 
         private void OnDisable()
         {
             if (stroke == null) return;
+            character.Loop.AudioStopped -= Silence;
             if (input && input.Router.SelectedTool == ToolKind.Spatula) input.Router.Cancel();
             stroke.Release();
             stroke.Sampled -= Respond;

@@ -15,6 +15,7 @@ namespace Blackheads.Session
         private readonly SessionTarget[] targets;
         private readonly bool toolsProfile;
         private readonly List<SessionEvent> journal = new();
+        private readonly FeedbackWindow feedback = new();
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly List<(double At, Action Invoke)> pending = new();
         private readonly HashSet<PartKey> pendingLandings = new();
@@ -22,7 +23,7 @@ namespace Blackheads.Session
         private LoopState active;
         private PartLedger ledger;
         internal PartLedger Ledger => ledger ??= new PartLedger(targets);
-        internal Shape ShapeFor(int id) => pores.TryGetValue(id, out var pore) ? pore.Shape :
+        public Shape ShapeFor(int id) => pores.TryGetValue(id, out var pore) ? pore.Shape :
             shapes.TryGetValue(id, out var shape) ? shape : default;
 
         internal void SetMotion(in PartState pose, double at)
@@ -117,9 +118,42 @@ namespace Blackheads.Session
         public Snapshot Current => Ledger.Current;
         public ContactTimeline Timeline => timeline ??= new ContactTimeline(this);
         public bool IsComplete => RemainingCount == 0;
-        public bool SoundEnabled { get; set; } = true;
+        private bool soundEnabled = true;
+        public bool SoundEnabled
+        {
+            get => soundEnabled;
+            set
+            {
+                if (soundEnabled == value) return;
+                soundEnabled = value;
+                if (!value) StopAudio();
+            }
+        }
         public bool HapticsEnabled { get; set; } = true;
         public event Action SoundRequested;
+        public event Action<Feedback> FeedbackRequested;
+        public double WindowSeconds { get => feedback.Seconds; set => feedback.Seconds = value; }
+        public event Action AudioStopped;
+        public event Action<double> MotorStopped;
+        public event Action<Transition, Snapshot, Feedback> TransitionRecorded;
+        bool motor;
+        internal void Motor(double at, PartKey key)
+        {
+            if (motor || !SoundEnabled) return;
+            motor = true;
+            FeedbackRequested?.Invoke(new Feedback(at, key, CueKind.Motor, true, HapticsEnabled));
+        }
+        internal void StopMotor()
+        {
+            if (motor) StopAudio();
+        }
+        internal void StopAudio()
+        {
+            bool wasRunning = motor;
+            motor = false;
+            if (wasRunning) MotorStopped?.Invoke(timeline.ActiveSeconds);
+            AudioStopped?.Invoke();
+        }
         public event Action HapticRequested;
         public event Action<LoopResult> Stepped;
         public event Action<int> Completed;
@@ -131,6 +165,7 @@ namespace Blackheads.Session
         public LoopSession CreateRestarted()
         {
             timeline?.Stop();
+            StopAudio();
             DiscardPending();
             if (notifying)
             {
@@ -138,6 +173,7 @@ namespace Blackheads.Session
             }
             return new LoopSession((SessionTarget[])targets.Clone(), this)
             {
+                WindowSeconds = WindowSeconds,
                 SoundEnabled = SoundEnabled,
                 HapticsEnabled = HapticsEnabled
             };
@@ -194,7 +230,7 @@ namespace Blackheads.Session
                     pore.Detach();
             }
             Ledger.UpdateSeams();
-            if (Transitions.Count > start) Publish(start);
+            if (Transitions.Count > start) Publish(start, timed: true);
         }
 
         public bool TryLand(in LandingData landing)
@@ -218,7 +254,7 @@ namespace Blackheads.Session
         }
 
         // Finish the complete group, including its diagnostic events, before invoking any user code.
-        private void Publish(int start, LoopResult? step = null)
+        private void Publish(int start, LoopResult? step = null, bool timed = false)
         {
             int completedId = 0;
             int end = Transitions.Count;
@@ -241,11 +277,20 @@ namespace Blackheads.Session
             try
             {
                 if (end != start) GroupCommitted?.Invoke(Current);
-                for (int i = start; i < end && !restarted; i++)
+                // Diagnostic v1 steps use wall time, so separate gestures there keep their own pop.
+                int winner = timed && !restarted ?
+                    feedback.Choose(Transitions, start, end, SoundEnabled, HapticsEnabled) : -1;
+                for (int i = start; i < end; i++)
                 {
-                    if (Transitions[i].Event != EventKind.Detached) continue;
-                    if (SoundEnabled) SoundRequested?.Invoke();
-                    if (!restarted && HapticsEnabled) HapticRequested?.Invoke();
+                    var item = Transitions[i];
+                    var cue = FeedbackWindow.Request(item, timed ? i == winner : item.Event == EventKind.Detached,
+                        SoundEnabled && !restarted, HapticsEnabled && !restarted);
+                    TransitionRecorded?.Invoke(item, Current, cue);
+                    if (restarted || !(cue.Sound || cue.Haptic)) continue;
+                    FeedbackRequested?.Invoke(cue);
+                    if (cue.Cue != CueKind.Detachment || restarted) continue;
+                    if (cue.Sound) SoundRequested?.Invoke();
+                    if (!restarted && cue.Haptic && HapticsEnabled) HapticRequested?.Invoke();
                 }
                 if (!restarted && step.HasValue) Stepped?.Invoke(step.Value);
                 if (!restarted && completedId != 0) Completed?.Invoke(completedId);
@@ -378,7 +423,7 @@ namespace Blackheads.Session
         {
             var part = Ledger.Single(id);
             Mount? mount = owner == Owner.InFlight ? null : new Mount(part.Key, 0, Vector3.Zero, Quaternion.Identity);
-            Ledger.Apply(at, new PartChange(part, owner, mount), true);
+            Ledger.Apply(at, new PartChange(part, owner, mount, false, owner == Owner.InFlight ? ToolCode.Loop : null), true);
         }
 
         public bool TryScrape(int poreId)

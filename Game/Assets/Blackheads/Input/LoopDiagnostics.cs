@@ -15,6 +15,23 @@ namespace Blackheads.Gestures
         private GestureRouter router;
         private LoopSession session;
         private PerformanceRun performance;
+        private EpisodeLog episode;
+
+        public EpisodeLog BeginEpisode(string caseId, string profile, string sha, CharacterSession character = null,
+            string parameters = "")
+        {
+            if (!isActiveAndEnabled || performance != null)
+                throw new System.InvalidOperationException("Capture an episode separately from performance measurement.");
+            EndEpisode();
+            return episode = new EpisodeLog(session, caseId, profile, sha, character: character, parameters: parameters);
+        }
+
+        public void EndEpisode()
+        {
+            episode?.Dispose();
+            episode = null;
+        }
+
         internal string PerformanceConfig { get; set; }
         private Font font;
         private GameObject panel;
@@ -50,6 +67,7 @@ namespace Blackheads.Gestures
         internal void Bind(LoopSession next)
         {
             if (next == session) return;
+            EndEpisode();
             FlushJournal();
             performance?.Stop();
             performance = null;
@@ -71,11 +89,14 @@ namespace Blackheads.Gestures
 
         private void OnApplicationPause(bool paused)
         {
-            if (paused) performance?.Stop();
+            if (!paused) return;
+            episode?.Flush();
+            performance?.Stop();
         }
 
         private void OnDisable()
         {
+            EndEpisode();
             performance?.Stop();
             FlushJournal();
         }
@@ -108,6 +129,7 @@ namespace Blackheads.Gestures
         private void LateUpdate()
         {
             performance?.CaptureFrame();
+            episode?.Flush();
             FlushJournal();
             if (!panel.activeSelf) return;
 

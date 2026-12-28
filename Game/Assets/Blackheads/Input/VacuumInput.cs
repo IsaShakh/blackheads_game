@@ -167,8 +167,17 @@ namespace Blackheads.Gestures
             Sampled?.Invoke(sample);
         }
 
+        private void OnEnable() => character.Loop.AudioStopped += Silence;
+
+        private void Silence()
+        {
+            motor.volume = 0;
+            motor.Stop();
+        }
+
         private void OnDisable()
         {
+            character.Loop.AudioStopped -= Silence;
             if (!held) return;
             if (input && input.Router.SelectedTool == ToolKind.Vacuum) input.Router.Cancel();
             if (held) Release();
@@ -183,7 +192,7 @@ namespace Blackheads.Gestures
             input.RemoveToolChoice(ToolKind.Vacuum);
         }
 
-        private static AudioClip CreateAir()
+        internal static AudioClip CreateAir()
         {
             const int rate = 22050;
             var data = new float[rate];

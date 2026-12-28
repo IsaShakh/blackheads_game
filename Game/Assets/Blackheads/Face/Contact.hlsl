@@ -14,7 +14,7 @@ CBUFFER_START(UnityPerMaterial)
     float4 _Shapes[3]; // opening, recovery, depth (mm), radius (mm)
     float4 _PoreNormals[3]; // normal, Blender phase
     float _DenseSkin, _First;
-    float _Part;     // skin, wax, steel
+    float _Part;     // legacy 0..5, site-local body 6, render skin / fibres 7
     float _Feather, _Diagnostic, _Reference;
     float4 _Tissue;  // head-local centre and soft occlusion on the display skin
     float4 _Feet[3], _Caps[3];
@@ -75,9 +75,8 @@ float BladePressure(float3 p, float3 n, out float3 tilt, out float shade)
     return weight*_Blade.w*envelope*height;
 }
 
-float PressureAt(float3 p, float3 n, out float3 tilt, out float shade)
+float LoopPressure(float3 p, float3 n, out float3 tilt, out float shade)
 {
-    if (_Across.w > .5) return BladePressure(p,n,tilt,shade);
     float3 d = (p - _Contact.xyz) * 1000;
     tilt = 0;
     shade = 0;
@@ -100,6 +99,40 @@ float PressureAt(float3 p, float3 n, out float3 tilt, out float shade)
     tilt *= weight;
     shade *= weight;
     return depression * weight;
+}
+
+float PressureAt(float3 p, float3 n, out float3 tilt, out float shade)
+{
+    float pressure;
+    if (_Across.w > .5) pressure = BladePressure(p,n,tilt,shade);
+    else pressure = LoopPressure(p,n,tilt,shade);
+    return pressure;
+}
+
+// F3 receives the local relief on the CPU. Apply only the tool field at
+// the corresponding rest sample, in head metres, never at the displaced point.
+float ToolOffset(float3 rest, float3 axis, out float3 tilt, out float shadow)
+{
+    return -.001 * PressureAt(rest, axis, tilt, shadow);
+}
+
+void SitePose(inout float3 p, inout float3 n, float4 profile, float3 axis,
+              float3 restNormal, float4 finish, out float4 effect)
+{
+    float3 tilt;
+    float shade;
+    effect = 0;
+    if (_Part < 6.5)
+    {
+        // The Transform maps local +Z to the anchor normal. The same key
+        // becomes a rigid carrier mesh by setting the pressure weight to zero.
+        p.z += profile.w * ToolOffset(profile.xyz, axis, tilt, shade);
+        effect = float4(0,0,0,profile.w*shade);
+        return;
+    }
+    p += restNormal * ToolOffset(profile.xyz, restNormal, tilt, shade);
+    n = normalize(n + tilt - dot(n,tilt)*n);
+    effect = float4(finish.xy, finish.w, ContactShadow(shade, finish.z));
 }
 
 float3 Turn(float4 q, float3 p)

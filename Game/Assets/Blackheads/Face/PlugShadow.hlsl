@@ -1,5 +1,12 @@
 #ifndef BLACKHEADS_PLUG_SHADOW
 #define BLACKHEADS_PLUG_SHADOW
+// Local masks describe the visible part only. Combine with the tool's
+// occlusion once, so an absent body leaves no second shadow at its origin.
+float ContactShadow(float tool, float local)
+{
+    return 1 - (1 - saturate(tool)) * (1 - saturate(local));
+}
+
 // Local occlusion from the taper and the broad end. Evaluate on receiver
 // vertices, including the refined skin and the deforming working ply.
 float PlugShadow(float3 p, float4 foot, float4 cap)

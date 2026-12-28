@@ -15,6 +15,7 @@ Shader "Blackheads/Portrait"
         [HideInInspector] _Feather("Face contact", Float) = 1
         [HideInInspector] _Reference("Full sampling", Float) = 0
         [HideInInspector] _Diagnostic("Inspect", Float) = 0
+        [HideInInspector] _Part("Geometry", Float) = 0
     }
     SubShader
     {
@@ -40,6 +41,9 @@ Shader "Blackheads/Portrait"
             float4 tangent : TANGENT;
             float2 uv : TEXCOORD0;
             float4 profile : TEXCOORD1;
+            half4 tint : TEXCOORD2;
+            half4 finish : TEXCOORD3;
+            float3 restNormal : TEXCOORD4;
             half4 color : COLOR;
         };
         struct Varyings
@@ -51,6 +55,7 @@ Shader "Blackheads/Portrait"
             float2 uv : TEXCOORD3;
             half4 effect : TEXCOORD4;
             half4 visibility : TEXCOORD5;
+            half4 tint : TEXCOORD6;
         };
         Varyings Vert(Input v)
         {
@@ -58,7 +63,10 @@ Shader "Blackheads/Portrait"
             float3 position = v.position.xyz;
             float4 effect;
             if (_Diagnostic < 0) v.profile = 0;
-            Deform(position,v.normal,v.tangent,v.profile,effect);
+            if (_Part > 5.5)
+                SitePose(position,v.normal,v.profile,v.tangent.xyz,v.restNormal,v.finish,effect);
+            else
+                Deform(position,v.normal,v.tangent,v.profile,effect);
             o.world = TransformObjectToWorld(position);
             o.clipPos = TransformWorldToHClip(o.world);
             o.normal = TransformObjectToWorldNormal(v.normal);
@@ -66,6 +74,7 @@ Shader "Blackheads/Portrait"
             o.uv = v.uv;
             o.effect = effect;
             o.visibility = v.color;
+            o.tint = v.tint;
             return o;
         }
 
@@ -116,13 +125,50 @@ Shader "Blackheads/Portrait"
 
         half4 Shade(Varyings i) : SV_Target
         {
+            bool layer = _Part > 6.5;
+            float3 n = normalize(i.normal);
+            float3 v = GetWorldSpaceNormalizeViewDir(i.world);
+            float3 key = normalize(float3(-82,105,-70)-i.world*1000);
+            float3 fill = normalize(float3(102,50,-70)-i.world*1000);
+            float3 rim = normalize(float3(70,80,32)-i.world*1000);
+            if (_Part > 5.5 && (_Diagnostic == 12 || _Diagnostic == 13))
+            {
+                float3 l = _Diagnostic == 12 ? key : normalize(float3(82,105,-70)-i.world*1000);
+                float grey = .40*(.28+.90*saturate(.15+.85*dot(n,l)))+.10*Spec(n,v,l,32);
+                return half4((grey*(1-i.effect.w)).xxx,1);
+            }
+            if (_Part > 5.5 && !layer)
+            {
+                // Body colour and gloss travel with the actual vertices. No
+                // face UVs or baked skin highlights follow an extracted part.
+                float3 base = i.visibility.rgb;
+                float gloss = i.visibility.a;
+                float light = .31 + .92*saturate(dot(n,key)) + .38*saturate(dot(n,fill))
+                    + .28*saturate(dot(n,rim));
+                float spec = gloss*(.17*Spec(n,v,key,28) + .21*Spec(n,v,key,94)
+                    + .14*Spec(n,v,rim,48) + .085*Spec(n,v,fill,32));
+                float3 body = (base*light + spec)*(1-i.effect.w);
+                if (_Diagnostic==1) body = .5*n+.5;
+                if (_Diagnostic==9) body = base;
+                return half4(body,1);
+            }
             float2 uv = i.uv;
             float3 albedo = SAMPLE_TEXTURE2D(_Albedo,sampler_Albedo,uv).rgb;
             float3 map = UnpackNormal(SAMPLE_TEXTURE2D(_Normal,sampler_Albedo,uv));
             float3 s = SAMPLE_TEXTURE2D(_Surface,sampler_Albedo,uv).rgb;
             float4 film = SAMPLE_TEXTURE2D(_Film,sampler_Albedo,uv);
             float3 zone = SAMPLE_TEXTURE2D(_Zones,sampler_Albedo,uv).rgb;
-            float3 n = normalize(i.normal);
+            if (layer)
+            {
+                // Linear skin-space channels. A pure pigment change leaves
+                // normals, film, scatter and both highlights entirely intact.
+                albedo *= 1 - i.tint.x*float3(.27,.34,.30);
+                albedo *= 1 + i.tint.y*float3(.052,-.30,-.24);
+                albedo *= 1 - i.tint.z*float3(.54,.42,.29)*(.64+.36*saturate(dot(n,v)));
+                albedo = lerp(albedo, float3(.92,.77,.54), i.tint.w);
+                albedo = lerp(albedo, float3(.40,.134,.074), i.effect.x);
+                film.g *= 1-i.effect.z;
+            }
             float3 t = normalize(i.tangent.xyz-dot(i.tangent.xyz,n)*n);
             float3 b = cross(n,t)*i.tangent.w;
             float2 dx = ddx(uv), dy = ddy(uv);
@@ -131,13 +177,9 @@ Shader "Blackheads/Portrait"
             float3 rx = cross(py,n), ry = cross(n,px);
             float det = dot(px,rx);
             float3 slope = (dot(g,dx)*rx+dot(g,dy)*ry)*sign(det)/max(abs(det),1e-10);
-            float detail = 1-smoothstep(0,.075,i.effect.y);
+            float detail = layer ? 1-saturate(i.effect.y) : 1-smoothstep(0,.075,i.effect.y);
             float3 sculpt = normalize(n*map.z+t*map.x+b*map.y);
             float3 fine = normalize(lerp(n,sculpt-slope,detail));
-            float3 v = GetWorldSpaceNormalizeViewDir(i.world);
-            float3 key = normalize(float3(-82,105,-70)-i.world*1000);
-            float3 fill = normalize(float3(102,50,-70)-i.world*1000);
-            float3 rim = normalize(float3(70,80,32)-i.world*1000);
             float3 low = normalize(float3(0,-65,-66)-i.world*1000);
             float4 vis = i.visibility;
             float scatter = saturate(film.a*1.35+.15*zone.g);
@@ -157,7 +199,7 @@ Shader "Blackheads/Portrait"
             float3 diffuse = albedo*light*float3(.94,1.085,1.225)*ao;
             diffuse *= lerp(float3(1,.82,.77),1,smoothstep(.15,.83,light));
             diffuse *= 1 + .09*(s.b-.5)*scatter;
-            float flush = i.effect.x*(1-smoothstep(.65,1.96,i.effect.z));
+            float flush = layer ? 0 : i.effect.x*(1-smoothstep(.65,1.96,i.effect.z));
             diffuse *= lerp(1,float3(.96,.61,.53),flush);
             float power = lerp(36,9,s.g);
             float broad = .139*film.r*(vis.r*Spec(fine,v,key,power)
@@ -170,7 +212,7 @@ Shader "Blackheads/Portrait"
             // submerged facet cannot draw a dark triangle above the lip.
             float opening = i.effect.x*(1-smoothstep(.89,1.08,i.effect.z));
             float depth = smoothstep(0,.32,i.effect.y)*(1-smoothstep(.91,1.01,i.effect.z));
-            color = lerp(color,wall,max(opening,depth));
+            if (!layer) color = lerp(color,wall,max(opening,depth));
             if (_Diagnostic==1) color = fine*.5+.5;
             if (_Diagnostic==2) color = s.rrr;
             if (_Diagnostic==3) color = vis.rgb;

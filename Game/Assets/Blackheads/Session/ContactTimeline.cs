@@ -186,6 +186,37 @@ namespace Blackheads.Session
         // pose. Never reopen a closed stamp, create a grip or overwrite an earlier result.
         public void ContinueLoop(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Loop);
         public void ContinueVacuum(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Vacuum);
+        public void ContinueTweezers(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Tweezers);
+
+        bool GripHold(PartKey key, out Hold hold)
+        {
+            foreach (var active in holds)
+                if (active.Start.Input.Tool==ToolCode.Tweezers && active.Start.Input.Key.Equals(key))
+                {
+                    hold = active;
+                    return true;
+                }
+            hold = default;
+            return false;
+        }
+
+        public double TweezersDue(PartKey key) =>
+            GripHold(key,out var hold) && hold.Due<long.MaxValue ? hold.Due/Hz : double.PositiveInfinity;
+
+        // Validate the same final material section that K3 will commit, including
+        // measured 07 travel. A rejected section must interrupt no later than Due.
+        public double PreviewTweezers(double from, double until, Drive? travel, ref PartState part)
+        {
+            Hold hold;
+            if (travel is Drive move)
+            {
+                if (!move.Key.Equals(part.Key) || ProjectLoad(from,move,ToolCode.Tweezers,out hold)<0) return until;
+            }
+            else if (!GripHold(part.Key,out hold)) return until;
+            long stamp = Math.Min(Stamp(until),hold.Due);
+            part = hold.Advance(stamp).State;
+            return stamp / Hz;
+        }
 
         // A second grip is only admissible if the old one will still be linked
         // when it leaves the aperture. Use K3's exact rounding and loss priority.

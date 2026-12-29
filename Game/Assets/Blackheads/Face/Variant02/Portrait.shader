@@ -195,7 +195,7 @@ Shader "Blackheads/Portrait"
         // Shallow, interrupted folds across the frontalis. The three valleys
         // are authored in head mm, not repeated in UV space. A low frequency
         // sample of the existing grain modulates both depth and oil.
-        float2 Forehead(float2 p, float coverage, inout float3 n)
+        float3 Forehead(float2 p, float coverage, inout float3 n)
         {
             float weight = smoothstep(.40,1,coverage);
             float grain = SAMPLE_TEXTURE2D_LOD(_Micro,sampler_Micro,p*.009+float2(.51,-.08),3).r;
@@ -208,16 +208,19 @@ Shader "Blackheads/Portrait"
             float3 width = float3(.15,.21,.17);
             float3 q = (p.y-float3(64.4,69.6,75.2) + bend*x*x + .13*wave)/width;
             float3 spread = x/float3(14,22,17);
-            float3 depth = exp(-q*q-spread*spread) * weight
-                * saturate(.72+.23*oil + .38*sin(x*float3(.56,.77,.31)));
+            float3 profile = exp(-q*q-spread*spread) * weight;
+            float3 depth = profile * saturate(.72+.23*oil + .38*sin(x*float3(.56,.77,.31)));
             float3 dy = 2*q*depth*float3(.014,.023,.016)/width;
             float2 gradient = float2(dot(dy,2*bend*x+.13*freq*slope),dy.x+dy.y+dy.z);
             float3 tilt = TransformObjectToWorldDir(float3(gradient,0),false);
             n = normalize(n - tilt + dot(n,tilt)*n);
-            return float2(oil*weight,depth.x+depth.y+depth.z);
+            // Soft occlusion follows each valley even where the oil breaks up
+            // its highlight. Keep it separate from the measured tool shadow.
+            float occlusion = dot(lerp(profile,depth,.39),float3(.11,.13,.115));
+            return float3(oil*weight,depth.x+depth.y+depth.z,occlusion);
         }
 
-        float3 ContactNormal(Varyings i, out float shadow, out float2 finish)
+        float3 ContactNormal(Varyings i, out float shadow, out float3 finish)
         {
             float3 n = normalize(i.normal);
             shadow = i.effect.w;
@@ -243,7 +246,7 @@ Shader "Blackheads/Portrait"
         {
             bool layer = _Part > 6.5;
             float shadow;
-            float2 finish;
+            float3 finish;
             float3 n = ContactNormal(i,shadow,finish);
             float3 v = GetWorldSpaceNormalizeViewDir(i.world);
             float3 key = normalize(float3(-82,105,-70)-i.world*1000);
@@ -324,6 +327,7 @@ Shader "Blackheads/Portrait"
             // Fill light scattered through the nasal wing and adjacent fold.
             light += .14*zone.b*saturate(dot(n,fill))*vis.g;
             float ao = lerp(1,s.r,.25);
+            ao *= 1 - finish.z*detail;
             float3 diffuse = albedo*light*float3(.94,1.085,1.225)*ao;
             diffuse *= lerp(float3(1,.82,.77),1,smoothstep(.15,.83,light));
             diffuse *= 1 + .09*(s.b-.5)*scatter;
@@ -365,7 +369,7 @@ Shader "Blackheads/Portrait"
         half4 Normals(Varyings i) : SV_Target
         {
             float shadow;
-            float2 finish;
+            float3 finish;
             return half4(ContactNormal(i,shadow,finish),0);
         }
         ENDHLSL

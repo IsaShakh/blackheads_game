@@ -11,21 +11,24 @@ using Object = UnityEngine.Object;
 
 namespace Blackheads.Face.Editor
 {
-    // Stage 4 is independent of DiagnosticV1. The source digest covers the original
+    // ToolsV2 is independent of DiagnosticV1. The source digest covers the original
     // Blender weights and versions. K6 covers the ordered gates, adjacency and mip 0.
     public static class ToolZoneBake
     {
         const string Folder = Variant02Importer.Root + "Tools/";
         const string RestHash = "33ad4f602243235a1af35be6fa5ff854b6935e0ec9e688549e1f808a4c612e59";
-        const string SourceHash = "74a4392785471a3960f27b90fc8c0806729bb24e429bde4a3adb643a169a6689";
-        internal const string SupportHash = "343746bdd4dbf772dab61fa7981ff2bdb45d651f77d3720f04fad50d34637ead";
-        static readonly string[] Ids = { "nose", "left-cheek", "right-cheek", "forehead" };
+        const string Stage4Source = "74a4392785471a3960f27b90fc8c0806729bb24e429bde4a3adb643a169a6689";
+        const string Stage4Support = "343746bdd4dbf772dab61fa7981ff2bdb45d651f77d3720f04fad50d34637ead";
+        const string SourceHash = "e2cbe0b2a5aa077319b01a8943ca8a83b44cc18ea907475bd8c306c9408d5e05";
+        internal const string SupportHash = "aed0adee6eee6ebe503027ebe5863ae8bf2bc452c73c3698428daeefcdc49377";
+        static readonly string[] Ids = { "nose", "left-cheek", "right-cheek", "forehead", "glabella" };
 
         public static void Stage4() => Build(4);
+        public static void Stage5() => Build(5);
 
         public static void Build(int stage) => Bake(stage, Folder, true);
 
-        // Only write Bindings and Support into an isolated copy of the eight source files.
+        // Only write Bindings and Support into an isolated copy of the source files.
         public static void Build(int stage, string folder)
         {
             Require(folder != null && folder.StartsWith("Assets/", StringComparison.Ordinal) &&
@@ -43,7 +46,8 @@ namespace Blackheads.Face.Editor
 
         static void Bake(int stage, string folder, bool publish)
         {
-            if (stage != 4) throw new ArgumentOutOfRangeException(nameof(stage));
+            if (stage is not (4 or 5)) throw new ArgumentOutOfRangeException(nameof(stage));
+            var ids = Ids.Take(stage).ToArray();
             var model = FaceSetup.Load<GameObject>("Face02.fbx").transform;
             var head = model.Find("Face02");
             Vector3 scale = model.Find("ScaleB").position - model.Find("ScaleA").position;
@@ -56,15 +60,15 @@ namespace Blackheads.Face.Editor
 
             var bytes = File.ReadAllBytes(folder + "Anchors.json");
             using var sha = SHA256.Create();
-            Require(BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant() == SourceHash,
-                "Stale stage 4 anchors or versions");
+            string digest = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
+            Require(digest == (stage == 4 ? Stage4Source : SourceHash), $"Stale stage {stage} anchors or versions");
             var source = JsonUtility.FromJson<Variant02Check.Source>(Encoding.UTF8.GetString(bytes));
             var gates = File.ReadAllBytes(folder + "Eligibility.bytes");
             Require(gates.Length == 2 * 208652, "Expected two eligibility bytes per triangle");
             foreach (var p in source.anchors)
             {
                 int owner = gates[p.triangle], reason = gates[gates.Length/2 + p.triangle];
-                Require(p.available ? owner == Array.IndexOf(Ids, p.zone) + 1 && reason == 0 :
+                Require(p.available ? owner == Array.IndexOf(ids, p.zone) + 1 && reason == 0 :
                     owner == 0 && reason != 0, "Eligibility mismatch at " + p.name);
             }
 
@@ -75,17 +79,19 @@ namespace Blackheads.Face.Editor
                 rest.sharedMesh = mesh;
                 Physics.SyncTransforms();
                 // Variant02Check.Corners measured ACB on this exact fingerprint.
-                var json = Variant02Check.Bind(source, mesh, rest, Ids, new[] { 0, 2, 1 });
+                var json = Variant02Check.Bind(source, mesh, rest, ids, new[] { 0, 2, 1 });
                 var table = JsonUtility.FromJson<FaceSetup.Table>(json);
                 var header = new SurfaceHeader(table.meshVersion, table.masksVersion, table.controlPointsVersion,
-                    table.unityMeshSha256, table.generatorSeed, Ids, table.zones.Select(z => z.maskIndex).ToArray());
-                var planes = Ids.Concat(new[] { "Zones", "Exclude" })
+                    table.unityMeshSha256, table.generatorSeed, ids, table.zones.Select(z => z.maskIndex).ToArray());
+                var planes = ids.Concat(new[] { "Zones", "Exclude" })
                     .Select(name => ReadPlane(folder + name + ".png")).ToArray();
                 var support = SurfacePackage.Encode(header, gates, Twins(mesh), planes);
                 var opened = SurfacePackage.TryOpen(mesh, header, support, gates, out var package);
                 Require(opened.Valid, $"K6 {opened.Reason} at triangle {opened.Triangle}");
-                Require(package.SupportHash == SupportHash, "Stale stage 4 gates, masks or support");
-                CheckSweeps(rest, package, table.zones[3].controlPoints, gates);
+                Require(package.SupportHash == (stage == 4 ? Stage4Support : SupportHash),
+                    $"Stale stage {stage} gates, masks or support");
+                for (int i = 3; i < stage; i++)
+                    CheckSweeps(rest, package, table.zones[i].controlPoints, gates, ids[i]);
 
                 Write(folder + "Bindings.json", Encoding.UTF8.GetBytes(json));
                 Write(folder + "Support.bytes", support);
@@ -141,11 +147,12 @@ namespace Blackheads.Face.Editor
             return twins;
         }
 
-        static void CheckSweeps(MeshCollider rest, SurfacePackage package, NoseLayout.Binding[] controls, byte[] gates)
+        static void CheckSweeps(MeshCollider rest, SurfacePackage package, NoseLayout.Binding[] controls,
+            byte[] gates, string zone)
         {
             var geometry = new NoseLayout.Surface(rest.sharedMesh);
             var query = new SupportQuery(rest, package);
-            var eye = new GameObject("Forehead probe") { hideFlags = HideFlags.HideAndDontSave };
+            var eye = new GameObject(zone + " probe") { hideFlags = HideFlags.HideAndDontSave };
             try
             {
                 var camera = eye.AddComponent<Camera>();
@@ -163,7 +170,7 @@ namespace Blackheads.Face.Editor
                     var path = new Footprint(new Anchor(point.Triangle, point.Weights),
                         Disk(point), float.MaxValue, previous);
                     var result = query.Check(path, camera);
-                    Require(result.Valid, $"Forehead sweep {point.Id}: {result.Reason} at {result.Triangle}");
+                    Require(result.Valid, $"{zone} sweep {point.Id}: {result.Reason} at {result.Triangle}");
                 }
             }
             finally { Object.DestroyImmediate(eye); }
@@ -171,7 +178,7 @@ namespace Blackheads.Face.Editor
 
         static Vector3[][] Disk(NoseLayout.Target center)
         {
-            // The pad also covers the entire 3 mm vacuum window and its 0.4 mm wall.
+            // This checks the tissue footprint. It does not certify a vacuum seal.
             var rim = new Vector3[96];
             float radius = TissueInput.NoseRadiusM / Mathf.Cos(Mathf.PI / rim.Length);
             var x = Vector3.Cross(center.Normal, Vector3.up).normalized;

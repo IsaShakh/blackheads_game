@@ -71,14 +71,27 @@ namespace Blackheads.Face
         readonly Vector3 lift;
         internal LandingData Seat { get; }
 
-        PartFlight(SkinSite site,PartState part,double start,in LandingData seat)
+        PartFlight(SkinSite site,PartState part,double start,in LandingData seat,Pose? release = null)
         {
             this.start = start;
             Seat = seat;
-            first = First(site,part);
+            first = release ?? First(site,part);
             rest = Rest(site,part,seat);
-            lift = (site.Normal+Local(seat.Normal)).normalized * Mathf.Max(.00055f,.65f*(float)site.Data.landingRadiusM);
+            // A release can be in the same batch as detachment. Reuse the
+            // carrier arc only to make up the height not yet gained in Transfer.
+            float raised = release.HasValue
+                ? Mathf.Max(0,Vector3.Dot(first.position-site.Position,site.Normal)) : 0;
+            float clearance = Mathf.Max(.00055f,.65f*(float)site.Data.landingRadiusM);
+            lift = (site.Normal+Local(seat.Normal)).normalized*Mathf.Max(0,clearance-raised);
         }
+
+        // Flatten the same corner progressively on approach, reaching the
+        // seated shape before K3 transfers ownership to the resting surface.
+        internal static float RemainingFold(in LandingData seat,double active) =>
+            Mathf.SmoothStep(0,1,(float)((seat.At-active)/Duration));
+
+        internal static PartFlight Scheduled(SkinSite site,PartState part,in LandingData seat,Pose release) =>
+            new(site,part,seat.At-Duration,seat,release);
 
         internal static bool TryPlan(LoopView loop,SkinSite site,PartState part,Snapshot current,double start,
             out PartFlight flight)

@@ -1,8 +1,9 @@
-"""Publish stage 4 masks from the approved rest mesh. Never regenerate the v1 assets.
+"""Publish tool masks from the approved rest mesh. Never regenerate the v1 assets.
 
-python -B experiments/nose/face/game/tool_zones.py --stage 4
+python -B experiments/nose/face/game/tool_zones.py --stage 5
+python -B experiments/nose/face/game/tool_zones.py --stage 4 --output Game/Assets/Stage4
 Use game/requirements.txt and Blender 5.2.6 (BLENDER may point to blender.exe).
-Finish the release in Unity with Blackheads.Face.Editor.ToolZoneBake.Stage4.
+Finish with Blackheads.Face.Editor.ToolZoneBake.Stage5 or Build(4, "Assets/Stage4/").
 """
 
 import argparse
@@ -18,10 +19,25 @@ import tempfile
 root = Path(__file__).resolve().parent
 variant = root.parents[3] / "Game/Assets/Blackheads/Face/Variant02"
 output = variant / "Tools"
-# The largest round contact here is the tissue pad. The vacuum rim (3 mm),
-# wall (0.4 mm) and the corners of its circumscribed 96-gon also fit.
+# Tissue radius. Passing this clearance does not grant vacuum access to the glabella.
 guard = 3.5
 hair_step = 0.5
+controls = {
+    "forehead": [
+        ("Forehead", 0, 69, True),
+        ("ForeheadL", 6, 69, True), ("ForeheadR", -6, 69, True),
+        ("ForeheadLower", 0, 65, True), ("ForeheadUpper", 0, 73, True),
+        ("BrowLimit", 0, 56, False), ("HairLimit", 0, 85, False),
+    ],
+    "glabella": [
+        ("Glabella", 0, 43, True),
+        ("GlabellaL", 1.5, 43, True), ("GlabellaR", -1.5, 43, True),
+        ("GlabellaUpper", 0, 46, True),
+        ("BrowL", 10, 48, False), ("BrowR", -10, 48, False),
+        ("EyeL", 14, 35, False), ("EyeR", -14, 35, False),
+        ("RadixLimit", 0, 33, False), ("GlabellaLimit", 0, 53, False),
+    ],
+}
 
 
 def extract(path):
@@ -40,28 +56,41 @@ def extract(path):
     assert bpy.app.background and bpy.app.version == (5, 2, 6)
     assert abs(scene.unit_settings.scale_length - .001) < 1e-9
     mesh = validate(scene.objects["Head"])
-    # Bound every hair segment near the forehead by balls at most hair_step apart.
+    for side in "LR":
+        eye = scene.objects["Globe." + side]
+        assert eye.matrix_world == Matrix.Identity(4)
+        eye.data.calc_loop_triangles()
+        mesh["eye_v" + side] = array(eye.data.vertices, "co", 3)
+        mesh["eye_t" + side] = array(eye.data.loop_triangles, "vertices", 3, "i")
+    # Bound every nearby hair segment by balls at most hair_step apart.
     # Vellus is the fine fuzz on playable skin. Brows, lashes and fringe are obstacles.
-    samples, radius = [], 0
-    for obj in scene.objects:
-        if obj.type != "CURVES" or obj.name == "Vellus":
-            continue
-        assert obj.matrix_world == Matrix.Identity(4)
-        data = obj.data
-        points = array(data.attributes["position"].data, "vector", 3)
-        strands = points.reshape(len(data.curves), -1, 3)
-        a, b = strands[:, :-1], strands[:, 1:]
-        near = ((np.minimum(a, b) < [55, 33, 100]) & (np.maximum(a, b) > [-55, -22, 43])).all(2)
-        if not near.any():
-            continue
-        radius = max(radius, float(array(data.attributes["radius"].data, "value", 1).max()))
-        a, b = a[near], b[near]
-        count = np.maximum(1, np.ceil(np.linalg.norm(b - a, axis=1) / hair_step)).astype(int)
-        for k in np.unique(count):
-            keep = count == k
-            w = np.linspace(0, 1, k + 1, dtype="f")
-            samples.append((a[keep, None] + w[None, :, None] * (b - a)[keep, None]).reshape(-1, 3))
-    np.savez(path, **mesh, hair=np.concatenate(samples), radius=radius)
+    # Keep the stage 4 envelope separate: lashes have a different maximum radius.
+    for zone, lower, upper in [
+        ("forehead", [-55, -22, 43], [55, 33, 100]),
+        ("glabella", [-22, -22, 20], [22, 33, 67]),
+    ]:
+        samples, radius = [], 0
+        for obj in scene.objects:
+            if obj.type != "CURVES" or obj.name == "Vellus":
+                continue
+            assert obj.matrix_world == Matrix.Identity(4)
+            data = obj.data
+            points = array(data.attributes["position"].data, "vector", 3)
+            strands = points.reshape(len(data.curves), -1, 3)
+            a, b = strands[:, :-1], strands[:, 1:]
+            near = ((np.minimum(a, b) < upper) & (np.maximum(a, b) > lower)).all(2)
+            if not near.any():
+                continue
+            radius = max(radius, float(array(data.attributes["radius"].data, "value", 1).max()))
+            a, b = a[near], b[near]
+            count = np.maximum(1, np.ceil(np.linalg.norm(b - a, axis=1) / hair_step)).astype(int)
+            for k in np.unique(count):
+                keep = count == k
+                w = np.linspace(0, 1, k + 1, dtype="f")
+                samples.append((a[keep, None] + w[None, :, None] * (b - a)[keep, None]).reshape(-1, 3))
+        mesh[zone + "_hair"] = np.concatenate(samples)
+        mesh[zone + "_radius"] = radius
+    np.savez(path, **mesh)
 
 
 def read_rest():
@@ -91,7 +120,7 @@ def visible(scene, face, tri, normal):
     return True
 
 
-def forehead(mesh, scene, owner, reason):
+def extend(mesh, scene, owner, reason, zone, code):
     import igl
     from scipy import sparse
     from scipy.spatial import cKDTree
@@ -100,10 +129,14 @@ def forehead(mesh, scene, owner, reason):
     tri = v[t].astype(float)
     p = tri.mean(1)
     n = unit(mesh["n"].mean(1))
-    # A rounded envelope above the glabella, below the part, before either temple.
     # Only open previously out-of-scope skin. Never reclaim a mucosal or margin veto.
     x, y, z = p.T
-    region = (x / 42)**4 + ((z - 72) / 16)**4 < 1
+    if zone == "forehead":
+        region = (x / 42)**4 + ((z - 72) / 16)**4 < 1
+    else:
+        # Face02 brow heads start at |x| ~10 mm. Stay above the steep radix
+        # and below the published BrowLimit (z=56). Erode the full envelope below.
+        region = (x / 10)**4 + ((z - 44) / 11)**4 < 1
     candidate = region & (y < 16) & (n[:, 1] < -.7) & (owner == 0) & (reason == 1)
     for i in np.flatnonzero(candidate):
         candidate[i] = visible(scene, i, tri[i], n[i])
@@ -112,12 +145,20 @@ def forehead(mesh, scene, owner, reason):
     # triangle radius, including on the far side of the projected tool contour.
     ids = np.flatnonzero(candidate)
     dist = Tree(v, t[~candidate]).query(p[ids])[0]
-    hair = cKDTree(mesh["hair"]).query(p[ids])[0] - hair_step / 2 - mesh["radius"]
-    clearance = np.minimum(hair, dist) - norm(tri[ids] - p[ids, None]).max(1)
+    hair = cKDTree(mesh[zone + "_hair"]).query(p[ids])[0] - hair_step / 2 - mesh[zone + "_radius"]
+    extent = norm(tri[ids] - p[ids, None]).max(1)
+    clearance = np.minimum(hair, dist) - extent
+    if zone == "glabella":
+        for side in "LR":
+            eye = Tree(mesh["eye_v" + side], mesh["eye_t" + side]).query(p[ids])[0] - extent
+            clearance = np.minimum(clearance, eye)
+            print("Globe", side, "minimum over all candidates", eye.min(), "mm")
+        # All previously excluded triangles outside the new mask keep their reason.
+    else:
+        reason[ids] = 2
     safe = ids[clearance >= guard]
-    reason[ids] = 2
     reason[safe] = 0
-    owner[safe] = 4
+    owner[safe] = code
     neighbours = igl.triangle_triangle_adjacency(t)[0][safe]
     assert (neighbours >= 0).all()
     graph = sparse.csr_matrix((np.ones(neighbours.size), (np.repeat(safe, 3), neighbours.ravel())),
@@ -127,11 +168,12 @@ def forehead(mesh, scene, owner, reason):
     corners_uv = np.column_stack((t[safe].ravel(), mesh["uv"][safe].reshape(-1, 2)))
     assert len(np.unique(corners_uv, axis=0)) == len(np.unique(t[safe]))
     corners = tri[safe].reshape(-1, 3)
-    print("Forehead", len(safe), "faces, min clearance", clearance[clearance >= guard].min(),
+    print(zone, len(ids), "visible candidates,", len(safe), "faces, min clearance", clearance[clearance >= guard].min(),
+          "mm, min hair clearance", (hair - extent)[clearance >= guard].min(),
           "mm, bounds XYZ (Unity mm)", corners.min(0)[[0, 2, 1]], corners.max(0)[[0, 2, 1]])
 
 
-def write_maps(uv, previous, owner):
+def write_maps(uv, previous, owner, stage):
     import cv2
 
     def read(name):
@@ -152,19 +194,26 @@ def write_maps(uv, previous, owner):
     rgb = read("Zones.png")
     assert np.array_equal(rgb[:, :, 2], (old > 0) * 255)  # OpenCV BGR
     assert np.array_equal(read("Exclude.png"), (old == 0) * 255)
-    new = (indices >= 0) & (owner[indices] == 4)
-    assert not old[new].any()
-    rgb[new, 2] = 255
+    for code, zone in enumerate(controls, 4):
+        if code > stage:
+            break
+        new = (indices >= 0) & (owner[indices] == code)
+        assert not rgb[new, 2].any()
+        rgb[new, 2] = 255
+        files[zone + ".png"] = encode(new.astype("uint8") * 255)
+        print(zone, new.sum(), "texels")
     files["Zones.png"] = encode(rgb)
     files["Exclude.png"] = encode((255 - rgb[:, :, 2]))
-    files["forehead.png"] = encode(new.astype("uint8") * 255)
-    print("Forehead", new.sum(), "texels")
     return files
 
 
-def build_zones(stage: int) -> None:
-    if stage != 4:
-        raise ValueError("Only stage 4 (forehead) is available")
+def build_zones(stage: int, destination=output) -> None:
+    if stage not in (4, 5):
+        raise ValueError("Expected stage 4 (forehead) or 5 (glabella)")
+    if destination.resolve() in (variant, root / "export", root / "maps"):
+        raise ValueError("Refusing to overwrite v1")
+    if stage == 4 and (destination / "glabella.png").exists():
+        raise ValueError("Use --output with a separate directory to reproduce stage 4")
     if not __debug__:
         raise RuntimeError("Run with geometry validation enabled")
     for folder, names in [
@@ -180,33 +229,34 @@ def build_zones(stage: int) -> None:
     source = json.loads((variant / "Anchors.json").read_bytes())
     owner, reason = np.fromfile(variant / "Eligibility.bytes", "uint8").reshape(2, len(mesh["t"]))
     previous = owner.copy()
-    forehead(mesh, scene, owner, reason)
-    forbidden = Tree(mesh["v"], mesh["t"][owner != 4])
-    files = write_maps(mesh["uv"], previous, owner)
+    for code, (zone, points) in enumerate(controls.items(), 4):
+        extend(mesh, scene, owner, reason, zone, code)
+        forbidden = Tree(mesh["v"], mesh["t"][owner != code])
+        for name, x, z, available in points:
+            tri, weights = shoot(scene, x, z)
+            assert owner[tri] == (code if available else 0)
+            if available:
+                p = weights @ mesh["v"][mesh["t"][tri]]
+                assert forbidden.query(p[None, :])[0][0] > guard
+            anchor = dict(id=len(source["anchors"]) + 1, name=name, zone=zone,
+                          available=available, **record(mesh, tri, weights))
+            source["anchors"].append(anchor)
+            print(name, anchor["id"], tri, owner[tri], reason[tri], anchor["position"])
+        source["masksVersion"] = sha(owner, reason, mesh["uv"])
+        source["controlPointsVersion"] = hashlib.sha256(
+            json.dumps(source["anchors"], sort_keys=True).encode()
+        ).hexdigest()
+        anchors = (json.dumps(source, indent=2) + "\n").encode()
+        if code == 4:
+            assert hashlib.sha256(anchors).hexdigest() == "74a4392785471a3960f27b90fc8c0806729bb24e429bde4a3adb643a169a6689"
+        if code == stage:
+            break
+    files = write_maps(mesh["uv"], previous, owner, stage)
     files["Eligibility.bytes"] = owner.tobytes() + reason.tobytes()
-    source["masksVersion"] = sha(owner, reason, mesh["uv"])
-    for name, x, z, available in [
-        ("Forehead", 0, 69, True),
-        ("ForeheadL", 6, 69, True), ("ForeheadR", -6, 69, True),
-        ("ForeheadLower", 0, 65, True), ("ForeheadUpper", 0, 73, True),
-        ("BrowLimit", 0, 56, False), ("HairLimit", 0, 85, False),
-    ]:
-        tri, weights = shoot(scene, x, z)
-        assert owner[tri] == (4 if available else 0)
-        if available:
-            p = weights @ mesh["v"][mesh["t"][tri]]
-            assert forbidden.query(p[None, :])[0][0] > guard
-        anchor = dict(id=len(source["anchors"]) + 1, name=name, zone="forehead",
-                      available=available, **record(mesh, tri, weights))
-        source["anchors"].append(anchor)
-        print(name, anchor["id"], tri, owner[tri], reason[tri], anchor["position"])
-    source["controlPointsVersion"] = hashlib.sha256(
-        json.dumps(source["anchors"], sort_keys=True).encode()
-    ).hexdigest()
-    files["Anchors.json"] = (json.dumps(source, indent=2) + "\n").encode()
-    output.mkdir(exist_ok=True)
+    files["Anchors.json"] = anchors
+    destination.mkdir(parents=True, exist_ok=True)
     for name, data in files.items():
-        path = output / name
+        path = destination / name
         if not path.exists() or path.read_bytes() != data:
             path.write_bytes(data)
         print(name, hashlib.sha256(data).hexdigest())
@@ -225,5 +275,7 @@ else:
 
     if __name__ == "__main__":
         parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument("--stage", type=int, required=True, choices=[4])
-        build_zones(parser.parse_args().stage)
+        parser.add_argument("--stage", type=int, required=True, choices=[4, 5])
+        parser.add_argument("--output", type=Path, default=output)
+        args = parser.parse_args()
+        build_zones(args.stage, args.output)

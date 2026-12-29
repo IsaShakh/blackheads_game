@@ -247,6 +247,7 @@ MonoBehaviour:
   variantSurface: {fileID: 312324608}
   variantLight: {fileID: 4900000, guid: bfef2aaa639b5ab4daeabfb2e5610430, type: 3}
   eligibility: {fileID: 4900000, guid: 74501abd0162d054f9a5c9cb718210dd, type: 3}
+  toolsEligibility: {fileID: 4900000, guid: ad6815546d223ba4bba74c73a4eae1d7, type: 3}
   variantSkin: {fileID: 2100000, guid: efa52c623c746bc4db0f23b075545efc, type: 2}
   fibres: {fileID: 106686134}
   variantHash: 33ad4f602243235a1af35be6fa5ff854b6935e0ec9e688549e1f808a4c612e59

@@ -14,6 +14,7 @@ CBUFFER_START(UnityPerMaterial)
     float4 _VacuumAxis;    // xyz normal, w contact of the rigid rim
     float4 _VacuumTangent; // xyz sample zero, w exact 24-bit support mask
     float4 _VacuumRoot; // rigid 01/09 body, head-local rest anchor + enabled
+    float4 _JawLeft, _JawRight; // inner pad centres, local metres; w marks visible steel
     float4 _Tray[9]; // contact ellipses of the first layer, in tray mm
     float4 _Shapes[3]; // opening, recovery, depth (mm), radius (mm)
     float4 _PoreNormals[3]; // normal, Blender phase
@@ -26,6 +27,18 @@ CBUFFER_END
 
 TEXTURE2D(_Dense);
 float4 Row(int column, int slot) { return LOAD_TEXTURE2D(_Dense,int2(column,slot)); }
+
+// Project each tapered tip onto the local patch along the portrait key.
+float TipShade(float3 rest, float3 normal, float3 pad, float3 light)
+{
+    float3 delta = 1000*(pad-rest);
+    float h = dot(delta,normal);
+    float reach = clamp(h,0,3);
+    float3 shadow = delta - light*reach/max(.38,dot(light,normal));
+    float radius = .072 + reach*.15;
+    float w = saturate(1-dot(shadow,shadow)/(radius*radius));
+    return .56*w*w*saturate(1+h*16)/(1+reach*1.6);
+}
 
 float Bell(float x) { return exp(-x * x); }
 

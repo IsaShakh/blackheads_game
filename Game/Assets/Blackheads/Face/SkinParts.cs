@@ -223,6 +223,7 @@ namespace Blackheads.Face
         internal readonly ShapeData Data;
         internal bool LowDetail;
         internal SurfacePose Pose;
+        internal float GripLift;
 
         internal SkinSite(SkinCatalog catalog, NoseLayout.Target target, int site, int kind, int id,
             bool flat = false, Shape approved = default)
@@ -284,7 +285,7 @@ namespace Blackheads.Face
     }
 
     // One instance per validated layout. The view owner supplies snapshots, never drives or deltas.
-    public sealed class SkinParts : IDisposable
+    public sealed partial class SkinParts : IDisposable
     {
         internal sealed class Body
         {
@@ -497,6 +498,12 @@ namespace Blackheads.Face
             for (int i = 0; i < indices.Length; i += 3)
             {
                 int a = indices[i], b = indices[i+1], c = indices[i+2];
+                if (field.Affected(a) || field.Affected(b) || field.Affected(c))
+                {
+                    contactFaces.Add(a);
+                    contactFaces.Add(b);
+                    contactFaces.Add(c);
+                }
                 if (points[a].Equals(rest[a]) && points[b].Equals(rest[b]) && points[c].Equals(rest[c])) continue;
                 shell.Add(points[a]);
                 shell.Add(points[b]);
@@ -1026,6 +1033,7 @@ namespace Blackheads.Face
             }
             if (previous != null && previous.Run != current.Run)
             {
+                Grip(null);
                 foreach (var b in bodies.Values) b.Release();
                 bodies.Clear();
                 ClearSpots();
@@ -1033,6 +1041,7 @@ namespace Blackheads.Face
                 dirty = true;
             }
 
+            RestoreGrip(current);
             UpdateDomes(current);
             foreach (var channel in Contact)
             {
@@ -1073,7 +1082,7 @@ namespace Blackheads.Face
                     body = new Body(loop,site.Kind == 10 ? flake : site.Kind is 2 or 3 && wet ? wet : material,$"Skin {key.Run}/{key.Id}/{key.Part}");
                     bodies.Add(key,body);
                 }
-                if (rebuild) Build(body,site,part);
+                if (rebuild || part.Kind == 10 && part.Owner == Owner.InFlight) Build(body,site,part);
                 else body.State = part;
                 Place(body,site,current);
             }
@@ -1092,11 +1101,20 @@ namespace Blackheads.Face
                 HairParts.Build(mesh,site,part,splits.Contains(new PartKey(k.Run,k.Id,k.Part-1)),splits.Contains(k),
                     seamTravel.TryGetValue(k.Id,out float common) ? common : -1f);
             }
+            else if (part.Kind == 10 && part.Owner == Owner.InFlight && Session != null)
+            {
+                float fold = 1;
+                foreach (var seat in Session.Loop.ScheduledLandings)
+                    if (seat.Key.Equals(part.Key))
+                        fold = PartFlight.RemainingFold(seat,Session.Loop.Timeline.ActiveSeconds);
+                masses.Build(mesh,site,part,fold);
+            }
             else masses.Build(mesh,site,part);
             if (mesh.vertexCount == 0) return;
 
             // The common shader samples the pressure field on the undeformed receiving plane.
             mesh.GetVertices(vertices);
+            Stretch(body,site);
             anchors.Clear();
             axes.Clear();
             surfaceCoordinates.Clear();
@@ -1165,6 +1183,7 @@ namespace Blackheads.Face
         public void Dispose()
         {
             if (disposed) return;
+            BindTweezers(null);
             disposed = true;
             foreach (var b in bodies.Values) b.Release();
             foreach (var b in background.Values) b.Release();

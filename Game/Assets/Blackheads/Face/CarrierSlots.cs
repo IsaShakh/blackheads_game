@@ -26,6 +26,10 @@ namespace Blackheads.Face
         double active, surfaceTime;
         ToolPose? contact;
         ContactShade shade;
+        PartKey? carried;
+        double detachedAt;
+        ToolPose? grip;
+        TweezersInput source;
         bool surfaceChanged;
 
         internal CarrierSlots(LoopView loop,SkinCatalog catalog,Placement[] placements)
@@ -58,6 +62,11 @@ namespace Blackheads.Face
             waiting = false;
             foreach (var p in current.Parts)
             {
+                if (p.Owner == Owner.Jaws && !p.Key.Equals(carried))
+                {
+                    carried = p.Key;
+                    detachedAt = current.At;
+                }
                 if (p.Owner == Owner.Landed) continue;
                 if (p.Owner != Owner.InFlight)
                 {
@@ -65,6 +74,10 @@ namespace Blackheads.Face
                     continue;
                 }
                 if (flights.ContainsKey(p.Key)) continue;
+                // T6 observes the commit first. A rebind may also arrive after
+                // Unbind drained a queued release on the previous handler.
+                if (Scheduled(p,driver.Tweezers?.ReleasePose) || Scheduled(p,source?.ReleasePose))
+                    continue;
                 // On an ordinary detach the group time is E. A previously rejected
                 // mount starts moving only now, never from a timestamp in the past.
                 double start = resumedAt ?? current.At;
@@ -76,8 +89,43 @@ namespace Blackheads.Face
                 }
                 else waiting = true;
             }
+            source = driver.Tweezers;
             if (waiting) lastAttempt = driver.View;
         }
+
+        bool Scheduled(PartState part,ToolPose? release)
+        {
+            if (release is not ToolPose pose || pose.Key is not PartKey key || !key.Equals(part.Key))
+                return false;
+            foreach (var seat in skin.Session.Loop.ScheduledLandings)
+            {
+                if (!seat.Key.Equals(key)) continue;
+                var first = skin.HeldPose(part,Transfer(pose,pose.At));
+                flights.Add(key,PartFlight.Scheduled(Site(key.Id),part,seat,first));
+                surfaceChanged = true;
+                return true;
+            }
+            return false;
+        }
+
+        // At E the last sample changes basis from material to reserved seat.
+        // Ease the whole assembly together, clearing the rim before translating.
+        // The same function supplies the release pose on a short tap.
+        internal ToolPose Transfer(in ToolPose pose,double activeTime)
+        {
+            if (carried is not PartKey key || pose.Key is not PartKey k || !key.Equals(k)) return pose;
+            float t = Mathf.Clamp01((float)((activeTime-detachedAt)/.105));
+            if (t >= 1) return pose;
+            var shift = pose.Center-pose.Points[2];
+            var lift = Vector3.Dot(shift,pose.Normal)*pose.Normal;
+            var delta = lift*(Mathf.SmoothStep(0,1,t*1.6f)-1) +
+                (shift-lift)*(Mathf.SmoothStep(0,1,(t-.15f)/.85f)-1);
+            var points = new[]{pose.Points[0]+delta,pose.Points[1]+delta,pose.Points[2],pose.Points[3]};
+            return new ToolPose(run,pose.At,pose.Tool,key,pose.Center+delta,pose.Normal,pose.Tangent,
+                points,pose.Factors,pose.Speed,pose.CarrierId,true);
+        }
+
+        internal void Hold(ToolPose? pose) => grip = pose;
 
         // A camera move can make an entire footprint valid without a K3 change.
         // Changes to neighbouring occupants already arrive through Observe.
@@ -274,7 +322,8 @@ namespace Blackheads.Face
                     return flights.TryGetValue(key,out var flight)
                         ? flight.Evaluate(active) : PartFlight.First(site,part);
                 case Owner.Jaws:
-                    return PartFlight.First(site,part);
+                    return grip is ToolPose pose && pose.Key is PartKey held && held.Equals(key)
+                        ? skin.HeldPose(part,pose) : PartFlight.First(site,part);
                 case Owner.Landed:
                     if (seats.TryGetValue(key,out var seat))
                         return flights.TryGetValue(key,out var landed) && landed.Seat.At == seat.At

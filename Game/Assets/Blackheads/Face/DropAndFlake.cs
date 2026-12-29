@@ -37,11 +37,50 @@ namespace Blackheads.Face
             faces = null;
         }
 
-        internal void Build(Mesh mesh, in SkinSite site, in PartState part)
+        internal void Build(Mesh mesh, in SkinSite site, in PartState part,float fold = 1)
         {
             // The closed cover and the weak fill belong to SkinField.
             if (!site.Active && site.Kind != 10) return;
             if (part.Linked && part.Path == 0 && site.Kind is 2 or 3 or 4 or 5 or 9) return;
+            Generate(site,part,fold);
+            mesh.SetVertices(points);
+            if (site.Kind == 10) mesh.SetUVs(0,FlakeUV);
+            mesh.SetColors(colors);
+            mesh.SetTriangles(indices,0);
+            mesh.RecalculateNormals();
+        }
+
+        // The driver can preview several new sections before Restore uploads the
+        // next mesh. Use the same vertices and triangles, without touching a renderer.
+        internal bool TweezerSection(SkinSite site,PartState part,Vector3 centre,
+            out Vector3 left,out Vector3 right)
+        {
+            Generate(site,part);
+            if (site.Kind == 10)
+            {
+                // First row, t = 0. This pair follows both the moving fold and
+                // residual flattening from the previous tool, including in low LOD.
+                int corner = FlakeAcross.Length-1;
+                left = points[corner];
+                right = points[corner+1];
+                return left.z > .000035f && right.x > left.x;
+            }
+            return JawSlice.Cut(points,indices,centre,false,out left,out right);
+        }
+
+        // Rendering can lag the committed input by several samples. Refresh
+        // the occluding material in the scratch buffer without moving its mesh.
+        internal void Occluder(SkinSite site,PartState part,List<Vector3> vertices,List<int> facesToCheck)
+        {
+            Generate(site,part);
+            vertices.Clear();
+            vertices.AddRange(points);
+            facesToCheck.Clear();
+            facesToCheck.AddRange(indices);
+        }
+
+        void Generate(in SkinSite site,in PartState part,float fold = 1)
+        {
             points.Clear();
             colors.Clear();
             indices.Clear();
@@ -72,15 +111,10 @@ namespace Blackheads.Face
                     Filament(site,part,lip);
                     break;
                 case 10:
-                    Flake(site,part);
+                    Flake(site,part,fold);
                     break;
                 default: return;
             }
-            mesh.SetVertices(points);
-            if (site.Kind == 10) mesh.SetUVs(0,FlakeUV);
-            mesh.SetColors(colors);
-            mesh.SetTriangles(indices,0);
-            mesh.RecalculateNormals();
         }
 
         void Triangle(int a, int b, int c)
@@ -394,7 +428,7 @@ namespace Blackheads.Face
         static readonly float[] FlakeAcross = { -1, -.85f, -.5f, -.25f, 0, .25f, .5f, .85f, 1 };
         readonly List<Vector2> FlakeUV = new(882);
 
-        void Flake(SkinSite site, in PartState part)
+        void Flake(SkinSite site, in PartState part,float fold)
         {
             var data = site.Data;
             float length = (float)data.lengthM;
@@ -402,7 +436,7 @@ namespace Blackheads.Face
             float thickness = (float)data.thicknessM;
             float f = site.Active ? (float)part.Path : 0;
             float raised = part.Linked ? 1 - (float)site.Pose.Pressure :
-                part.Owner is Owner.Jaws or Owner.InFlight ? 1 : 0;
+                part.Owner == Owner.Jaws ? 1 : part.Owner == Owner.InFlight ? fold : 0;
             float angle = ArcAngle(length*f, (float)data.heightM*raised);
             float phase = (site.Site & 15) * (Mathf.PI / 8);
             int steps = site.LowDetail ? 1 : 2;

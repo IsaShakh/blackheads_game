@@ -148,7 +148,9 @@ namespace Blackheads.Face
                 skin = variantSkin;
                 studio = variantLight;
                 dense = true;
-                gates = eligibility.bytes;
+                // The blade samples the same triangle gates as the current
+                // input profile. The 22-point diagnostic map predates ToolsV2.
+                gates = (tools ? toolsEligibility : eligibility).bytes;
                 Physics.SyncTransforms();
                 if (tools) TryOpenTools(toolsProfile);
                 else

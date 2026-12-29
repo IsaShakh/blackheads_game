@@ -68,10 +68,11 @@ namespace Blackheads.Tests
             Assert.IsEmpty(input.GetComponentsInChildren<SpatulaInput>());
             Assert.AreEqual(1,input.GetComponentsInChildren<VacuumInput>().Length);
             Assert.AreSame(session.Current,driver.Current);
-            Assert.AreEqual("343746bdd4dbf772dab61fa7981ff2bdb45d651f77d3720f04fad50d34637ead",
+            Assert.AreEqual("aed0adee6eee6ebe503027ebe5863ae8bf2bc452c73c3698428daeefcdc49377",
                 loop.Character.Layout.Support.SupportHash);
-            Assert.AreEqual(31,loop.Character.Zones.Sum(z => z.ControlPoints.Count));
-            Assert.AreEqual(4,loop.Character.Zones.Count);
+            Assert.AreEqual(41,loop.Character.Zones.Sum(z => z.ControlPoints.Count));
+            Assert.AreEqual(5,loop.Character.Zones.Count);
+            Assert.AreEqual("glabella",loop.Character.Zones[4].Id);
             // The synthetic extension below starts from the original three planes.
             // Keep its exact checks independent of the current production stage.
             Assert.IsTrue(loop.TryOpenTools(OriginalTools()),loop.ProfileError);

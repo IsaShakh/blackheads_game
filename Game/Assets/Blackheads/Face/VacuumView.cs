@@ -196,6 +196,11 @@ namespace Blackheads.Face
             if (disposed || key.Run != run || loop.Parts == null || !loop.Session.TryRead(key,out var part) ||
                 !part.Linked || part.Kind is not (1 or 9)) return null;
             var site = loop.Site(key.Id);
+            // The T5 callback receives no orientation and may be followed by
+            // motion while the key stays captured. Require a K7 envelope that
+            // contains the whole released mesh in any projection, including the
+            // tilted tip. A radius measured only at the pore is insufficient.
+            if (loop.PlacementRadius(key.Id) < (part.Kind == 1 ? .0013f : .0021f)) return null;
             int used = 0;
             var mounts = loop.Session.Current.Mounts;
             for (int i = 0; i < mounts.Count; i++)

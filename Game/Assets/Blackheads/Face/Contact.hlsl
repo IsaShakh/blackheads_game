@@ -13,6 +13,7 @@ CBUFFER_START(UnityPerMaterial)
     float4 _Vacuum;        // xyz centre, w smoothed lift in metres (already weighted by suction)
     float4 _VacuumAxis;    // xyz normal, w contact of the rigid rim
     float4 _VacuumTangent; // xyz sample zero, w exact 24-bit support mask
+    float4 _VacuumRoot; // rigid 01/09 body, head-local rest anchor + enabled
     float4 _Tray[9]; // contact ellipses of the first layer, in tray mm
     float4 _Shapes[3]; // opening, recovery, depth (mm), radius (mm)
     float4 _PoreNormals[3]; // normal, Blender phase
@@ -188,7 +189,8 @@ void SitePose(inout float3 p, inout float3 n, float4 profile, float3 axis,
     {
         // The Transform maps local +Z to the anchor normal. The same key
         // becomes a rigid carrier mesh by setting the pressure weight to zero.
-        p.z += profile.w * ToolOffset(profile.xyz, axis, tilt, shade);
+        float3 rest = VacuumActive() && _VacuumRoot.w > .5 ? _VacuumRoot.xyz : profile.xyz;
+        p.z += profile.w * ToolOffset(rest, axis, tilt, shade);
         effect = float4(0,0,0,profile.w*shade);
         return;
     }

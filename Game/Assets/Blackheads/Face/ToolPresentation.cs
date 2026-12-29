@@ -393,6 +393,8 @@ namespace Blackheads.Face
             static readonly int Axis = Shader.PropertyToID("_VacuumAxis");
             static readonly int Tangent = Shader.PropertyToID("_VacuumTangent");
             readonly System.Collections.Generic.List<Material> receivers = new();
+            static readonly int Root = Shader.PropertyToID("_VacuumRoot");
+            readonly System.Collections.Generic.List<Renderer> anchored = new();
             Material face;
             Vector3 center, normal, tangent;
             double stamp;
@@ -415,6 +417,18 @@ namespace Blackheads.Face
                 if (loop.Parts != null)
                 {
                     receivers.Add(loop.Parts.Material);
+                    // SitePose otherwise samples pressure under each tip vertex.
+                    // Give each rigid extractable body the same rest anchor used
+                    // by VacuumView.Start at the ownership boundary.
+                    var block = new MaterialPropertyBlock();
+                    foreach (var body in loop.Parts.Bodies)
+                    {
+                        if (body.State.Kind is not (1 or 9)) continue;
+                        var p = loop.Site(body.State.Key.Id).Position;
+                        block.SetVector(Root,new Vector4(p.x,p.y,p.z,1));
+                        body.Renderer.SetPropertyBlock(block);
+                        anchored.Add(body.Renderer);
+                    }
                     foreach (var r in loop.GetComponentsInChildren<MeshRenderer>())
                     {
                         var m = r.sharedMaterial;
@@ -435,6 +449,9 @@ namespace Blackheads.Face
                 }
                 face = null;
                 receivers.Clear();
+                foreach (var body in anchored)
+                    if (body) body.SetPropertyBlock(null);
+                anchored.Clear();
             }
 
             void Integrate(double at)

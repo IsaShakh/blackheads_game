@@ -88,11 +88,12 @@ namespace Blackheads.Tests
             return part.Linked;
         }
 
-        Placement Site(int id,NoseLayout.Target target,string zone,int kind = 1)
+        Placement Site(int id,NoseLayout.Target target,string zone,int kind = 1,float envelope = .0013f)
         {
             var a = new Anchor(target.Triangle,target.Weights);
-            float radius = kind == 1 ? .00075f : .0004f;
-            var x = Vector3.Cross(target.Normal,Vector3.up).normalized*radius;
+            float radius = kind == 1 ? envelope : .0004f;
+            // K7 route proof on the rest plane, separate from the 3D reservation.
+            var x = Vector3.Cross(target.Normal,Vector3.up).normalized*Mathf.Min(radius,.00075f);
             var y = Vector3.Cross(target.Normal,x);
             var p = target.Position;
             var area = new Footprint(a,new[]{new[]{p+x+y,p+x-y,p-x-y,p-x+y}},.0002f);
@@ -100,7 +101,7 @@ namespace Blackheads.Tests
                 new RouteStep(ToolCode.VidalNeedle,0,3,proof,area),
                 new RouteStep(ToolCode.Loop,0,3,proof,area,area)) :
                 new Route(id,new RouteStep(ToolCode.Vacuum,0,3,proof,area));
-            return new Placement(id,zone,a,id,radius,loop.Layout.Support.SupportHash,catalog.Shapes()[kind-1],route);
+            return new Placement(id,zone,a,id,kind == 9 ? .0021f : radius,loop.Layout.Support.SupportHash,catalog.Shapes()[kind-1],route);
         }
 
         Placement[] Roster()
@@ -136,7 +137,14 @@ namespace Blackheads.Tests
             Select();
         }
 
-        void Send(Phase phase,double at,Vector3 point) => router.Handle(1,phase,Pixel(point),at);
+        void RouteTouch(int id,Phase phase,Vector2 point,double at,bool ui = false)
+        {
+            // Deterministic input at the router boundary, before any subdivision.
+            if (inspection) touches.Add(Invariant($"{driver.Current.Run}\t{at:R}\t{id}\t{phase}\t{point.x:R}\t{point.y:R}\t{ui}\t{router.Mode}\t{router.SelectedTool}"));
+            router.Handle(id,phase,point,at,ui);
+        }
+
+        void Send(Phase phase,double at,Vector3 point) => RouteTouch(1,phase,Pixel(point),at);
         void Show(double at)
         {
             driver.AdvanceTo(at);
@@ -178,6 +186,7 @@ namespace Blackheads.Tests
             CheckSeal();
             CheckDome();
             CheckShadow();
+            CheckPortraitControls();
             float applied = driver.Vacuum.Current.Applied;
             Show(4.48);
             Assert.That(Part().Path,Is.EqualTo(.5).Within(.0001));
@@ -396,6 +405,10 @@ namespace Blackheads.Tests
             var previous = renderer.transform.localPosition;
             float clearance = float.MaxValue, step = 0;
             var points = Body.Mesh.vertices;
+            var envelope = loop.PlacementRadius(key.Id);
+            var extent = points.Max(v => v.magnitude);
+            TestContext.WriteLine(Invariant($"Envelope {Part().Kind}: {extent*1000:R} of {envelope*1000:R} mm"));
+            Assert.Less(extent,envelope);
             var bore = new Bore(Wall("Vacuum bore"));
             int seen = 0;
             var track = guide.Center;
@@ -482,7 +495,7 @@ namespace Blackheads.Tests
                 return new Placement(kind,"forehead",new Anchor(hit.triangleIndex,hit.barycentricCoordinate),
                     index,kind == 12 ? 0 : .0004f,loop.Layout.Support.SupportHash);
             }
-            Open(Site(4,Brow,"forehead",9),Background(9,2,91),Background(11,-2,92),Background(12,4,93));
+            Open(Site(4,Brow,"forehead",9),Background(9,3,91),Background(11,-3,92),Background(12,4,93));
             Forehead();
             Select(ToolKind.Loop);
             Shot("rest");
@@ -596,6 +609,68 @@ namespace Blackheads.Tests
             Assert.IsTrue(Part().Linked);
             Assert.Zero(Now.Score);
             Assert.Zero(loop.Skin.GetVector("_Vacuum").w);
+        }
+
+        [TestCase(.4f,2.45f)]
+        [TestCase(.75f,2.145f)]
+        [TestCase(.75f,2.245f)]
+        [TestCase(1.3f,0f)]
+        [TestCase(1.3f,1.5f)]
+        public void EntryEnvelopeAndRelease(float radiusMm,float offsetMm)
+        {
+            Open(Site(4,Brow,"forehead",1,radiusMm*.001f));
+            Forehead();
+            var site = loop.Site(4);
+            var point = Focus + offsetMm*.001f*(site.Right*.771f+site.Down*.637f);
+            Send(Phase.Began,2,offsetMm == 2.245f ? Focus : point);
+            Show(2);
+            if (offsetMm == 2.245f)
+            {
+                Send(Phase.Moved,2.05,point);
+                Show(2.05);
+            }
+            if (!Pose.Key.HasValue)
+            {
+                Assert.Less(radiusMm,1.3f);
+                Assert.IsTrue(Pose.Valid);
+                Assert.Greater(Pose.Factors[1],0);
+                Show(6);
+                Assert.Zero(Now.Score);
+                Assert.IsTrue(Part().Linked);
+                return;
+            }
+            double due = 2+.73/driver.Vacuum.Current.Applied;
+            Show(due-.000001);
+            Assert.IsTrue(Part().Linked);
+            var root = Body.Renderer.transform;
+            var guide = Pose;
+            var uv = new List<Vector4>();
+            Body.Mesh.GetUVs(1,uv);
+            var block = new MaterialPropertyBlock();
+            Body.Renderer.GetPropertyBlock(block);
+            var anchor = block.GetVector("_VacuumRoot");
+            Vector3 Before(Vector3 p,int i)
+            {
+                var sample = anchor.w > 0 ? anchor : uv[i];
+                float lift = loop.VacuumLift(sample,site.Normal);
+                return root.localPosition+root.localRotation*(p+Vector3.forward*(uv[i].w*lift));
+            }
+            var vertices = Body.Mesh.vertices.Select(Before).ToArray();
+            Show(due);
+            Assert.AreEqual(Owner.Reservoir,Part().Owner);
+            var free = Body.Mesh.vertices;
+            Assert.AreEqual(vertices.Length,free.Length);
+            float reach = 0, jump = 0;
+            for (int i=0;i<free.Length;i++)
+            {
+                var p = root.localPosition+root.localRotation*free[i];
+                jump = Mathf.Max(jump,(p-vertices[i]).magnitude);
+                reach = Mathf.Max(reach,Vector3.ProjectOnPlane(p-guide.Center,guide.Normal).magnitude);
+            }
+            TestContext.WriteLine(Invariant($"Entry offset={offsetMm}, reach={reach*1000:R}, jump={jump*1000:R} mm"));
+            Assert.Less(reach,.003f);
+            Assert.Less(jump,.000002f);
+            Assert.GreaterOrEqual(radiusMm,1.3f);
         }
 
         [Test]
@@ -747,6 +822,127 @@ namespace Blackheads.Tests
             Assert.AreEqual((2,2),(Now.Score,Now.CollectedCount));
         }
 
+        // Project the real Controls canvas with the prefab's width-based scaling
+        // into the same portrait target as the inspection camera. Batch-mode
+        // Screen.safeArea stays desktop-sized, so this is not a device inset test.
+        void CheckPortraitControls()
+        {
+            var label = driver.GetComponentsInChildren<Text>().Single(t => t.text=="Вакуум");
+            var button = label.GetComponentInParent<Button>();
+            var canvas = label.canvas.rootCanvas;
+            var scaler = canvas.GetComponent<CanvasScaler>();
+            Assert.IsTrue(button && button.isActiveAndEnabled && button.IsInteractable());
+            Assert.AreEqual(CanvasScaler.ScaleMode.ScaleWithScreenSize,scaler.uiScaleMode);
+            Assert.Zero(scaler.matchWidthOrHeight);
+            var view = proof;
+            var mode = canvas.renderMode;
+            var camera = canvas.worldCamera;
+            var old = RenderTexture.active;
+            var distance = canvas.planeDistance;
+            float scale = canvas.scaleFactor;
+            var rt = RenderTexture.GetTemporary(W,H,24,RenderTextureFormat.ARGB32,RenderTextureReadWrite.sRGB);
+            try
+            {
+                view.CopyFrom(loop.Camera);
+                view.enabled = false;
+                view.targetTexture = rt;
+                view.aspect = (float)W/H;
+                view.cullingMask |= 1 << canvas.gameObject.layer;
+                Aim(view,Focus,Brow.Normal,.008f);
+                canvas.renderMode = RenderMode.ScreenSpaceCamera;
+                canvas.worldCamera = view;
+                canvas.planeDistance = .03f;
+                canvas.scaleFactor = W/scaler.referenceResolution.x;
+                Canvas.ForceUpdateCanvases();
+                view.Render();
+                void Save(string file)
+                {
+                    if (!inspection) return;
+                    RenderTexture.active = rt;
+                    pixels.ReadPixels(new Rect(0,0,W,H),0,0,false);
+                    File.WriteAllBytes(folder+"/"+file,(byte[])System.Type.GetType("UnityEngine.ImageConversion, UnityEngine.ImageConversionModule",true)
+                        .GetMethod("EncodeToPNG",new[]{typeof(Texture2D)}).Invoke(null,new object[]{pixels}));
+                }
+                Save("controls.png");
+                var corners = new Vector3[4];
+                Vector2 center = view.WorldToScreenPoint(loop.transform.TransformPoint(Focus));
+                float gap = float.PositiveInfinity;
+                foreach (var b in canvas.GetComponentsInChildren<Button>())
+                {
+                    var rect = (RectTransform)b.transform;
+                    rect.GetWorldCorners(corners);
+                    Vector2 lo = view.WorldToScreenPoint(corners[0]), hi = view.WorldToScreenPoint(corners[2]);
+                    if (b == button)
+                    {
+                        Assert.IsTrue(view.pixelRect.Contains(lo) && view.pixelRect.Contains(hi));
+                        Assert.Greater((hi-lo).y,40);
+                    }
+                    var closest = new Vector2(Mathf.Clamp(center.x,lo.x,hi.x),Mathf.Clamp(center.y,lo.y,hi.y));
+                    gap = Mathf.Min(gap,Vector2.Distance(center,closest)-3.4f*W/8);
+                }
+                float boreGap = gap+3.4f*W/8-3*W/7.6f;
+                TestContext.WriteLine(Invariant($"Portrait UI gap {gap:R} px at 8 mm, bore gap {boreGap:R} px at 7.6 mm"));
+                Assert.That(gap,Is.InRange(1f,800f));
+                Assert.Greater(boreGap,0);
+                if (inspection)
+                {
+                    Aim(view,Focus,Brow.Normal,.0076f);
+                    Canvas.ForceUpdateCanvases();
+                    view.Render();
+                    Save("controls-macro.png");
+                }
+            }
+            finally
+            {
+                canvas.worldCamera = camera;
+                canvas.renderMode = mode;
+                canvas.planeDistance = distance;
+                canvas.scaleFactor = scale;
+                view.targetTexture = null;
+                RenderTexture.active = old;
+                RenderTexture.ReleaseTemporary(rt);
+                Canvas.ForceUpdateCanvases();
+            }
+        }
+
+        [Test]
+        public void ReservoirRejectsTheTwentyEighthBody()
+        {
+            var sites = Roster().ToList();
+            var geometry = new NoseLayout.Surface(loop.Rest.sharedMesh);
+            foreach (int x in new[]{-15,-10,-5,5,10,0})
+            {
+                var point = Focus+Vector3.right*(.001f*x);
+                var ray = new Ray(loop.transform.TransformPoint(point+.05f*Brow.Normal),
+                    -loop.transform.TransformDirection(Brow.Normal));
+                Assert.IsTrue(loop.Rest.Raycast(ray,out var hit,.1f));
+                int id = sites.Count+4;
+                var target = geometry.Resolve(new NoseLayout.Binding { id=id, triangle=hit.triangleIndex,
+                    weights=hit.barycentricCoordinate });
+                sites.Add(Site(id,target,"forehead"));
+            }
+            Open(sites.ToArray());
+            for (int id=4;id<31;id++)
+            {
+                var key = Part(id).Key;
+                var seat = driver.Vacuum.Carrier(key);
+                Assert.IsTrue(seat.HasValue);
+                loop.Session.Timeline.Push(id,new Drive(key,ToolCode.Vacuum,p:1,c:1),seat);
+                Show(id+.9);
+                Assert.AreEqual(id-4,Now.Mounts.Single(m=>m.Key.Equals(key)).Slot);
+            }
+            Assert.AreEqual(27,Now.Mounts.Count);
+            Assert.IsNull(driver.Vacuum.Carrier(Part(31).Key));
+            Forehead();
+            Send(Phase.Began,32,loop.Site(31).Position);
+            Show(34);
+            Assert.IsTrue(Pose.Valid);
+            Assert.Greater(Pose.Factors[1],0);
+            Assert.IsNull(Pose.Key);
+            Assert.IsTrue(Part(31).Linked);
+            Assert.AreEqual((27,27,1),(Now.Score,Now.CollectedCount,Now.RemainingCount));
+        }
+
         [Test]
         public void CompletionWithoutFinalSampleRestoresAllKeysAndRetiresOldCarrier()
         {
@@ -851,7 +1047,10 @@ namespace Blackheads.Tests
             Forehead();
             var view = driver.View;
             Assert.IsTrue(driver.GetComponentsInChildren<Text>().Any(t => t.text == "Лоб"));
-            Assert.IsTrue(driver.GetComponentsInChildren<Text>(true).Any(t => t.text == "Вакуум"));
+            var label = driver.GetComponentsInChildren<Text>().Single(t => t.text == "Вакуум");
+            var button = label.GetComponentInParent<Button>();
+            Assert.IsTrue(button && button.isActiveAndEnabled && button.IsInteractable());
+            TestContext.WriteLine($"UI {Screen.width} x {Screen.height}, safe {Screen.safeArea}, view {loop.Camera.pixelRect}");
             var center = loop.Camera.pixelRect.center;
             Assert.That((Pixel(Focus)-center).magnitude,Is.LessThan(1));
             foreach (var zone in new[]{"nose","left-cheek","right-cheek"})
@@ -866,7 +1065,7 @@ namespace Blackheads.Tests
             }
             router.SetMode(GestureMode.Camera);
             double stamp = 1;
-            void Touch(int id,Phase phase,Vector2 pixel) => router.Handle(id,phase,pixel,stamp+=.03);
+            void Touch(int id,Phase phase,Vector2 pixel) => RouteTouch(id,phase,pixel,stamp+=.03);
             void Pinch(float ratio)
             {
                 var d = Vector2.right*loop.Camera.pixelWidth*.05f;
@@ -981,10 +1180,10 @@ namespace Blackheads.Tests
             var events = new List<ToolPose>();
             driver.Posed += events.Add;
             Send(Phase.Began,2,Focus);
-            if (uiFirst) router.Handle(2,Phase.Began,p,2.1,true);
+            if (uiFirst) RouteTouch(2,Phase.Began,p,2.1,true);
             Send(Phase.Ended,2.1,Focus);
-            if (!uiFirst) router.Handle(2,Phase.Began,p,2.1,true);
-            router.Handle(2,Phase.Ended,p,2.11,true);
+            if (!uiFirst) RouteTouch(2,Phase.Began,p,2.1,true);
+            RouteTouch(2,Phase.Ended,p,2.11,true);
             Send(Phase.Began,2.12,Focus);
             Send(Phase.Moved,2.12,Focus);
             Show(2.13);
@@ -1003,6 +1202,7 @@ namespace Blackheads.Tests
         Texture2D pixels;
         System.Func<Texture2D,int,byte[]> encode;
         LoopDiagnostics diagnostics;
+        readonly List<string> touches = new();
         EpisodeLog log;
         LoopSession recorded;
         readonly List<(ToolPose pose,long sequence)> poses = new();
@@ -1032,6 +1232,7 @@ namespace Blackheads.Tests
             recorded = loop.Session;
             diagnostics = driver.GetComponentInChildren<LoopDiagnostics>();
             log = diagnostics.BeginEpisode(caseId,"F5-Face02",Arg("-f5Sha"),loop.Character);
+            touches.Clear();
             poses.Clear();
             driver.Posed += Trace;
             inspection = new GameObject("F5 inspection").AddComponent<Camera>();
@@ -1058,6 +1259,8 @@ namespace Blackheads.Tests
             inspection = null;
             File.Move(log.FilePath,folder+"/"+caseId+".jsonl");
             Assert.IsFalse(log.Incomplete);
+            File.WriteAllLines(folder+"/"+caseId+".touches.tsv",
+                new[]{"run\tat\tid\tphase\tx\ty\tui\tmode\ttool"}.Concat(touches));
             using var events = File.CreateText(folder+"/"+caseId+".events.tsv");
             events.WriteLine("run\tsequence\tat\tid\tpart\tevent\towner\tscore\tcollected\tremaining");
             foreach (var e in recorded.Transitions)

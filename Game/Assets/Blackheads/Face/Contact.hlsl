@@ -10,12 +10,15 @@ CBUFFER_START(UnityPerMaterial)
     float4 _Blade;   // xyz edge centre, w load
     float4 _Across;  // xyz along the working edge, w supported
     float4 _Travel;  // xyz forward tangent, w cheek softness
+    float4 _Vacuum;        // xyz centre, w smoothed lift in metres (already weighted by suction)
+    float4 _VacuumAxis;    // xyz normal, w contact of the rigid rim
+    float4 _VacuumTangent; // xyz sample zero, w exact 24-bit support mask
     float4 _Tray[9]; // contact ellipses of the first layer, in tray mm
     float4 _Shapes[3]; // opening, recovery, depth (mm), radius (mm)
     float4 _PoreNormals[3]; // normal, Blender phase
     float _DenseSkin, _First;
     float _Part;     // legacy 0..5, site-local body 6, render skin / fibres 7
-    float _Feather, _Diagnostic, _Reference;
+    float _Feather, _Diagnostic, _Reference, _ForeheadEnabled;
     float4 _Tissue;  // head-local centre and soft occlusion on the display skin
     float4 _Feet[3], _Caps[3];
 CBUFFER_END
@@ -101,19 +104,78 @@ float LoopPressure(float3 p, float3 n, out float3 tilt, out float shade)
     return depression * weight;
 }
 
-float PressureAt(float3 p, float3 n, out float3 tilt, out float shade)
+bool VacuumActive() { return _Vacuum.w > 0 || _VacuumAxis.w > 0; }
+
+// Between samples i and i+1, return the contact weight and its derivative
+// per radian. Wrap at sample zero even when atan2 rounds up to a full turn.
+float2 RimSupport(float3 d)
+{
+    uint mask = (uint)_VacuumTangent.w;
+    if (mask == 0xffffffu) return float2(1,0);
+    float3 x = _VacuumTangent.xyz, y = cross(_VacuumAxis.xyz,x);
+    float sector = frac(atan2(dot(d,y),dot(d,x)) / TWO_PI) * 24;
+    uint i = (uint)sector % 24u;
+    float a = (mask >> i) & 1u, b = (mask >> ((i+1u) % 24u)) & 1u;
+    float t = frac(sector);
+    return float2(lerp(a,b,t*t*(3-2*t)), (b-a)*6*t*(1-t)*(24/TWO_PI));
+}
+
+// Signed depression (mm), derivatives in the head frame, and rim shadow.
+// The validated disk bounds the field. Fall off before its 3.40 mm edge,
+// across a leak, and away from the visible side of a fold.
+float VacuumPressure(float3 p, float facing, out float3 tilt, out float shade)
+{
+    tilt = 0;
+    shade = 0;
+    float3 axis = _VacuumAxis.xyz;
+    float3 d = (p-_Vacuum.xyz)*1000;
+    float z = dot(d,axis);
+    d -= z*axis;
+    float r2 = dot(d,d);
+    if (r2 >= 3.36*3.36 || abs(z) >= 1.15 || facing <= .45) return 0;
+
+    float r = sqrt(r2);
+    float2 m = float2(1,0);
+    if (r > .85) m = RimSupport(d);
+    float t = saturate((r-.85)/1.85);
+    float vent = t*t*(3-2*t);
+    float seal = 1-(1-m.x)*vent;
+    float dome = max(0,1-r2/9);
+    float x = (r-3)/.36;
+    float rim = max(0,1-x*x);
+    float h = 1000*_Vacuum.w, b = .045*_VacuumAxis.w;
+    float depression = b*m.x*rim*rim - h*seal*dome*dome;
+    float gate = smoothstep(.45,.70,facing)*(1-smoothstep(.65,1.15,abs(z)));
+    shade = .42*gate*_VacuumAxis.w*m.x*rim*rim;
+
+    float radial = h*dome*(4*r*seal/9 + dome*(1-m.x)*6*t*(1-t)/1.85)
+                 - b*m.x*4*x*rim/.36;
+    float angular = (b*rim*rim - h*dome*dome*vent)*m.y;
+    float3 ray = d/max(r,.001);
+    tilt = gate*(radial*ray + angular*cross(axis,ray)/max(r,.85));
+    return gate*depression;
+}
+
+float PressureAt(float3 p, float3 n, out float3 tilt, out float shade, bool skin = false)
 {
     float pressure;
-    if (_Across.w > .5) pressure = BladePressure(p,n,tilt,shade);
+    UNITY_BRANCH if (VacuumActive())
+    {
+        pressure = VacuumPressure(p,dot(n,_VacuumAxis.xyz),tilt,shade);
+        // Portrait resolves the narrow ring per pixel. Keep only the actual
+        // displacement here, leaving the local pore relief and shadow intact.
+        if (skin) { tilt = 0; shade = 0; }
+    }
+    else if (_Across.w > .5) pressure = BladePressure(p,n,tilt,shade);
     else pressure = LoopPressure(p,n,tilt,shade);
     return pressure;
 }
 
 // F3 receives the local relief on the CPU. Apply only the tool field at
 // the corresponding rest sample, in head metres, never at the displaced point.
-float ToolOffset(float3 rest, float3 axis, out float3 tilt, out float shadow)
+float ToolOffset(float3 rest, float3 axis, out float3 tilt, out float shadow, bool skin = false)
 {
-    return -.001 * PressureAt(rest, axis, tilt, shadow);
+    return -.001 * PressureAt(rest, axis, tilt, shadow, skin);
 }
 
 void SitePose(inout float3 p, inout float3 n, float4 profile, float3 axis,
@@ -130,7 +192,7 @@ void SitePose(inout float3 p, inout float3 n, float4 profile, float3 axis,
         effect = float4(0,0,0,profile.w*shade);
         return;
     }
-    p += restNormal * ToolOffset(profile.xyz, restNormal, tilt, shade);
+    p += restNormal * ToolOffset(profile.xyz, restNormal, tilt, shade, true);
     n = normalize(n + tilt - dot(n,tilt)*n);
     effect = float4(finish.xy, finish.w, ContactShadow(shade, finish.z));
 }
@@ -181,7 +243,7 @@ void Deform(inout float3 p, inout float3 n, float4 tangent, float4 profile, out 
     float3 axis = wire ? tangent.xyz : n;
     float3 tilt;
     float shade;
-    float press = PressureAt(wire ? profile.xyz : p, axis, tilt, shade);
+    float press = PressureAt(wire ? profile.xyz : p, axis, tilt, shade, _Part < .5);
     p -= axis * (press * .001);
     effect = float4(0,0,4,shade);
     if (_Part > .5) return;

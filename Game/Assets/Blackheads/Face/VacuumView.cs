@@ -18,7 +18,8 @@ namespace Blackheads.Face
         const double ElbowEnd = LiftSeconds + Math.PI * .0015 / Speed;
         const double Exit = ElbowEnd + .003 / Speed;
         const double ReturnArc = .00055 * Math.PI / 2;
-        const double Covered = Exit + (ReturnArc + .0061) / Speed;
+        const double Runout = .0061;
+        const double Covered = Exit + (ReturnArc + Runout) / Speed;
         readonly LoopView loop;
         readonly long run;
         readonly Wall window, bore, handle;
@@ -239,6 +240,8 @@ namespace Blackheads.Face
                 // Points[31..32] run along X. Lead the smaller outlet bend
                 // with the tip so the 2 mm filament clears its outside wall.
                 double s = (seconds-Exit)*Speed;
+                float tilt = 90*Mathf.Clamp01((.0015f-(float)s)/.0039f);
+                var axis = Quaternion.AngleAxis(tilt,Vector3.up)*straight;
                 Vector3 p;
                 if (s < 0) p = new Vector3(.006f+(float)s,0,.006f);
                 else if (s < ReturnArc)
@@ -246,9 +249,15 @@ namespace Blackheads.Face
                     float a = (float)(s/.00055);
                     p = new Vector3(.006f+.00055f*Mathf.Sin(a),0,.00655f-.00055f*Mathf.Cos(a));
                 }
-                else p = new Vector3(.00655f,0,.00655f+(float)(s-ReturnArc));
-                float tilt = 90*Mathf.Clamp01((.0015f-(float)s)/.0039f);
-                return new Pose(p,Quaternion.AngleAxis(tilt,Vector3.up)*straight);
+                else
+                {
+                    // Enter at the same speed, then accelerate into the sleeve.
+                    float t = (float)((s-ReturnArc)/Runout);
+                    float distance = t*Mathf.Lerp((float)Runout,.00195f+OutletArc+.0044f,t);
+                    var end = Outlet(distance-.00195f);
+                    return new Pose(end.position,end.rotation*axis);
+                }
+                return new Pose(p,axis);
             }
         }
 
@@ -388,13 +397,34 @@ namespace Blackheads.Face
                 float t = j*Mathf.PI/48, r = 1.85f+outlet*Mathf.Cos(i*Step);
                 strip.Vertex(new Vector3(4.7f+r*Mathf.Sin(t),outlet*Mathf.Sin(i*Step),7.85f-r*Mathf.Cos(t)));
             }
-            for (int i = 0; i < Sides; ++i)
-                strip.Vertex(new Vector3(6.55f+outlet*Mathf.Cos(i*Step),outlet*Mathf.Sin(i*Step),11.3f));
+            for (int j = 0; j <= 17; ++j)
+            {
+                var pose = Outlet(j == 17 ? OutletArc+.00316f : j*OutletArc/16);
+                for (int i = 0; i < Sides; ++i)
+                {
+                    var p = new Vector3(outlet*Mathf.Cos(i*Step),outlet*Mathf.Sin(i*Step),0);
+                    strip.Vertex(pose.position*1000 + pose.rotation*p);
+                }
+            }
             return strip.Finish(inner ? "Vacuum bore" : "Vacuum window",inner);
         }
 
-        static readonly Quaternion TankRotation = Quaternion.LookRotation(new Vector3(0,.6f,.8f),Vector3.up);
-        static readonly Vector3 Tank = new(.00655f,.0016f,.0194f);
+        // Continue in the YZ plane so an oblique view along X sees the whole
+        // T5 bend. Frame shared by the swept wall, the moving body and the tank.
+        static readonly float OutletArc = .006f*Mathf.Acos(.6f);
+        static readonly Pose Sleeve = Outlet(OutletArc+.003f);
+        static readonly Quaternion TankRotation = Sleeve.rotation;
+        static readonly Vector3 Tank = Sleeve.position + TankRotation*Vector3.forward*.00786f;
+
+        static Pose Outlet(float distance)
+        {
+            float a = Mathf.Clamp(distance,0,OutletArc)/.006f;
+            var rotation = Quaternion.AngleAxis(-a*Mathf.Rad2Deg,Vector3.right);
+            var position = new Vector3(.00655f,.006f*(1-Mathf.Cos(a)),
+                .0085f+Mathf.Min(0,distance)+.006f*Mathf.Sin(a));
+            position += rotation*Vector3.forward*Mathf.Max(0,distance-OutletArc);
+            return new Pose(position,rotation);
+        }
 
         static Mesh Handle()
         {
@@ -414,31 +444,29 @@ namespace Blackheads.Face
                     strip.Vertex(center+rotation*p,tint);
                 }
             }
-            void Collar(float z,float r,Color color,bool ribbed = false) =>
-                Section(new Vector3(6.55f,0,z),Quaternion.identity,r,color,ribbed);
+            void Collar(float length,float r,Color color,bool ribbed = false) =>
+                Section(Sleeve.position*1000+TankRotation*(Vector3.forward*length),TankRotation,r,color,ribbed);
             void Body(float length,float r,Color color) =>
                 Section(Tank*1000 + TankRotation*(Vector3.forward*length),TankRotation,r,color);
 
             // Recess the end past the leading tip at the last visible pose.
-            Collar(15.3f,.001f,gasket);
-            Collar(15.3f,1.31f,gasket);
-            Collar(13,1.31f,gasket);
-            Collar(11.25f,1.31f,gasket);
-            Collar(11.14f,1.7f,gasket);
-            Collar(11.19f,1.82f,jade);
-            Collar(11.32f,1.88f,knurl);
-            Collar(11.5f,1.9f,knurl,true);
-            Collar(12.54f,2.01f,knurl,true);
-            Collar(12.72f,2.02f,jade);
-            Collar(12.78f,1.93f,gasket);
-            Collar(12.9f,1.93f,gasket);
-            Collar(12.96f,2.04f,satin);
-            Collar(13,2.05f,satin);
+            Collar(4.16f,.001f,gasket);
+            Collar(4.16f,1.31f,gasket);
+            Collar(.11f,1.31f,gasket);
+            Collar(0,1.7f,gasket);
+            Collar(.05f,1.82f,jade);
+            Collar(.18f,1.88f,knurl);
+            Collar(.36f,1.9f,knurl,true);
+            Collar(1.40f,2.01f,knurl,true);
+            Collar(1.58f,2.02f,jade);
+            Collar(1.64f,1.93f,gasket);
+            Collar(1.76f,1.93f,gasket);
+            Collar(1.82f,2.04f,satin);
+            Collar(1.86f,2.05f,satin);
             for (int i = 1; i <= 16; ++i)
             {
-                float t = i/16f, a = t*Mathf.Acos(.8f);
-                var p = new Vector3(6.55f,8*(1-Mathf.Cos(a)),13+8*Mathf.Sin(a));
-                Section(p,Quaternion.AngleAxis(-a*Mathf.Rad2Deg,Vector3.right),2.05f+1.85f*t*t,pearl);
+                float t = i/16f;
+                Collar(1.86f+6*t,2.05f+1.85f*t*t,pearl);
             }
             Body(.55f,4.14f,pearl);
             Body(.72f,4.12f,jade);

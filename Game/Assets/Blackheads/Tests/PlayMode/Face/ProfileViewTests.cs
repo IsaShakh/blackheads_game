@@ -68,7 +68,19 @@ namespace Blackheads.Tests
             Assert.IsEmpty(input.GetComponentsInChildren<SpatulaInput>());
             Assert.AreEqual(1,input.GetComponentsInChildren<VacuumInput>().Length);
             Assert.AreSame(session.Current,driver.Current);
+            Assert.AreEqual("343746bdd4dbf772dab61fa7981ff2bdb45d651f77d3720f04fad50d34637ead",
+                loop.Character.Layout.Support.SupportHash);
+            Assert.AreEqual(31,loop.Character.Zones.Sum(z => z.ControlPoints.Count));
+            Assert.AreEqual(4,loop.Character.Zones.Count);
+            // The synthetic extension below starts from the original three planes.
+            // Keep its exact checks independent of the current production stage.
+            Assert.IsTrue(loop.TryOpenTools(OriginalTools()),loop.ProfileError);
+            session = loop.Session;
+            session.Completed += _ => completed++;
+            session.TransitionRecorded += (e,_,_) => { if (e.Event == EventKind.Detached) spuriousDetached++; };
+            session.FeedbackRequested += _ => sounds++;
             Assert.AreEqual(SupportHash,loop.Character.Layout.Support.SupportHash);
+            Assert.AreEqual(3,loop.Character.Zones.Count);
             Assert.AreEqual(24,loop.Character.Zones.Sum(z => z.ControlPoints.Count));
             var mesh = loop.Rest.sharedMesh;
             Assert.AreEqual(106137,mesh.vertexCount);
@@ -115,10 +127,22 @@ namespace Blackheads.Tests
         static T Asset<T>(string file) where T : Object => AssetDatabase.LoadAssetAtPath<T>(Folder+file);
         T Keep<T>(T value) where T : Object { temporary.Add(value); return value; }
 
+        CharacterProfile OriginalTools()
+        {
+            var profile = Keep(Object.Instantiate(Asset<CharacterProfile>("Character.asset")));
+            using var data = new SerializedObject(profile);
+            data.FindProperty("mode").intValue = (int)CharacterProfile.ProfileMode.ToolsV2;
+            data.FindProperty("support").objectReferenceValue = Asset<TextAsset>("Support.bytes");
+            data.FindProperty("eligibility").objectReferenceValue = Asset<TextAsset>("Eligibility.bytes");
+            data.FindProperty("bindings").objectReferenceValue = Asset<TextAsset>("Bindings.json");
+            data.ApplyModifiedPropertiesWithoutUndo();
+            return profile;
+        }
+
         CharacterProfile ExtendedProfile()
         {
             // A fourth camera anchor on the bridge. Synthetic one-texel planes are only for this fixture.
-            var profile = Keep(Object.Instantiate(Asset<CharacterProfile>("ToolsProfile.asset")));
+            var profile = OriginalTools();
             var data = new SerializedObject(profile);
             var zones = loop.Character.Zones;
             var ids = zones.Select(z => z.Id).Append("extra").ToArray();
@@ -155,10 +179,10 @@ namespace Blackheads.Tests
             var data = new SerializedObject(profile);
             if (stale)
                 data.FindProperty("bindings").objectReferenceValue = Keep(new TextAsset(
-                    Asset<TextAsset>("Bindings.json").text.Replace(Fingerprint,new string('0',64))));
+                    Asset<TextAsset>("Tools/Bindings.json").text.Replace(Fingerprint,new string('0',64))));
             else
             {
-                var bytes = Asset<TextAsset>("Support.bytes").bytes;
+                var bytes = Asset<TextAsset>("Tools/Support.bytes").bytes;
                 bytes[700] ^= 1;
                 data.FindProperty("support").objectReferenceValue = Keep(new TextAsset(bytes));
             }

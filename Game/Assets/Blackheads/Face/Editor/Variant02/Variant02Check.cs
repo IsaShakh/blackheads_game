@@ -33,7 +33,9 @@ namespace Blackheads.Face.Editor
         {
             if (!assetPath.StartsWith(Root, StringComparison.Ordinal)) return;
             string name = Path.GetFileNameWithoutExtension(assetPath);
-            bool mask = name is "nose" or "left-cheek" or "right-cheek" or "Exclude";
+            bool mask = name is "nose" or "left-cheek" or "right-cheek" or "forehead" or "Exclude";
+            // Tools/Zones retains the soft G and B channels, but its R channel is a binary gate.
+            bool point = mask || assetPath == Root + "Tools/Zones.png";
             bool height = name is "MicroHeight" or "Central" or "Macro" or "Edges";
             var m = (TextureImporter)assetImporter;
             m.textureType = name == "Normal" ? TextureImporterType.NormalMap :
@@ -50,8 +52,8 @@ namespace Blackheads.Face.Editor
             m.maxTextureSize = name == "Macro" ? 8192 : 4096;
             m.textureCompression = TextureImporterCompression.Uncompressed;
             m.wrapMode = TextureWrapMode.Clamp;
-            m.filterMode = mask ? FilterMode.Point : FilterMode.Trilinear;
-            m.mipmapEnabled = !mask;
+            m.filterMode = point ? FilterMode.Point : FilterMode.Trilinear;
+            m.mipmapEnabled = !point;
             if (height || mask)
             {
                 var defaults = m.GetDefaultPlatformTextureSettings();
@@ -69,15 +71,16 @@ namespace Blackheads.Face.Editor
         static readonly string[] Ids = { "nose", "left-cheek", "right-cheek" };
 
 #pragma warning disable CS0649
-        [Serializable] sealed class Point
+        [Serializable] internal sealed class Point
         {
             public int id, triangle;
             public string name, zone;
+            public bool available;
             public Vector3 position, normal, weights;
             public Vector2 uv;
         }
 
-        [Serializable] sealed class Source
+        [Serializable] internal sealed class Source
         {
             public string meshVersion, masksVersion, controlPointsVersion;
             public Point[] anchors;
@@ -254,18 +257,17 @@ namespace Blackheads.Face.Editor
             finally { Object.DestroyImmediate(rim.Mesh); }
         }
 
-        static string Bind(Source src, Mesh mesh, Evidence report, MeshCollider collider, string corners)
+        internal static string Bind(Source src, Mesh mesh, MeshCollider collider, string[] ids, int[] order)
         {
             var geo = new NoseLayout.Surface(mesh);
-            var order = Corners(mesh, report, corners);
             var table = new Table
             {
                 meshVersion = src.meshVersion, masksVersion = src.masksVersion,
                 controlPointsVersion = src.controlPointsVersion, unityMeshSha256 = geo.Fingerprint(),
-                zones = Ids.Select((id, i) => new Zone { id = id, maskIndex = i,
+                zones = ids.Select((id, i) => new Zone { id = id, maskIndex = i,
                     controlPoints = src.anchors.Where(p => p.zone == id).Select(Resolve).ToArray() }).ToArray()
             };
-            Check(report.controls == src.anchors.Length, "Unbound anchor");
+            Check(table.zones.Sum(z => z.controlPoints.Length) == src.anchors.Length, "Unbound anchor");
             return JsonUtility.ToJson(table, true) + "\n";
 
             NoseLayout.Binding Resolve(Point p)
@@ -279,7 +281,6 @@ namespace Blackheads.Face.Editor
                 var ray = new Ray(new Vector3(p.position.x, p.position.y, -.065f), Vector3.forward);
                 Check(collider.Raycast(ray, out var hit, .2f) && hit.triangleIndex == p.triangle &&
                     Vector3.Distance(hit.point, point.Position) < .000002f, "First hit " + p.name);
-                report.controls++;
                 return binding;
             }
         }
@@ -348,7 +349,9 @@ namespace Blackheads.Face.Editor
                 var col = go.AddComponent<MeshCollider>();
                 col.sharedMesh = mesh;
                 Physics.SyncTransforms();
-                var json = Bind(src, mesh, report, col, verifyOnly ? "Logs/A416/corners.bin" : Work + "cache/corners.bin");
+                var order = Corners(mesh, report, verifyOnly ? "Logs/A416/corners.bin" : Work + "cache/corners.bin");
+                var json = Bind(src, mesh, col, Ids, order);
+                report.controls = src.anchors.Length;
                 Probe(src, mesh, report, col);
                 bindings = new TextAsset(json);
                 var data = new SerializedObject(profile);

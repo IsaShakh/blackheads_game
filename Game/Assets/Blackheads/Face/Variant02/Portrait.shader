@@ -10,6 +10,8 @@ Shader "Blackheads/Portrait"
         _Surface("AO / roughness / curvature",2D) = "white" {}
         _Film("Specular / coat / coat roughness / scatter",2D) = "gray" {}
         _Zones("Access / softness / oil",2D) = "black" {}
+        [HideInInspector] _ForeheadMask("Forehead coverage",2D) = "black" {}
+        [HideInInspector] _ForeheadEnabled("Forehead present",Float) = 0
         _MicroHeight("Rest height",2D) = "gray" {}
         _Edges("Cheek strips",2D) = "gray" {}
         _Macro("Face detail",2D) = "gray" {}
@@ -24,6 +26,9 @@ Shader "Blackheads/Portrait"
         [HideInInspector] _Blade("Blade centre and load", Vector) = (0,0,0,0)
         [HideInInspector] _Across("Blade edge", Vector) = (0,0,0,0)
         [HideInInspector] _Travel("Blade tangent", Vector) = (0,0,0,0)
+        [HideInInspector] _Vacuum("Nozzle centre and lift", Vector) = (0,0,0,0)
+        [HideInInspector] _VacuumAxis("Nozzle axis and rim contact", Vector) = (0,0,0,0)
+        [HideInInspector] _VacuumTangent("First sample and support bits", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -37,6 +42,7 @@ Shader "Blackheads/Portrait"
         TEXTURE2D(_Film);
         TEXTURE2D(_Surface);
         TEXTURE2D(_Zones);
+        TEXTURE2D(_ForeheadMask);
         TEXTURE2D(_Micro); SAMPLER(sampler_Micro);
         TEXTURE2D(_MicroHeight);
         TEXTURE2D(_Edges);
@@ -61,17 +67,36 @@ Shader "Blackheads/Portrait"
             float3 world : TEXCOORD0;
             float3 normal : TEXCOORD1;
             float4 tangent : TEXCOORD2;
-            float2 uv : TEXCOORD3;
+            float3 uv : TEXCOORD3; // UV0 plus soft forehead coverage
             half4 effect : TEXCOORD4;
             half4 visibility : TEXCOORD5;
             half4 tint : TEXCOORD6;
+            float4 rest : TEXCOORD7;
         };
+
+        // Filter only the optical transition on the single forehead chart.
+        // At this part of the rest atlas 0.0035 UV is about one millimetre.
+        float ForeheadCoverage(float2 uv)
+        {
+            float2 d = float2(.0035,0);
+            float center = SAMPLE_TEXTURE2D_LOD(_ForeheadMask,sampler_LinearClamp,uv,0).r;
+            float sides = SAMPLE_TEXTURE2D_LOD(_ForeheadMask,sampler_LinearClamp,uv+d,0).r
+                        + SAMPLE_TEXTURE2D_LOD(_ForeheadMask,sampler_LinearClamp,uv-d,0).r
+                        + SAMPLE_TEXTURE2D_LOD(_ForeheadMask,sampler_LinearClamp,uv+d.yx,0).r
+                        + SAMPLE_TEXTURE2D_LOD(_ForeheadMask,sampler_LinearClamp,uv-d.yx,0).r;
+            return .6*center + .1*sides;
+        }
+
         Varyings Vert(Input v)
         {
             Varyings o;
             float3 position = v.position.xyz;
             float4 effect;
-            if (_Diagnostic < 0) v.profile = 0;
+            // F3 keeps the undeformed receiving surface in UV1 and UV4.
+            // Empty ToolsV2 uses the original vertex and has no site data.
+            float3 axis = _Part > 6.5 ? v.restNormal : v.normal;
+            o.rest = float4(_Part > 6.5 ? v.profile.xyz : position,dot(axis,_VacuumAxis.xyz));
+            if (_Diagnostic < 0 && _Part < 5.5) v.profile = 0;
             if (_Part > 5.5)
                 SitePose(position,v.normal,v.profile,v.tangent.xyz,v.restNormal,v.finish,effect);
             else
@@ -80,7 +105,9 @@ Shader "Blackheads/Portrait"
             o.clipPos = TransformWorldToHClip(o.world);
             o.normal = TransformObjectToWorldNormal(v.normal);
             o.tangent = float4(TransformObjectToWorldDir(v.tangent.xyz,false),v.tangent.w*GetOddNegativeScale());
-            o.uv = v.uv;
+            o.uv = float3(v.uv,0);
+            UNITY_BRANCH if (_ForeheadEnabled > .5 && o.rest.y > .043 && (_Part < .5 || _Part > 6.5))
+                o.uv.z = ForeheadCoverage(v.uv);
             o.effect = effect;
             o.visibility = v.color;
             o.tint = v.tint;
@@ -139,7 +166,7 @@ Shader "Blackheads/Portrait"
             float3 p = i.tint.xyz;
             bool sheet = i.tint.w > 9;
             bool fan = !sheet && i.tint.w > 7;
-            float2 strip = sheet ? i.uv * float2(1.3,.24) :
+            float2 strip = sheet ? i.uv.xy * float2(1.3,.24) :
                 float2(p.x+.44*p.y, p.z+.32*p.y);
             float2 cut = sheet ? strip.yx :
                 float2(p.y-.38*p.x, p.x+.57*p.z);
@@ -165,19 +192,71 @@ Shader "Blackheads/Portrait"
             return clamp(alpha,.095,.85);
         }
 
+        // Shallow, interrupted folds across the frontalis. The three valleys
+        // are authored in head mm, not repeated in UV space. A low frequency
+        // sample of the existing grain modulates both depth and oil.
+        float3 Forehead(float2 p, float coverage, inout float3 n)
+        {
+            float weight = smoothstep(.40,1,coverage);
+            float grain = SAMPLE_TEXTURE2D_LOD(_Micro,sampler_Micro,p*.009+float2(.51,-.08),3).r;
+            float oil = clamp((grain-.564)*15,-1,1);
+            float3 x = p.x - float3(-3.7,2.1,-.8);
+            float3 freq = float3(.39,.27,.54);
+            float3 wave, slope;
+            sincos(x*freq,wave,slope);
+            float3 bend = float3(.0031,.0024,.0036);
+            float3 width = float3(.15,.21,.17);
+            float3 q = (p.y-float3(64.4,69.6,75.2) + bend*x*x + .13*wave)/width;
+            float3 spread = x/float3(14,22,17);
+            float3 profile = exp(-q*q-spread*spread) * weight;
+            float3 depth = profile * saturate(.72+.23*oil + .38*sin(x*float3(.56,.77,.31)));
+            float3 dy = 2*q*depth*float3(.014,.023,.016)/width;
+            float2 gradient = float2(dot(dy,2*bend*x+.13*freq*slope),dy.x+dy.y+dy.z);
+            float3 tilt = TransformObjectToWorldDir(float3(gradient,0),false);
+            n = normalize(n - tilt + dot(n,tilt)*n);
+            // Soft occlusion follows each valley even where the oil breaks up
+            // its highlight. Keep it separate from the measured tool shadow.
+            float occlusion = dot(lerp(profile,depth,.39),float3(.11,.13,.115));
+            return float3(oil*weight,depth.x+depth.y+depth.z,occlusion);
+        }
+
+        float3 ContactNormal(Varyings i, out float shadow, out float3 finish)
+        {
+            float3 n = normalize(i.normal);
+            shadow = i.effect.w;
+            finish = 0;
+            UNITY_BRANCH if (VacuumActive() && (_Part < .5 || _Part > 6.5))
+            {
+                // The rest mesh is coarser than the 0.36 mm imprint. Evaluate
+                // the same field here so an open arc cannot inherit shadow
+                // from the two supported vertices of a spanning triangle.
+                float3 tilt;
+                float shade;
+                VacuumPressure(i.rest.xyz,i.rest.w,tilt,shade);
+                tilt = TransformObjectToWorldDir(tilt,false);
+                n = normalize(n + tilt - dot(n,tilt)*n);
+                shadow = ContactShadow(shade,shadow);
+            }
+            UNITY_BRANCH if (i.uv.z > .40)
+                finish = Forehead(i.rest.xy*1000,i.uv.z,n);
+            return n;
+        }
+
         half4 Shade(Varyings i) : SV_Target
         {
             bool layer = _Part > 6.5;
-            float3 n = normalize(i.normal);
+            float shadow;
+            float3 finish;
+            float3 n = ContactNormal(i,shadow,finish);
             float3 v = GetWorldSpaceNormalizeViewDir(i.world);
             float3 key = normalize(float3(-82,105,-70)-i.world*1000);
             float3 fill = normalize(float3(102,50,-70)-i.world*1000);
             float3 rim = normalize(float3(70,80,32)-i.world*1000);
-            if (_Part > 5.5 && (_Diagnostic == 12 || _Diagnostic == 13))
+            if ((_Part > 5.5 || VacuumActive() || _ForeheadEnabled > .5) && (_Diagnostic == 12 || _Diagnostic == 13))
             {
                 float3 l = _Diagnostic == 12 ? key : normalize(float3(82,105,-70)-i.world*1000);
                 float grey = .40*(.28+.90*saturate(.15+.85*dot(n,l)))+.10*Spec(n,v,l,32);
-                return half4((grey*(1-i.effect.w)).xxx,1);
+                return half4((grey*(1-shadow)).xxx,1);
             }
             if (_Part > 5.5 && !layer)
             {
@@ -194,17 +273,22 @@ Shader "Blackheads/Portrait"
                     light += .50*saturate(-dot(n,key)) + .18*saturate(-dot(n,fill));
                 float spec = gloss*(.17*Spec(n,v,key,28) + .21*Spec(n,v,key,94)
                     + .14*Spec(n,v,rim,48) + .085*Spec(n,v,fill,32));
-                float3 body = (base*light + spec)*(1-i.effect.w);
+                float3 body = (base*light + spec)*(1-shadow);
                 if (_Diagnostic==1) body = .5*n+.5;
                 if (_Diagnostic==9) body = base;
                 return half4(body,alpha);
             }
-            float2 uv = i.uv;
+            float2 uv = i.uv.xy;
             float3 albedo = SAMPLE_TEXTURE2D(_Albedo,sampler_Albedo,uv).rgb;
             float3 map = UnpackNormal(SAMPLE_TEXTURE2D(_Normal,sampler_Albedo,uv));
             float3 s = SAMPLE_TEXTURE2D(_Surface,sampler_Albedo,uv).rgb;
             float4 film = SAMPLE_TEXTURE2D(_Film,sampler_Albedo,uv);
             float3 zone = SAMPLE_TEXTURE2D(_Zones,sampler_Albedo,uv).rgb;
+            // Preserve the baked attenuation in the pores. Rougher valleys
+            // break the narrow reflection more strongly than the broad one.
+            film.r *= 1 + .14*finish.x - .10*finish.y;
+            film.g *= 1 + .48*finish.x - .36*finish.y;
+            film.b += .05*finish.y - .035*finish.x;
             if (layer)
             {
                 // Linear skin-space channels. A pure pigment change leaves
@@ -243,6 +327,7 @@ Shader "Blackheads/Portrait"
             // Fill light scattered through the nasal wing and adjacent fold.
             light += .14*zone.b*saturate(dot(n,fill))*vis.g;
             float ao = lerp(1,s.r,.25);
+            ao *= 1 - finish.z*detail;
             float3 diffuse = albedo*light*float3(.94,1.085,1.225)*ao;
             diffuse *= lerp(float3(1,.82,.77),1,smoothstep(.15,.83,light));
             diffuse *= 1 + .09*(s.b-.5)*scatter;
@@ -253,7 +338,7 @@ Shader "Blackheads/Portrait"
                 + .47*vis.g*Spec(fine,v,fill,power)+.53*vis.b*Spec(fine,v,rim,power));
             float coat = film.g*(.54+.38*zone.b)*(vis.r*Spec(fine,v,key,lerp(108,35,film.b))
                 + .54*vis.g*Spec(fine,v,fill,lerp(146,32,film.b)));
-            float3 color = (diffuse+(broad+coat)*detail)*(1-i.effect.w);
+            float3 color = (diffuse+(broad+coat)*detail)*(1-shadow);
             float3 wall = float3(.44,.135,.078)*(.75+.25*light)/(1+i.effect.y*1.32);
             // Use the interpolated radius at the mouth, so a partially
             // submerged facet cannot draw a dark triangle above the lip.
@@ -267,7 +352,7 @@ Shader "Blackheads/Portrait"
             if (_Diagnostic==5) color = coat*4;
             if (_Diagnostic==6) color = .4+2*slope;
             if (_Diagnostic==7) color = zone;
-            if (_Diagnostic==8) color = float3(i.effect.y,i.effect.w,i.effect.x);
+            if (_Diagnostic==8) color = float3(i.effect.y,shadow,i.effect.x);
             if (_Diagnostic==9) color = albedo;
             if (_Diagnostic==10) color = film.rgb;
             if (_Diagnostic==11) color = s;
@@ -281,7 +366,12 @@ Shader "Blackheads/Portrait"
             return ApplyShadowClamping(TransformWorldToHClip(ApplyShadowBias(o.world,o.normal,_LightDirection)));
         }
         half4 Depth() : SV_Target { return 0; }
-        half4 Normals(Varyings i) : SV_Target { return half4(normalize(i.normal),0); }
+        half4 Normals(Varyings i) : SV_Target
+        {
+            float shadow;
+            float3 finish;
+            return half4(ContactNormal(i,shadow,finish),0);
+        }
         ENDHLSL
 
         Pass

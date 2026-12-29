@@ -14,11 +14,12 @@ MonoBehaviour:
   m_EditorClassIdentifier: Blackheads.Input::Blackheads.Gestures.CharacterProfile
   mesh: {fileID: 5181553090510325581, guid: c193eeaee9114f74db937a624edd119a, type: 3}
   masks:
-  - {fileID: 2800000, guid: d0d0ceb45f62304448a2c67ce8c63ac5, type: 3}
-  - {fileID: 2800000, guid: db5d6a6f91ff1a64aa5356bc0501fa0f, type: 3}
-  - {fileID: 2800000, guid: 35be3649d0024c546837f7371a7d23f7, type: 3}
-  masksVersion: 81173448e0eeadcfb22553f930bf8e3379d60ecf46621c78e39d2f25c6ed44d2
-  bindings: {fileID: 4900000, guid: b35b2add6e743984f8dff256cfb3d676, type: 3}
+  - {fileID: 2800000, guid: e513f82bfc7e60a46a795a4589358d87, type: 3}
+  - {fileID: 2800000, guid: 487217c97bed46945bd60fc58a366672, type: 3}
+  - {fileID: 2800000, guid: e48727210b822cb4d99fc5e174cf6593, type: 3}
+  - {fileID: 2800000, guid: e2653490c7428e44b988dabe7e3eebf7, type: 3}
+  masksVersion: 44eb8a2b90771ed566833d7afe4d3245ea8eddab32c2555cf0b319285839cf83
+  bindings: {fileID: 4900000, guid: 74a127215e114a442a2d85eafe9ef617, type: 3}
   mode: 1
-  support: {fileID: 4900000, guid: ae5751e835aa8474e9483cd9f9913c16, type: 3}
-  eligibility: {fileID: 4900000, guid: 74501abd0162d054f9a5c9cb718210dd, type: 3}
+  support: {fileID: 4900000, guid: 7f9618986b34270438e7ca5849eb5a3e, type: 3}
+  eligibility: {fileID: 4900000, guid: ad6815546d223ba4bba74c73a4eae1d7, type: 3}

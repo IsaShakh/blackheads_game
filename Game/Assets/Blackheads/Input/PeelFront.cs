@@ -114,7 +114,8 @@ namespace Blackheads.Gestures
             line.Speed = FrontSpeed*(line.Tension-r)/(1-r);
         }
 
-        internal double Advance(in ToolSpan span,ToolFrame output,StripSheet sheet,double along,double across)
+        internal double Advance(in ToolSpan span,ToolFrame output,StripSheet sheet,StripInput input,
+            double along,double across)
         {
             double at = span.From, dt = span.To-at;
             if (dt<=0 || !double.IsFinite(along) || !double.IsFinite(across)) return double.PositiveInfinity;
@@ -149,8 +150,16 @@ namespace Blackheads.Gestures
                 foreach (var line in Lines)
                     if (line.Speed>0) next = Math.Min(next,at+(line.Next-line.Position)/line.Speed);
                 if (next<=at) break;
+                double visible = input.VisibleTravel(sheet,Lines[0].Position+Lines[1].Position,
+                    (next-at)*(Lines[0].Speed+Lines[1].Speed));
+                if (visible<1)
+                {
+                    next = at+(next-at)*visible;
+                    output.LostAt = next;
+                }
                 foreach (var line in Lines)
                     line.Position = Math.Min(Length,line.Position+(next-at)*line.Speed);
+                if (visible<1) break;
                 at = next;
                 if (Lines[0].Position>=Length-Epsilon && Lines[1].Position>=Length-Epsilon) return at;
             }

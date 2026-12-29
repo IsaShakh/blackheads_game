@@ -25,6 +25,7 @@ namespace Blackheads.Gestures
         internal readonly Target Site;
         internal readonly Vector3 Along, Across;
         internal readonly Vector3[] Grid = new Vector3[(Columns+1)*(Rows+1)];
+        internal readonly Target[] Anchors = new Target[Rows*Columns];
         internal readonly double[,] Contact = new double[Rows,Columns];
         internal readonly PeelFront Front = new();
         public readonly string Zone;

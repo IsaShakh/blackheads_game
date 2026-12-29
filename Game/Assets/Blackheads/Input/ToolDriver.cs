@@ -199,6 +199,12 @@ namespace Blackheads.Gestures
         internal void Cancel(double at) => path.Cancel(at);
         internal void Drain() => AdvanceTo(Math.Max(Now, input.Router.ContactTime));
 
+        internal void DrainStrip()
+        {
+            if (Strip!=null && (Strip.Sheet!=null || path.Pending.Exists(k=>k.Tool==ToolCode.Strip)))
+                Drain();
+        }
+
         // End at the last confirmed sample, not the arrival time of a broken recording.
         public void HistoryLost(double at)
         {
@@ -300,6 +306,15 @@ namespace Blackheads.Gestures
                 Commit(at, cancel);
             }
             queue.RemoveRange(0, index);
+            // A Moved event often precedes this update's watermark by a few ms.
+            // Allow one 30 Hz sample plus jitter on a faster display. No motion
+            // or extra force is integrated during this short lookahead.
+            if (queue.Count==0 && held is Knot tail && tail.Phase==Phase.Moved &&
+                handlers[tail.Tool] is StripInput && Strip.Sheet?.Held==true && activeSeconds-through<.05)
+            {
+                path.HoldThrough(through);
+                return;
+            }
             if (queue.Count > 0 && held is Knot pinch && handlers[pinch.Tool] is TweezersInput)
             {
                 travelStart ??= pinch;
@@ -488,8 +503,9 @@ namespace Blackheads.Gestures
             {
                 held = null;
                 loads.Clear();
-                poses.Add(new ToolPose(Current.Run, knot.At, knot.Tool, null, default, default, default,
-                    null, null, 0, 0, false));
+                if (handlers[knot.Tool] is not StripInput)
+                    poses.Add(new ToolPose(Current.Run, knot.At, knot.Tool, null, default, default, default,
+                        null, null, 0, 0, false));
             }
             else
             {

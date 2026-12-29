@@ -89,7 +89,8 @@ namespace Blackheads.Gestures
         // Factors: tip gap above the rest plane in metres, preview weight, dwell fraction.
         // Tweezers: left and right inner pad, material section, reserved landing centre.
         // Factors: closure, tension, effective grip, jaw clearance in metres.
-        // Strip: tab then row-major grid. Factors: readiness, back, both fronts (m), both tensions.
+        // Strip: 39 nodes (3 rows of 13) then one tab. 9 factors: readiness,
+        // then front (m), slack (m), tension and adhesion for each of the two rows.
         public readonly Vector3[] Points;
         // Tissue uses one outline (16 points starting on Right) per stamp. The remaining
         // points correspond to these keys in K3 order. Factors: pressure, dx M, dy M, flip.

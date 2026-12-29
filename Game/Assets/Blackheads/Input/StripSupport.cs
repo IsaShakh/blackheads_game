@@ -91,6 +91,7 @@ namespace Blackheads.Gestures
                     new[]{new[]{a,b,c},new[]{d,c,b}},GapLimit);
                 var check = support.Check(area,camera);
                 if (!check.Valid) return false;
+                sheet.Anchors[row*StripSheet.Columns+col] = anchor;
                 float gap = 0;
                 foreach (var hit in check.Supports)
                 {
@@ -99,8 +100,9 @@ namespace Blackheads.Gestures
                         Vector3.Dot(n,hit.Normal)<.7f) return false;
                     gap = Mathf.Max(gap,hit.GapM);
                 }
-                if (input.FirstButton(Pixel(a),Pixel(b))<=1 || input.FirstButton(Pixel(a),Pixel(c))<=1 ||
-                    input.FirstButton(Pixel(b),Pixel(d))<=1 || input.FirstButton(Pixel(c),Pixel(d))<=1) return false;
+                var min = Vector2.Min(Vector2.Min(Pixel(a),Pixel(b)),Vector2.Min(Pixel(c),Pixel(d)));
+                var max = Vector2.Max(Vector2.Max(Pixel(a),Pixel(b)),Vector2.Max(Pixel(c),Pixel(d)));
+                if (!driver.InViewport(min) || !driver.InViewport(max) || input.CoversButton(min,max)) return false;
                 var (fraction,extra) = Contact?.Invoke(row,col,center) ?? (1f,0f);
                 if (!(fraction>=0 && fraction<=1 && extra>=0 && extra<=GapLimit)) return false;
                 gap = Mathf.Max(extra,gap<1e-7f ? 0 : gap);
@@ -110,6 +112,31 @@ namespace Blackheads.Gestures
             foreach (var data in character.Loop.Current.Landings) if (Overlaps(sheet,data)) return false;
             foreach (var data in character.Loop.ScheduledLandings) if (Overlaps(sheet,data)) return false;
             return any;
+        }
+
+        // The finger can still be on screen when the tab has already left it.
+        // Follow the physical path (at most .1 mm per sample) to the first loss.
+        internal double VisibleTravel(StripSheet sheet,double start,double travel)
+        {
+            if (travel<=0) return 1;
+            int steps = (int)Math.Ceiling(travel/.0001);
+            Vector3 p = Tab(sheet,start);
+            for (int i=1;i<=steps;i++)
+            {
+                double hi = (double)i/steps;
+                Vector3 q = Tab(sheet,start+travel*hi);
+                bool Clear(Vector3 point) => Visible(point) && input.FirstButton(Pixel(p),Pixel(point))>1;
+                if (Clear(q)) { p=q; continue; }
+                double lo = (double)(i-1)/steps;
+                while ((hi-lo)*travel>1e-8)
+                {
+                    double mid = (lo+hi)*.5;
+                    if (Clear(Tab(sheet,start+travel*mid))) lo=mid;
+                    else hi=mid;
+                }
+                return lo;
+            }
+            return 1;
         }
 
         static bool Overlaps(StripSheet sheet,in LandingData data)
@@ -153,8 +180,11 @@ namespace Blackheads.Gestures
                     float.IsFinite(patch.OffsetM.sqrMagnitude))) continue;
                 var point = site.Position+patch.OffsetM;
                 if (Mathf.Abs(Vector3.Dot(point-sheet.Site.Position,sheet.Site.Normal))>.003f ||
-                    !sheet.Locate(point,part.Key,out var seat) || !Visible(point) ||
-                    !support.TryDistance(sheet.Site,site,camera,out _)) continue;
+                    !sheet.Locate(point,part.Key,out var seat) || !Visible(point)) continue;
+                // The full sheet is already checked cell by cell. Join the target
+                // to its own patch so curvature does not cut across the skin.
+                var anchor = sheet.Anchors[seat.Triangle/2];
+                if (!support.TryDistance(anchor,site,camera,out _)) continue;
                 var lift = part.Kind==10 ? sheet.Along : sheet.Site.Normal;
                 float align = Mathf.Clamp01(Vector3.Dot(lift,patch.Axis));
                 sheet.Front.Add(seat,align>.999999f ? 1 : align,patch.RadiusM);

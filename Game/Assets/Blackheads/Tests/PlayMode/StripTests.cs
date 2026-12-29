@@ -84,7 +84,7 @@ namespace Blackheads.Tests
             Touch(Phase.Began,1,-7);
         }
 
-        float TabY() => Pose.Points[0].y*1000+10;
+        float TabY() => Pose.Points[^1].y*1000+10;
 
         [TestCase(0)]
         [TestCase(30)]
@@ -101,8 +101,8 @@ namespace Blackheads.Tests
             Assert.That(Part().Owner, Is.EqualTo(Owner.Strip));
             Assert.That(Part(7).Path, Is.EqualTo(.8).Within(1e-6));
             Assert.That(Part(7).Volume, Is.EqualTo(.752).Within(1e-6));
-            Assert.That(Pose.Factors[2], Is.EqualTo(.0037).Within(1e-8));
-            Assert.That(Pose.Factors[3], Is.EqualTo(.003).Within(1e-8));
+            Assert.That(Pose.Factors[1], Is.EqualTo(.0037).Within(1e-8));
+            Assert.That(Pose.Factors[5], Is.EqualTo(.003).Within(1e-8));
             var mount = Session.Current.Mounts.Single();
             Assert.That(mount.Key, Is.EqualTo(Part().Key));
             Assert.That(mount.LocalM.X, Is.EqualTo(.003).Within(1e-8));
@@ -127,9 +127,9 @@ namespace Blackheads.Tests
             CollectionAssert.AreEqual(new[]{4,7},detached.Select(t=>t.Key.Id));
             Assert.That(detached.All(t=>System.Math.Abs(t.At-2.03)<1e-8), Is.True);
             Assert.That((Session.Score,Session.CollectedCount), Is.EqualTo((2,2)));
-            Assert.That(Pose.Factors[1], Is.Zero);
+            Assert.That(driver.Strip.Sheet.Back, Is.False);
             Touch(Phase.Moved,3.2,39);
-            Assert.That(Pose.Factors[1], Is.EqualTo(1));
+            Assert.That(driver.Strip.Sheet.Back, Is.True);
             Touch(Phase.Ended,3.3,39);
             Assert.That(Pose.Valid, Is.False);
             Assert.That(Session.Current.Mounts.Count, Is.EqualTo(2));
@@ -145,7 +145,7 @@ namespace Blackheads.Tests
             Touch(Phase.Ended,1.9,25);
             Assert.That(Pose.Valid, Is.True);
             Assert.That(Pose.Factors[0], Is.EqualTo(1));
-            Assert.That(Pose.Factors[2], Is.Zero);
+            Assert.That(Pose.Factors[1], Is.Zero);
             Assert.That(Session.Score, Is.Zero);
             Touch(Phase.Began,2,-7);
             Touch(Phase.Ended,3.2,19);
@@ -174,12 +174,12 @@ namespace Blackheads.Tests
             Open();
             Grip();
             Touch(Phase.Moved,1.2,-3);
-            Assert.That(Pose.Factors[2], Is.EqualTo(.002).Within(1e-8));
+            Assert.That(Pose.Factors[1], Is.EqualTo(.002).Within(1e-8));
             Touch(Phase.Moved,1.3,-4);
             Touch(Phase.Moved,1.4,-2);
-            Assert.That(Pose.Factors[2], Is.EqualTo(.0025).Within(1e-8));
+            Assert.That(Pose.Factors[1], Is.EqualTo(.0025).Within(1e-8));
             driver.AdvanceTo(2);
-            Assert.That(Pose.Factors[2], Is.EqualTo(.0025).Within(1e-8));
+            Assert.That(Pose.Factors[1], Is.EqualTo(.0025).Within(1e-8));
             Assert.That(Part().Path, Is.Zero);
         }
 
@@ -201,7 +201,7 @@ namespace Blackheads.Tests
             Open(Site(4,0,-3,Shape.Filament(.001,.0002,.2,.4,.8,.5)));
             Grip();
             Touch(Phase.Moved,2.4,23);
-            Assert.That(Pose.Factors[1], Is.EqualTo(1));
+            Assert.That(driver.Strip.Sheet.Back, Is.True);
             Assert.That((Session.Score,Session.CollectedCount,Part().Owner), Is.EqualTo((0,0,Owner.Target)));
         }
 
@@ -488,7 +488,7 @@ namespace Blackheads.Tests
             live.SelectZone(zone);
             driver.AdvanceTo(1.4);
             Assert.That(Pose.Valid, Is.True);
-            var tab = camera.WorldToScreenPoint(Pose.Points[0]);
+            var tab = camera.WorldToScreenPoint(Pose.Points[^1]);
             router.Handle(1,Phase.Began,tab,1.5);
             driver.AdvanceTo(1.5);
             Assert.That(sheet.Held, Is.True);
@@ -562,6 +562,330 @@ namespace Blackheads.Tests
             Assert.That(driver.Strip.Sheet.Back, Is.False);
             Touch(Phase.Moved,2.8,y+3);
             Assert.That(driver.Strip.Sheet.Back, Is.True);
+        }
+
+        [Test]
+        public void F7ReceivesNodesThenOneTabAndFourValuesPerRow()
+        {
+            Open();
+            Grip();
+            var sheet = driver.Strip.Sheet;
+            Touch(Phase.Moved,1.2,-2.5f);
+            Assert.That(Pose.Points.Length, Is.EqualTo(40));
+            CollectionAssert.AreEqual(sheet.Nodes,Pose.Points.Take(39));
+            Assert.That(Pose.Factors.Length, Is.EqualTo(9));
+            for (int row=0;row<2;row++)
+            {
+                int i = 1+row*4;
+                Assert.That(Pose.Factors[i], Is.EqualTo(sheet.Position(row)).Within(1e-8));
+                Assert.That(Pose.Factors[i+1], Is.EqualTo(sheet.Slack(row)).Within(1e-8));
+                Assert.That(Pose.Factors[i+2], Is.EqualTo(1));
+                Assert.That(Pose.Factors[i+3], Is.EqualTo(1));
+            }
+            Assert.That(Pose.Speed, Is.EqualTo(.0225).Within(1e-6));
+            Touch(Phase.Moved,1.3,-3.5f);
+            Assert.That(Pose.Factors[2], Is.EqualTo(.001).Within(1e-8));
+            Assert.That(Pose.Factors[3], Is.Zero);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void CancellationOnTheLastMeasuredMovementInEitherOrder(bool cancelFirst)
+        {
+            Open();
+            Grip();
+            if (cancelFirst) router.Handle(2,Phase.Began,At(0),2.03,true);
+            Queue(Phase.Ended,2.03,16);
+            if (!cancelFirst) router.Handle(2,Phase.Began,At(0),2.03,true);
+            driver.AdvanceTo(2.4);
+            Assert.That(Part().LimitPending, Is.True);
+            Assert.That(Session.Score, Is.Zero);
+            Assert.That(driver.Strip.Sheet.Held, Is.False);
+        }
+
+        [Test]
+        public void HistoryGapRequiresNewTouchWithoutExtrapolating()
+        {
+            Open();
+            Grip();
+            Touch(Phase.Moved,1.8,11);
+            var expected = Part().Path;
+            Queue(Phase.Moved,2.3,25);
+            driver.HistoryLost(2.1);
+            driver.AdvanceTo(3);
+            Assert.That(Part().Path, Is.EqualTo(expected));
+            Assert.That(Session.Score, Is.Zero);
+            Assert.That(driver.Strip.Sheet.Held, Is.False);
+        }
+
+        [Test]
+        public void TwoIndependentExitsInOneRowLeaveOnlyTheTimeAfterBothHolds()
+        {
+            Open(Site(4,-1,-4,Plug),Site(7,-1,-1,Plug));
+            Grip();
+            Touch(Phase.Moved,3,34);
+            var times = Session.Transitions.Where(t=>t.Event==EventKind.Detached).Select(t=>t.At).ToArray();
+            Assert.That(times.Length, Is.EqualTo(2));
+            Assert.That(times[0], Is.EqualTo(1.93).Within(1e-8));
+            Assert.That(times[1], Is.EqualTo(2.96).Within(1e-8));
+            Assert.That(driver.Strip.Sheet.Position(0), Is.EqualTo(.0054).Within(1e-8));
+        }
+
+        [TestCase(30)]
+        [TestCase(60)]
+        public void RealTimeSamplesDoNotLosePreloadToTheDisplayTail(int fps)
+        {
+            Open();
+            Grip();
+            for (int i=1;i<=1.25*fps;i++)
+            {
+                double at = 1+(double)i/fps;
+                Queue(Phase.Moved,at,-7+22*i/(float)fps);
+                driver.AdvanceTo(at+.002);
+            }
+            Assert.That((Part().Owner,Session.Score), Is.EqualTo((Owner.Strip,1)));
+            Assert.That(Session.Transitions.Single(t=>t.Event==EventKind.Detached).At,
+                Is.EqualTo(2.03).Within(1e-7));
+        }
+
+        [Test]
+        public void TabCannotMoveOutOfViewAheadOfThePointer()
+        {
+            Open(Site(4,0,-3,Shape.Filament(.001,.0002,.2,.4,.8,.5)));
+            camera.transform.localPosition = new Vector3(0,-.0435f,-.1f);
+            Place();
+            Touch(Phase.Began,1,-8);
+            Assert.That(driver.Strip.Sheet.Held, Is.True);
+            Touch(Phase.Moved,2.2,16);
+            Assert.That(driver.Strip.Sheet.Back, Is.False);
+            Assert.That(driver.Strip.Sheet.Held, Is.False);
+            Assert.That(TabY(), Is.InRange(16.3f,16.5f));
+            Assert.That(Session.Score, Is.Zero);
+        }
+
+        [Test]
+        public void SameStampPositionCannotBecomeMotionOnAStationaryFrame()
+        {
+            Open();
+            Grip();
+            Queue(Phase.Moved,1.1,-7);
+            Queue(Phase.Moved,1.1,15);
+            driver.AdvanceTo(1.1);
+            double front = driver.Strip.Sheet.Position(0);
+            driver.AdvanceTo(2.3);
+            Assert.That(driver.Strip.Sheet.Position(0), Is.EqualTo(front));
+            Assert.That(Session.Score, Is.Zero);
+            Assert.That(Part().Path, Is.Zero);
+        }
+
+        [Test]
+        public void InputAtThirtyHertzSurvivesIntermediateRenderFrames()
+        {
+            Open();
+            Grip();
+            for (int i=1;i<=38;i++)
+            {
+                double at = 1+(double)i/30;
+                Queue(Phase.Moved,at,-7+22*i/30f);
+                driver.AdvanceTo(at+.002);
+                driver.AdvanceTo(at+.018);
+            }
+            Assert.That((Part().Owner,Session.Score), Is.EqualTo((Owner.Strip,1)));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ReturnChecksSupportBeforePublishingAWorkingPose(bool rebind)
+        {
+            Open();
+            Place();
+            var sheet = driver.Strip.Sheet;
+            if (rebind) driver.Unbind();
+            else live.SelectZone("cheek");
+            surface.enabled = false;
+            if (rebind) Bind();
+            else live.SelectZone("nose");
+            driver.AdvanceTo(1);
+            Assert.That(Pose.Valid, Is.False);
+            Assert.That(driver.Strip.Sheet, Is.SameAs(sheet));
+            surface.enabled = true;
+            live.SelectZone("cheek");
+            live.SelectZone("nose");
+            driver.AdvanceTo(1.2);
+            Assert.That(Pose.Valid, Is.True);
+        }
+
+        [Test]
+        public void ZoneChangeDrainsTheMeasuredPrefixBeforeSwitchingSurfaces()
+        {
+            PairAtThree();
+            Grip();
+            Queue(Phase.Moved,2.1,16);
+            live.SelectZone("cheek");
+            driver.AdvanceTo(2.2);
+            Assert.That((Part().Owner,Session.Score), Is.EqualTo((Owner.Strip,1)));
+            Assert.That(Part(7).Path, Is.EqualTo(.8).Within(1e-7));
+            Assert.That(driver.Strip.Sheet.Held, Is.False);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AQueuedStrokeCannotUseANewZoom(bool peeling)
+        {
+            Open();
+            if (peeling) Grip();
+            else Queue(Phase.Began,0,0);
+            Queue(Phase.Ended,2.1,peeling ? 4.5f : 0);
+            camera.orthographicSize *= 2;
+            driver.AdvanceTo(2.2);
+            Assert.That(Session.Score, Is.Zero);
+            Assert.That(Part().Path, Is.Zero);
+            Assert.That(driver.Strip.Sheet==null, Is.EqualTo(!peeling));
+            if (peeling) Assert.That(driver.Strip.Sheet.Held, Is.False);
+        }
+
+        [TestCase(1,1,true)]
+        [TestCase(1,-1,true)]
+        [TestCase(-1,1,true)]
+        [TestCase(-1,-1,true)]
+        [TestCase(1,1,false)]
+        [TestCase(1,-1,false)]
+        [TestCase(-1,1,false)]
+        [TestCase(-1,-1,false)]
+        public void Face02PeelOrderRequiresTheEntireFootprint(int side,int direction,bool border)
+        {
+            const string root = "Assets/Blackheads/Face/Variant02/";
+            var profile = AssetDatabase.LoadAssetAtPath<CharacterProfile>(root+"ToolsProfile.asset");
+            using var serialized = new SerializedObject(profile);
+            surface.sharedMesh = (Mesh)serialized.FindProperty("mesh").objectReferenceValue;
+            camera.aspect = 1;
+            camera.orthographicSize = .032f;
+            float cx = border ? 19 : 32;
+            camera.transform.localPosition = new Vector3(side*cx*.001f,.008f,-.116f);
+            Physics.SyncTransforms();
+            var source = profile.CreateSession(surface,router);
+            var hash = source.Layout.Support.SupportHash;
+            var catalog = new Face.SkinCatalog(AssetDatabase.LoadAssetAtPath<TextAsset>(root+"SkinShapes.json"),
+                source.MeshVersion,surface.sharedMesh);
+            Placement PlaceSite(int id,float x,float y,string zone)
+            {
+                var ray = new Ray(new Vector3(side*x,y,-116)*.001f,Vector3.forward);
+                Assert.That(surface.Raycast(ray,out var t,.2f), Is.True);
+                var a = new Anchor(t.triangleIndex,t.barycentricCoordinate);
+                var u = Vector3.Cross(t.normal,Vector3.up).normalized*.0004f;
+                var v = Vector3.Cross(t.normal,u);
+                var p = t.point;
+                var box = new Footprint(a,new[]{new[]{p+u+v,p-u+v,p-u-v,p+u-v}},.0002f);
+                return new Placement(id,zone,a,id,.00045f,hash,catalog.Shapes()[0],
+                    new Route(id,new RouteStep(Tool.Strip,0,3,camera,box)));
+            }
+            int near = side==1 ? 9 : 19;
+            string cheek = side==1 ? "left-cheek" : "right-cheek";
+            var sites = new[]{PlaceSite(near-1,cx+.7f,5,cheek),PlaceSite(near,cx-5,8,border ? "nose" : cheek),
+                PlaceSite(near+1,cx+3,8,cheek)};
+            var result = profile.TryStart(surface,router,sites,new ScrapeLimits(hash,.0008,.001,.5),0,this,ref live);
+            Assert.That(result.Valid, Is.True,result.Reason);
+            live.SelectZone(cheek);
+            Bind();
+            var center = camera.WorldToScreenPoint(new Vector3(side*cx*.001f,.008f,0));
+            var delta = camera.WorldToScreenPoint(new Vector3(side*(cx+direction)*.001f,.008f,0))-center;
+            router.Handle(1,Phase.Began,center,0);
+            router.Handle(1,Phase.Ended,center+delta,.1);
+            driver.AdvanceTo(1);
+            if (border)
+            {
+                // F6 mask at Y=8 mm excludes part of the footprint crossing the nose/cheek boundary.
+                Assert.That(driver.Strip.Sheet, Is.Null);
+                Assert.That(Pose.Valid, Is.False);
+                Assert.That(Session.Transitions, Is.Empty);
+                Assert.That(Session.Current.Parts.All(p=>p.Linked && p.Path==0), Is.True);
+                Assert.That((Session.Score,Session.CollectedCount), Is.EqualTo((0,0)));
+                return;
+            }
+            Assert.That(driver.Strip.Sheet, Is.Not.Null,driver.Strip.LastRejection);
+            var tab = camera.WorldToScreenPoint(Pose.Points[^1]);
+            router.Handle(1,Phase.Began,tab,1.1);
+            driver.AdvanceTo(1.1);
+            Assert.That(driver.Strip.Sheet.Held, Is.True,driver.Strip.LastRejection);
+            // Regrip to keep the finger on screen as the front waits at each site.
+            for (int i=0;i<5 && !driver.Strip.Sheet.Back;i++)
+            {
+                double at = 1.1+i*1.1;
+                if (i>0)
+                {
+                    tab = camera.WorldToScreenPoint(Pose.Points[^1]);
+                    router.Handle(1,Phase.Began,tab,at);
+                }
+                router.Handle(1,Phase.Moved,tab+delta*17,at+.8);
+                driver.AdvanceTo(at+.8);
+                if (driver.Strip.Sheet.Back) break;
+                router.Handle(1,Phase.Ended,tab+delta*17,at+.85);
+                driver.AdvanceTo(at+.85);
+            }
+            var order = Session.Transitions.Where(t=>t.Event==EventKind.Detached).Select(t=>t.Key.Id);
+            CollectionAssert.AreEqual(direction==1 ? new[]{near,near+1} : new[]{near+1,near},order);
+            Assert.That(Part(near-1).Path, Is.Zero);
+            Assert.That((Session.Score,Session.CollectedCount), Is.EqualTo((2,2)));
+        }
+
+        [Test]
+        public void AContinuousCurvedSheetReachesItsFarCell()
+        {
+            // A 15 mm cylinder. The 5.5 mm chord cuts too far through the skin,
+            // but each local cell follows the same visible surface.
+            var mesh = surface.sharedMesh;
+            surface.sharedMesh = null;
+            var vertices = new Vector3[38];
+            var normals = new Vector3[38];
+            var uv = new Vector2[38];
+            var indices = new int[108];
+            var twins = Enumerable.Repeat(-1,108).ToArray();
+            for (int i=0;i<19;i++)
+            {
+                float y = i-9, z = Mathf.Sqrt(225-y*y);
+                for (int j=0;j<2;j++)
+                {
+                    vertices[2*i+j] = new Vector3(j*8-14,y-10,15-z)*.001f;
+                    normals[2*i+j] = new Vector3(0,y,-z)/15;
+                    uv[2*i+j] = new Vector2(j,i/18f);
+                }
+                if (i==18) break;
+                int edge = i*6;
+                new[]{2*i,2*i+2,2*i+1,2*i+1,2*i+2,2*i+3}.CopyTo(indices,edge);
+                twins[edge+1] = edge+3;
+                twins[edge+3] = edge+1;
+                if (i==17) continue;
+                twins[edge+4] = edge+8;
+                twins[edge+8] = edge+4;
+            }
+            mesh.Clear();
+            mesh.vertices = vertices;
+            mesh.normals = normals;
+            mesh.uv = uv;
+            mesh.triangles = indices;
+            surface.sharedMesh = mesh;
+            Physics.SyncTransforms();
+            var geometry = new NoseLayout.Surface(mesh);
+            var header = new SurfaceHeader("m","z","c",geometry.Fingerprint(),"42",new[]{"nose"},new[]{0});
+            var gates = new byte[72];
+            for (int i=0;i<36;i++) gates[i] = 1;
+            var all = new CoveragePlane(2,2,new byte[]{15});
+            var data = SurfacePackage.Encode(header,gates,twins,all,all,Exclusion);
+            Assert.That(SurfacePackage.TryOpen(mesh,header,data,gates,out var package).Valid, Is.True);
+            Assert.That(surface.Raycast(camera.ScreenPointToRay(At(5.5f)),out var hit,1), Is.True);
+            var site = new Placement(4,"nose",new Anchor(hit.triangleIndex,hit.barycentricCoordinate),
+                4,.0005f,package.SupportHash,Plug);
+            var bindings = new[]{site.Binding};
+            var layout = new NoseLayout(mesh,geometry,bindings,"42",package,
+                new[]{site.Definition(limits)},new[]{site.RadiusM});
+            var zones = new[]{new CharacterSession.Zone("nose",null,new NoseLayout.Target[0],bindings)};
+            live = new CharacterSession(layout,router,zones,"m","z","c");
+            Bind();
+            Grip();
+            Assert.That(driver.Strip.Sheet?.Held, Is.True,driver.Strip.LastRejection);
+            Touch(Phase.Moved,4,58);
+            Assert.That(Part().Owner, Is.EqualTo(Owner.Strip));
+            Assert.That(Session.Score, Is.EqualTo(1));
         }
     }
 }

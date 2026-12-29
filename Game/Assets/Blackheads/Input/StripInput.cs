@@ -14,10 +14,11 @@ namespace Blackheads.Gestures
         readonly Dictionary<int,Target> sites = new();
         StripSheet preview;
         Vector2 first, previous;
-        float depth;
+        float depth, speed;
         double clock, finished = double.PositiveInfinity;
         double discardAt = double.PositiveInfinity;
-        bool placing, publish, release;
+        bool placing, publish, release, recheck, unsupported;
+        double? lostAt;
         List<(double At, Drive Load, Mount Seat)> measured;
         public StripSheet Sheet => character.Sheet;
         public string LastRejection { get; private set; }
@@ -40,7 +41,7 @@ namespace Blackheads.Gestures
             }
             if (Sheet!=null)
             {
-                publish = true;
+                publish = recheck = true;
                 if (input.Router.SelectedTool!=ToolKind.Strip) Dismiss(clock,true);
             }
         }
@@ -56,7 +57,10 @@ namespace Blackheads.Gestures
             }
             else discardAt = Math.Min(discardAt,at);
         }
-        internal void ZoneChanged() => publish |= Sheet!=null;
+        internal void ZoneChanged()
+        {
+            if (Sheet!=null) publish = recheck = true;
+        }
 
         void Tick(double at)
         {
@@ -70,10 +74,11 @@ namespace Blackheads.Gestures
         }
 
         // The tab belongs to material, not to the pixel at which it was grabbed.
-        static Vector3 Tab(StripSheet sheet)
+        static Vector3 Tab(StripSheet sheet) => Tab(sheet,sheet.Position(0)+sheet.Position(1));
+
+        static Vector3 Tab(StripSheet sheet,double length)
         {
-            float free = (float)(sheet.Position(0)+sheet.Position(1));
-            return sheet.Site.Position+sheet.Along*(free-.007f)+
+            return sheet.Site.Position+sheet.Along*((float)length-.007f)+
                 sheet.Site.Normal*(.0001f+.0002f*(float)sheet.Ready);
         }
 
@@ -88,6 +93,7 @@ namespace Blackheads.Gestures
 
         void Stop()
         {
+            speed = 0;
             if (Sheet==null) return;
             Sheet.Held = false;
             Sheet.Front.Relax();
@@ -97,6 +103,20 @@ namespace Blackheads.Gestures
         {
             Tick(span.To);
             publish = true;
+            var view = span.View;
+            if (!camera || !head || !rest || !rest.enabled ||
+                !camera.worldToCameraMatrix.Equals(view.View) || !camera.projectionMatrix.Equals(view.Projection) ||
+                !head.localToWorldMatrix.Equals(view.HeadToWorld) || !camera.pixelRect.Equals(view.Rect) ||
+                !Screen.safeArea.Equals(view.SafeArea) || !Screen.dpi.Equals(view.Dpi))
+            {
+                if (Sheet?.Held==true && span.To>span.From) measured = new();
+                Stop();
+                preview = null;
+                placing = false;
+                unsupported = true;
+                output.Reason = LastRejection = "view";
+                return;
+            }
             var phase = span.Current[0].Phase;
             var px = span.WorkingPx[0];
             bool ending = phase==Phase.Ended || span.Cancel;
@@ -104,11 +124,14 @@ namespace Blackheads.Gestures
             {
                 if (discardAt<=span.To) Dismiss(span.To,true);
                 LastRejection = null;
+                speed = 0;
                 first = previous = px;
                 placing = Sheet==null;
+                unsupported = false;
                 if (!placing)
                 {
-                    if (Sheet.Ready==1 && !Sheet.Back && Check(Sheet) && OnTab(px,Sheet))
+                    unsupported = !Check(Sheet);
+                    if (Sheet.Ready==1 && !Sheet.Back && !unsupported && OnTab(px,Sheet))
                         Sheet.Held = true;
                     else output.Reason = LastRejection = "tab";
                     return;
@@ -137,11 +160,17 @@ namespace Blackheads.Gestures
                 if ((!span.Cancel || span.VisiblePrefix) && Check(Sheet) && Visible(Tab(Sheet)))
                 {
                     var delta = Local(px,depth)-Local(previous,depth);
+                    speed = (float)(delta.magnitude/(span.To-span.From));
                     double along = Vector3.Dot(delta,Sheet.Along);
                     double across = Vector3.Dot(delta,Sheet.Across);
-                    finished = Sheet.Front.Advance(span,output,Sheet,along,across);
+                    finished = Sheet.Front.Advance(span,output,Sheet,this,along,across);
                     measured = output.StripLoads;
-                    previous = px;
+                    if (output.LostAt.HasValue)
+                    {
+                        lostAt = output.LostAt;
+                        Stop();
+                        output.Reason = LastRejection = "tab visibility";
+                    }
                 }
                 else
                 {
@@ -150,6 +179,8 @@ namespace Blackheads.Gestures
                     output.Reason = LastRejection = "support";
                 }
             }
+            // A second position on one stamp changes the physical origin only.
+            previous = px;
             if (ending)
             {
                 Stop();
@@ -160,8 +191,9 @@ namespace Blackheads.Gestures
         internal void Submit(double from,double at)
         {
             if (measured!=null)
-                character.Loop.Timeline.MeasureStrip(from,at,measured,release);
+                character.Loop.Timeline.MeasureStrip(from,at,measured,release,lostAt);
             measured = null;
+            lostAt = null;
         }
 
         internal void Committed(double at,bool cancel,List<ToolPose> poses)
@@ -183,20 +215,30 @@ namespace Blackheads.Gestures
             if (!publish) return;
             publish = false;
             var sheet = preview ?? Sheet;
+            if (recheck && sheet!=null) unsupported = !Check(sheet);
+            recheck = false;
             var run = character.Loop.Current.Run;
-            if (sheet==null || sheet.Zone!=character.ActiveZoneId)
+            if (sheet==null || unsupported || sheet.Zone!=character.ActiveZoneId)
             {
                 poses.Insert(0,new ToolPose(run,at,ToolCode.Strip,null,default,default,default,null,null,0,0,false));
                 return;
             }
             var points = new Vector3[sheet.Grid.Length+1];
-            points[0] = Tab(sheet);
-            sheet.Grid.CopyTo(points,1);
-            var factors = new[]{(float)sheet.Ready,sheet.Back ? 1f : 0f,
-                (float)sheet.Position(0),(float)sheet.Position(1),
-                (float)sheet.Tension(0),(float)sheet.Tension(1)};
+            sheet.Grid.CopyTo(points,0);
+            points[^1] = Tab(sheet);
+            var factors = new float[1+4*StripSheet.Rows];
+            factors[0] = (float)sheet.Ready;
+            for (int row=0;row<StripSheet.Rows;row++)
+            {
+                int i = 1+4*row;
+                int col = Math.Min(StripSheet.Columns-1,(int)((sheet.Position(row)+1e-11)/StripSheet.Step));
+                factors[i] = (float)sheet.Position(row);
+                factors[i+1] = (float)sheet.Slack(row);
+                factors[i+2] = (float)sheet.Tension(row);
+                factors[i+3] = (float)sheet.Adhesion(row,col);
+            }
             poses.Add(new ToolPose(run,at,ToolCode.Strip,null,sheet.Site.Position,sheet.Site.Normal,
-                sheet.Along,points,factors,0,sheet.Id,true));
+                sheet.Along,points,factors,speed,sheet.Id,true));
         }
     }
 }

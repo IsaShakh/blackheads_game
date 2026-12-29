@@ -223,6 +223,7 @@ namespace Blackheads.Face
         internal readonly ShapeData Data;
         internal bool LowDetail;
         internal SurfacePose Pose;
+        internal float GripLift;
 
         internal SkinSite(SkinCatalog catalog, NoseLayout.Target target, int site, int kind, int id,
             bool flat = false, Shape approved = default)
@@ -284,7 +285,7 @@ namespace Blackheads.Face
     }
 
     // One instance per validated layout. The view owner supplies snapshots, never drives or deltas.
-    public sealed class SkinParts : IDisposable
+    public sealed partial class SkinParts : IDisposable
     {
         internal sealed class Body
         {
@@ -497,6 +498,12 @@ namespace Blackheads.Face
             for (int i = 0; i < indices.Length; i += 3)
             {
                 int a = indices[i], b = indices[i+1], c = indices[i+2];
+                if (field.Affected(a) || field.Affected(b) || field.Affected(c))
+                {
+                    contactFaces.Add(a);
+                    contactFaces.Add(b);
+                    contactFaces.Add(c);
+                }
                 if (points[a].Equals(rest[a]) && points[b].Equals(rest[b]) && points[c].Equals(rest[c])) continue;
                 shell.Add(points[a]);
                 shell.Add(points[b]);
@@ -1026,6 +1033,7 @@ namespace Blackheads.Face
             }
             if (previous != null && previous.Run != current.Run)
             {
+                Grip(null);
                 foreach (var b in bodies.Values) b.Release();
                 bodies.Clear();
                 ClearSpots();
@@ -1033,6 +1041,7 @@ namespace Blackheads.Face
                 dirty = true;
             }
 
+            RestoreGrip(current);
             UpdateDomes(current);
             foreach (var channel in Contact)
             {
@@ -1097,6 +1106,7 @@ namespace Blackheads.Face
 
             // The common shader samples the pressure field on the undeformed receiving plane.
             mesh.GetVertices(vertices);
+            Stretch(body,site);
             anchors.Clear();
             axes.Clear();
             surfaceCoordinates.Clear();
@@ -1165,6 +1175,7 @@ namespace Blackheads.Face
         public void Dispose()
         {
             if (disposed) return;
+            BindTweezers(null);
             disposed = true;
             foreach (var b in bodies.Values) b.Release();
             foreach (var b in background.Values) b.Release();

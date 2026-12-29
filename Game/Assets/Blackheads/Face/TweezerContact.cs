@@ -1,0 +1,442 @@
+using System;
+using System.Collections.Generic;
+using Blackheads.Gestures;
+using Blackheads.Session;
+using UnityEngine;
+
+namespace Blackheads.Face
+{
+    // A translated box is the sum of its three axes and the segment of motion.
+    // Extruding it towards the eye also rejects a hidden pad between input knots.
+    internal readonly struct JawSweep
+    {
+        readonly Vector3 centre, x, y, z, half, first, travel, sight;
+        readonly float radius;
+
+        internal JawSweep(Vector3 from,Vector3 to,Vector3 x,Vector3 y,Vector3 z,Vector3 half,
+            Vector3 eye = default,Vector3? initialHalf = null)
+        {
+            centre = (from+to)*.5f;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.half = half + Vector3.one * 1e-8f;
+            first = (initialHalf ?? half) + Vector3.one * 1e-8f;
+            Vector3 move = (to-from)*.5f;
+            travel = new Vector3(Vector3.Dot(move,x),Vector3.Dot(move,y),Vector3.Dot(move,z));
+            sight = new Vector3(Vector3.Dot(eye,x),Vector3.Dot(eye,y),Vector3.Dot(eye,z));
+            radius = Mathf.Max(first.magnitude,this.half.magnitude)+move.magnitude;
+        }
+
+        Vector3 Local(Vector3 p)
+        {
+            p -= centre;
+            return new Vector3(Vector3.Dot(p,x),Vector3.Dot(p,y),Vector3.Dot(p,z));
+        }
+
+        internal bool Near(Vector3 point,float size)
+        {
+            var delta = Local(point);
+            delta -= Mathf.Max(0,Vector3.Dot(delta,sight))*sight;
+            return delta.sqrMagnitude <= (radius+size)*(radius+size);
+        }
+
+        bool Separates(Vector3 axis,Vector3 a,Vector3 b,Vector3 c)
+        {
+            float d = Vector3.Dot(axis,a);
+            var weights = new Vector3(Mathf.Abs(axis.x),Mathf.Abs(axis.y),Mathf.Abs(axis.z));
+            float start = Vector3.Dot(first,weights), end = Vector3.Dot(half,weights);
+            float step = Vector3.Dot(axis,travel);
+            float high = Mathf.Max(start-step,end+step), low = Mathf.Min(-start-step,-end+step);
+            if (d >= low && d <= high) return false;
+            float e = Vector3.Dot(axis,b), f = Vector3.Dot(axis,c);
+            float direction = Vector3.Dot(axis,sight);
+            return d > high && e > high && f > high && direction <= 0 ||
+                d < low && e < low && f < low && direction >= 0;
+        }
+
+        bool Edge(Vector3 edge,Vector3 a,Vector3 b,Vector3 c) =>
+            Separates(new Vector3(0,edge.z,-edge.y),a,b,c) ||
+            Separates(new Vector3(-edge.z,0,edge.x),a,b,c) ||
+            Separates(new Vector3(edge.y,-edge.x,0),a,b,c) ||
+            Separates(Vector3.Cross(edge,travel),a,b,c) ||
+            Separates(Vector3.Cross(edge,sight),a,b,c);
+
+        internal bool Hits(Vector3 a,Vector3 b,Vector3 c)
+        {
+            a = Local(a);
+            b = Local(b);
+            c = Local(c);
+            // Separating axes of the two convex sets. This also covers a thin
+            // triangle that crosses the pad with every vertex outside its hull.
+            return !(Separates(Vector3.forward,a,b,c) || Separates(Vector3.right,a,b,c) ||
+                Separates(Vector3.up,a,b,c) || Edge(travel,a,b,c) || Edge(sight,a,b,c) ||
+                Separates(Vector3.Cross(b-a,c-a),a,b,c) ||
+                Edge(b-a,a,b,c) || Edge(c-b,a,b,c) || Edge(a-c,a,b,c));
+        }
+    }
+
+    internal static class JawSlice
+    {
+        // A rigid vertical pad may meet a sloping wax side several microns
+        // before its centre touches. Seat the neighbouring vertices against
+        // the finite face, with a soft falloff towards the uncompressed cap.
+        internal static Vector3 Fit(Vector3 point,Vector3 centre,float half,float closure)
+        {
+            var d = point-centre;
+            float y = Mathf.Abs(d.y), z = Mathf.Abs(d.z);
+            if (y >= .00021f || z >= .00021f) return point;
+            float influence = (1-PoreMotion.Ease(.00011f,.00021f,y))*
+                (1-PoreMotion.Ease(.00014f,.00021f,z));
+            float side = Mathf.Abs(d.x);
+            float limit = half+Mathf.Max(0,d.z-.00014f)*.7f;
+            float target = Mathf.Min(side,limit);
+            if (side < half)
+                target += (half-side)*closure*(1-PoreMotion.Ease(.000056f,.000115f,half-side));
+            point.x += Mathf.Sign(d.x)*(target-side)*influence;
+            return point;
+        }
+
+        // Intersect a single material line with the current F3 triangles. The
+        // line runs along X for wax and along Y across the arch of a single hair.
+        internal static bool Cut(List<Vector3> vertices,List<int> indices,Vector3 centre,bool hair,
+            out Vector3 left,out Vector3 right)
+        {
+            float low = float.PositiveInfinity, high = float.NegativeInfinity;
+            for (int i = 0; i < indices.Count; i += 3)
+            {
+                var a = vertices[indices[i]];
+                var b = vertices[indices[i+1]];
+                var c = vertices[indices[i+2]];
+                if (a.z > centre.z && b.z > centre.z && c.z > centre.z ||
+                    a.z < centre.z && b.z < centre.z && c.z < centre.z) continue;
+                var edge = b-a;
+                var next = c-a;
+                var delta = centre-a;
+                float u = hair ? edge.x : edge.y;
+                float v = hair ? next.x : next.y;
+                float w = hair ? delta.x : delta.y;
+                float det = u*next.z-v*edge.z;
+                if (Mathf.Abs(det) < 1e-16f) continue;
+                float s = (w*next.z-v*delta.z)/det;
+                float t = (u*delta.z-w*edge.z)/det;
+                if (s < -1e-5f || t < -1e-5f || s+t > 1.00001f) continue;
+                var point = a+s*edge+t*next;
+                float hit = hair ? point.y : point.x;
+                low = Mathf.Min(low,hit);
+                high = Mathf.Max(high,hit);
+            }
+            left = right = centre;
+            if (!(high > low)) return false;
+            if (hair) { left.y = low; right.y = high; }
+            else { left.x = low; right.x = high; }
+            return true;
+        }
+    }
+
+    public sealed partial class SkinParts
+    {
+        TweezersInput tweezers;
+        Func<PartState,Shape,JawSection> exported;
+        ToolPose? opposed;
+        PartKey? pulled;
+        double relaxedAt;
+        float load, sectionHeight;
+        PartKey? pinched;
+        Vector3 pinchCentre;
+        float pinchHalf, closure, compression;
+
+        internal void BindTweezers(TweezersInput input)
+        {
+            if (tweezers != null && tweezers != input)
+            {
+                // A stale driver must not fall through to its synthetic gauge.
+                tweezers.Profile = (_,_) => default;
+                tweezers.PadClear = (_,_) => false;
+                tweezers.SeatClear = (_,_) => false;
+                exported = null;
+            }
+            Grip(null);
+            tweezers = input;
+            if (input == null) return;
+            if (input.Profile != Profile) exported = input.Profile;
+            input.Profile = Profile;
+            input.PadClear = PadClear;
+            input.SeatClear = SeatClear;
+        }
+
+        bool Live(PartKey key,out SkinSite site)
+        {
+            site = null;
+            return !disposed && Session != null && loop && loop.Parts == this &&
+                key.Run == Session.Loop.Current.Run && active.TryGetValue(key.Id,out site) &&
+                (uint)key.Part < (site.Shape.Groups?.Count ?? 1);
+        }
+
+        JawSection Profile(PartState part,Shape shape)
+        {
+            if (exported == null || !Live(part.Key,out var site) || !part.Linked ||
+                site.Kind != part.Kind || shape.Kind != part.Kind ||
+                part.Kind is 2 or 3 && !part.AccessB ||
+                part.Kind == 10 && part.Path < shape.InitialFree) return default;
+            // T6 decides whether the catalogue permits a grip, including the
+            // outgoing tangent when B is released. Only refine the two faces.
+            var sample = exported(part,shape);
+            if (!(sample.LandingRadiusM > 0) || sample.Left == sample.Right) return default;
+            var centre = (sample.Left+sample.Right)*.5f;
+            Vector3 left,right;
+            bool cut = part.Kind is 7 or 8
+                ? HairParts.TweezerSection(site,part,centre,out left,out right)
+                : masses.TweezerSection(site,part,centre,out left,out right);
+            if (!cut || Vector3.Dot(right-left,sample.Right-sample.Left) <= 0) return default;
+            var axis = part.Kind == 10 ? (Vector3.forward+(right-left).normalized).normalized : sample.Axis;
+            return new JawSection(left,right,sample.LandingRadiusM,axis,sample.AfterB);
+        }
+
+        // Consume every published knot. PadClear and SeatClear only read this
+        // history, so a failed candidate or a repeated probe cannot move a pad.
+        internal void Grip(ToolPose? pose)
+        {
+            if (pose is ToolPose p && (p.Tool != ToolCode.Tweezers ||
+                p.Run != Session?.Loop.Current.Run)) return;
+            if (pose is ToolPose valid && valid.Valid && valid.Key is PartKey key &&
+                Live(key,out var site) && valid.Points is { Length: >= 4 } &&
+                valid.Factors is { Length: >= 4 } && Session.Loop.TryRead(key,out var part) &&
+                part.Owner is Owner.Target or Owner.Jaws)
+            {
+                if (pulled.HasValue && !pulled.Value.Equals(key)) Grip(null);
+                opposed = valid;
+                pulled = key;
+                sectionHeight = Vector3.Dot(valid.Points[2]-site.Position,site.Normal);
+                load = part.Linked ? Mathf.Clamp01(valid.Factors[1]*valid.Factors[2]) : 0;
+                if (part.Kind == 8) load *= (float)site.Shape.Groups[key.Part].Share;
+                if (part.Kind == 10) load *= (float)(1-part.Path);
+                if (part.Kind is 1 or 2 or 3 or 6)
+                {
+                    var centre = Quaternion.Inverse(site.Rotation)*
+                        ((part.Linked ? valid.Center : valid.Points[2])-site.Position);
+                    dirty |= !centre.Equals(pinchCentre) || closure != valid.Factors[0] ||
+                        pinchHalf != valid.Factors[3]*.5f || !pinched.HasValue;
+                    pinchCentre = centre;
+                    pinched = key;
+                    pinchHalf = valid.Factors[3]*.5f;
+                    closure = valid.Factors[0];
+                }
+                return;
+            }
+            if (opposed.HasValue && pose.HasValue) relaxedAt = pose.Value.At;
+            opposed = null;
+            if (!pose.HasValue && pulled is PartKey old)
+            {
+                if (active.TryGetValue(old.Id,out var prior)) SetLift(prior,0);
+                pulled = null;
+                dirty |= pinched.HasValue;
+                pinched = null;
+                compression = 0;
+            }
+        }
+
+        void SetLift(SkinSite site,float lift)
+        {
+            if (site.GripLift == lift) return;
+            site.GripLift = lift;
+            dirty = true;
+        }
+
+        void RestoreGrip(Snapshot current)
+        {
+            if (pulled is not PartKey key) return;
+            if (key.Run != current.Run || !Session.Loop.TryRead(key,out var part) ||
+                part.Owner is not (Owner.Target or Owner.Jaws or Owner.InFlight))
+            {
+                Grip(null);
+                return;
+            }
+            float amount = 1;
+            if (!opposed.HasValue)
+            {
+                double elapsed = Math.Max(0,Session.Loop.Timeline.ActiveSeconds-relaxedAt);
+                amount = (float)Math.Exp(-elapsed/.045);
+                if (amount < .001f) { Grip(null); return; }
+            }
+            dirty |= pinched.HasValue && amount != compression;
+            compression = amount;
+            SetLift(active[key.Id],part.Linked ? .000034f*load*amount : 0);
+        }
+
+        // The root follows the skin while a narrow band of wax stretches below
+        // the grip. Keep the actual cut still. K4/K5 remain the only travel source.
+        void Stretch(Body body,SkinSite site)
+        {
+            if (pinched is not PartKey key || !key.Equals(body.State.Key)) return;
+            float span = sectionHeight-.00012f;
+            for (int i = 0; i < vertices.Count; i++)
+            {
+                var p = vertices[i];
+                if (p.z > 0 && p.z < span && site.GripLift > 0)
+                {
+                    float t = p.z/span;
+                    float stretch = 4*t*(1-t)*Mathf.Min(.065f,site.GripLift/span);
+                    p = new Vector3(p.x*(1-stretch),p.y*(1-stretch),p.z+span*stretch*.32f);
+                }
+                vertices[i] = Vector3.Lerp(p,JawSlice.Fit(p,pinchCentre,pinchHalf,closure),compression);
+            }
+            body.Mesh.SetVertices(vertices);
+            body.Mesh.RecalculateNormals();
+        }
+
+        internal Pose HeldPose(PartState part,ToolPose pose)
+        {
+            var site = active[part.Key.Id];
+            if (!pose.Valid || pose.Tool != ToolCode.Tweezers || pose.Run != part.Key.Run ||
+                pose.Key is not PartKey key || !key.Equals(part.Key) || pose.Points is not { Length: >= 3 })
+                return PartFlight.First(site,part);
+            // Points[2] remains at the original final material section in carry.
+            return new Pose(site.Position+(pose.Center-pose.Points[2]),site.Rotation);
+        }
+
+        readonly List<int> contactFaces = new(), neighbourFaces = new();
+        readonly List<Vector3> contactShell = new(), neighbourVertices = new();
+        ReliefBlock[] contactBlocks;
+        int contactRevision = -1;
+
+        // K6 already covers all triangles of the rest collider. Index only the
+        // changed patches of the visible F3 skin, once per displayed revision.
+        void RefreshContact()
+        {
+            if (contactRevision == field.Revision) return;
+            contactShell.Clear();
+            var points = field.Positions;
+            const int count = 24*3;
+            contactBlocks ??= new ReliefBlock[(contactFaces.Count+count-1)/count];
+            foreach (int i in contactFaces) contactShell.Add(points[i]);
+            for (int i = 0; i < contactBlocks.Length; ++i)
+                contactBlocks[i] = new ReliefBlock(contactShell,i*count,Math.Min(contactShell.Count,(i+1)*count));
+            contactRevision = field.Revision;
+        }
+
+        bool SkinClear(in JawSweep sweep,SkinSite cover = null)
+        {
+            RefreshContact();
+            foreach (var block in contactBlocks)
+            {
+                if (!sweep.Near(block.Center,block.Radius)) continue;
+                for (int i = block.First; i < block.End; i += 3)
+                {
+                    if (!sweep.Hits(contactShell[i],contactShell[i+1],contactShell[i+2])) continue;
+                    if (cover == null || sweep.Hits(field.WithoutCover(contactFaces[i],cover),
+                        field.WithoutCover(contactFaces[i+1],cover),field.WithoutCover(contactFaces[i+2],cover)))
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        bool Outside(Body body,in JawSweep sweep)
+        {
+            if (body == null || !body.Renderer.enabled || body.Mesh.vertexCount == 0) return true;
+            var tr = body.Renderer.transform;
+            var matrix = Matrix4x4.TRS(tr.localPosition,tr.localRotation,tr.localScale);
+            var bounds = body.Mesh.bounds;
+            if (!sweep.Near(matrix.MultiplyPoint3x4(bounds.center),
+                Vector3.Scale(bounds.extents,tr.localScale).magnitude)) return true;
+            body.Mesh.GetVertices(neighbourVertices);
+            body.Mesh.GetTriangles(neighbourFaces,0);
+            for (int i = 0; i < neighbourVertices.Count; i++)
+                neighbourVertices[i] = matrix.MultiplyPoint3x4(neighbourVertices[i]);
+            for (int i = 0; i < neighbourFaces.Count; i += 3)
+                if (sweep.Hits(neighbourVertices[neighbourFaces[i]],neighbourVertices[neighbourFaces[i+1]],
+                    neighbourVertices[neighbourFaces[i+2]])) return false;
+            return true;
+        }
+
+        bool NeighboursClear(PartKey key,in JawSweep sweep)
+        {
+            // Compare the entire key. The second fan at the same mouth is a
+            // real obstacle. A blood bead can occlude a pad without owning a key.
+            foreach (var pair in bodies)
+                if (!pair.Key.Equals(key) && !Outside(pair.Value,sweep)) return false;
+            foreach (var body in background.Values)
+                if (!Outside(body,sweep)) return false;
+            if (spots != null)
+                foreach (var spot in spots)
+                    if (!Outside(spot.Bead,sweep)) return false;
+            return true;
+        }
+
+        bool PadClear(PartKey key,Vector3 tip)
+        {
+            if (!Live(key,out var site) || !loop.Camera || !loop.Rest || !loop.Rest.enabled ||
+                !float.IsFinite(tip.sqrMagnitude) || !Session.Loop.TryRead(key,out var part) ||
+                !part.Linked) return false;
+            var sight = new Sight(loop,tip);
+            var n = site.Normal;
+            if (Vector3.Dot(n,sight.Direction) < .7f) return false;
+            Vector3 from = tip, side = default;
+            if (opposed is ToolPose p && p.Key is PartKey prior && prior.Equals(key))
+            {
+                side = Vector3.ProjectOnPlane(p.Tangent,n).normalized;
+                from = p.Points[Vector3.Dot(tip-p.Center,side) < 0 ? 0 : 1];
+            }
+            else
+            {
+                foreach (var g in site.Data.grips)
+                {
+                    if (g.part != key.Part) continue;
+                    side = Vector3.ProjectOnPlane(site.Rotation*g.axis,n).normalized;
+                    break;
+                }
+            }
+            if (side.sqrMagnitude < .99f) return false;
+            // T6 calls once per inner centre without a side index. Enclose
+            // both possible outward signs. The tilted flake adds up to 10 µm
+            // horizontally and stays within the common vertical extent.
+            var half = new Vector3(part.Kind == 10 ? .000060f : .000050f,.000042f,.000035f);
+            var sweep = new JawSweep(from,tip,side,Vector3.Cross(n,side),n,half,sight.Direction);
+            return SkinClear(sweep) && NeighboursClear(key,sweep);
+        }
+
+        static Vector3 Centre(Vector3[] points)
+        {
+            Vector3 sum = default;
+            foreach (var p in points) sum += p-points[0];
+            return points[0]+sum/points.Length;
+        }
+
+        bool SeatClear(PartKey key,Footprint area)
+        {
+            if (!Live(key,out var site) || !Session.Loop.TryRead(key,out var part) ||
+                part.Owner is not (Owner.Target or Owner.Jaws) ||
+                area.ContoursM is not { Length: 1 } || area.PreviousM is not { Length: 1 } ||
+                area.ContoursM[0] is not { Length: >= 3 } outline ||
+                area.PreviousM[0] is not { Length: >= 3 } start) return false;
+            var to = Centre(outline);
+            var from = Centre(start);
+            var x = (outline[0]-to).normalized;
+            var n = Vector3.Cross(x,(outline[1]-to).normalized).normalized;
+            if (!(Vector3.Dot(n,site.Normal) > 0) || !float.IsFinite(from.sqrMagnitude)) return false;
+            var y = Vector3.Cross(n,x);
+            float radius = 0;
+            foreach (var point in outline) radius = Mathf.Max(radius,(point-to).magnitude);
+            if (!(radius > 0 && radius < .05f)) return false;
+            // The landing transform places its lowest point 4 µm above this
+            // plane. Reserve one micrometre for the numerical error of F3.
+            var half = new Vector3(radius,radius,radius);
+            var basePoint = to+n*(radius+.000003f);
+            var landing = new JawSweep(basePoint,basePoint,x,y,n,half);
+            var cover = part.Linked && part.Kind is 2 or 3 ? site : null;
+            if (!SkinClear(landing,cover) || !NeighboursClear(key,landing)) return false;
+
+            // T6 supplies a narrow start while extracting and a full footprint
+            // in carry. A landing-sized box at the mouth would reject both 08
+            // groups. Test the convex hull of the two different envelopes.
+            float initial = 0;
+            foreach (var point in start) initial = Mathf.Max(initial,(point-from).magnitude);
+            if (!(initial > 0 && initial < .05f)) return false;
+            var lift = n*(radius+.00012f);
+            var route = new JawSweep(from+lift,to+lift,x,y,n,half,
+                initialHalf:new Vector3(initial,initial,radius));
+            return NeighboursClear(key,route) && SkinClear(route,cover);
+        }
+    }
+}

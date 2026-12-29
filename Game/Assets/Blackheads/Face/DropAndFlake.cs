@@ -42,6 +42,34 @@ namespace Blackheads.Face
             // The closed cover and the weak fill belong to SkinField.
             if (!site.Active && site.Kind != 10) return;
             if (part.Linked && part.Path == 0 && site.Kind is 2 or 3 or 4 or 5 or 9) return;
+            Generate(site,part);
+            mesh.SetVertices(points);
+            if (site.Kind == 10) mesh.SetUVs(0,FlakeUV);
+            mesh.SetColors(colors);
+            mesh.SetTriangles(indices,0);
+            mesh.RecalculateNormals();
+        }
+
+        // The driver can preview several new sections before Restore uploads the
+        // next mesh. Use the same vertices and triangles, without touching a renderer.
+        internal bool TweezerSection(SkinSite site,PartState part,Vector3 centre,
+            out Vector3 left,out Vector3 right)
+        {
+            Generate(site,part);
+            if (site.Kind == 10)
+            {
+                // First row, t = 0. This pair follows both the moving fold and
+                // residual flattening from the previous tool, including in low LOD.
+                int corner = FlakeAcross.Length-1;
+                left = points[corner];
+                right = points[corner+1];
+                return left.z > .000035f && right.x > left.x;
+            }
+            return JawSlice.Cut(points,indices,centre,false,out left,out right);
+        }
+
+        void Generate(in SkinSite site,in PartState part)
+        {
             points.Clear();
             colors.Clear();
             indices.Clear();
@@ -76,11 +104,6 @@ namespace Blackheads.Face
                     break;
                 default: return;
             }
-            mesh.SetVertices(points);
-            if (site.Kind == 10) mesh.SetUVs(0,FlakeUV);
-            mesh.SetColors(colors);
-            mesh.SetTriangles(indices,0);
-            mesh.RecalculateNormals();
         }
 
         void Triangle(int a, int b, int c)

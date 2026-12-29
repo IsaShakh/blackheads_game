@@ -19,6 +19,53 @@ namespace Blackheads.Face
         internal static void Build(Mesh mesh, in SkinSite site, in PartState part,
             bool splitBefore, bool splitAfter, float seamTravelM = -1f)
         {
+            Prepare(site,part,splitBefore,splitAfter,seamTravelM);
+            mesh.SetVertices(vertices);
+            mesh.SetNormals(normals);
+            mesh.SetColors(colors);
+            mesh.SetTriangles(indices, 0);
+        }
+
+        internal static bool TweezerSection(SkinSite site,PartState part,Vector3 centre,
+            out Vector3 left,out Vector3 right)
+        {
+            left = right = default;
+            if (site.Kind == 7)
+            {
+                Prepare(site,part,false,false,-1);
+                return JawSlice.Cut(vertices,indices,curve[Segments/2],true,out left,out right);
+            }
+            int sides = site.LowDetail ? 6 : 8;
+            var group = site.Shape.Groups[part.Key.Part];
+            if (group.Indices.Count < 2) return false;
+            int index = group.Indices[1];
+            float free = (float)(site.Shape.LengthsM[index]-group.DepthM);
+            if (free < .0000999f) return false;
+            float travel = (float)(group.DepthM*part.Path);
+            vertices.Clear();
+            normals.Clear();
+            colors.Clear();
+            indices.Clear();
+            BundleStrand(Angle(site,part,1),.5f*(float)site.Data.mouthDiameterM,
+                (float)site.Data.strandRadiusM,free,travel,(float)group.DepthM,index,true,sides);
+            // Exactly two segments beyond the collar, on the second shaft of
+            // this sector. A neighbour can never supply the opposite endpoint.
+            int ring = (travel > 0 ? 3 : 2)*sides;
+            left = vertices[ring+sides/2];
+            right = vertices[ring];
+            return ((left+right)*.5f-centre).sqrMagnitude < 1e-12f;
+        }
+
+        static float Angle(SkinSite site,PartState part,int i)
+        {
+            var group = site.Shape.Groups[part.Key.Part];
+            double start = 0;
+            for (int j = 0; j < part.Key.Part; j++) start += site.Shape.Groups[j].Share;
+            return Tau * (float)(start + group.Share * (i + .5) / group.Indices.Count);
+        }
+
+        static void Prepare(in SkinSite site,in PartState part,bool splitBefore,bool splitAfter,float seamTravelM)
+        {
             vertices.Clear();
             normals.Clear();
             colors.Clear();
@@ -42,7 +89,7 @@ namespace Blackheads.Face
                     int strand = group.Indices[i];
                     float free = (float)(site.Shape.LengthsM[strand] - group.DepthM);
                     if (free + travel <= 0) continue;
-                    float angle = Tau * (float)(start + group.Share * (i + .5) / group.Indices.Count);
+                    float angle = Angle(site,part,i);
                     BundleStrand(angle, outer, radius, free, travel, (float)group.DepthM, strand, i == 1, sides);
                 }
 
@@ -53,10 +100,6 @@ namespace Blackheads.Face
                     travel, seamTravelM < 0 || pair ? travel : seamTravelM,
                     splitBefore || pair, splitAfter || pair, site.LowDetail, site.Shape);
             }
-            mesh.SetVertices(vertices);
-            mesh.SetNormals(normals);
-            mesh.SetColors(colors);
-            mesh.SetTriangles(indices, 0);
         }
 
         internal static float TipHeight(in SkinSite site, in PartState part) =>
@@ -343,13 +386,14 @@ namespace Blackheads.Face
         readonly bool[] linked;
         readonly Vector3[] bundleSectors;
         PartState part;
-        float pressure, stretch, flatten, retained, tipX;
+        float pressure, stretch, flatten, retained, tipX, gripLift;
         Vector3 projection;
         float contactRadius, bodyRadius, coverage, aspect;
         bool ready;
         internal readonly float Range;
         internal readonly List<int> Vertices = new(), Fibres = new();
         internal Vector3 Normal => site.Normal;
+        internal SkinSite Site => site;
 
         internal SkinPatch(SkinSite[] sites, int index, int pore)
         {
@@ -388,7 +432,9 @@ namespace Blackheads.Face
             float load = (float)pose.Pressure, relief = (float)pose.Relief;
             float hollowLoad = hollow == null ? 0 :
                 (float)(poses == null ? hollow.Pose : poses[hollowIndex]).Pressure;
-            bool changed = !ready || pressure != load || stretch != relief || flatten != hollowLoad;
+            bool changed = !ready || pressure != load || stretch != relief || flatten != hollowLoad ||
+                gripLift != site.GripLift;
+            gripLift = site.GripLift;
             (pressure, stretch, flatten) = (load, relief, hollowLoad);
             if (site.Active)
             {
@@ -503,11 +549,29 @@ namespace Blackheads.Face
         static float Oval(float x, float y, float radius, float aspect = 1) =>
             Bowl((x*x + Sq(y/aspect)) / (radius*radius));
 
+        // A small positive pull at the surviving attachment. There is no
+        // contact pressure. The same displacement moves the adjacent vellus.
+        float Lift(Vector3 d)
+        {
+            if (gripLift == 0) return 0;
+            if (site.Kind == 7 && part.EndBM < site.Shape.HiddenBM) d.x -= (float)site.Data.spanM;
+            if (site.Kind == 10) d.x -= (float)((part.Path-.5)*site.Data.lengthM);
+            float radius = Mathf.Clamp((float)site.Data.radiusM*1.27f,.00032f,.00092f);
+            return gripLift*Oval(d.x,d.y,radius);
+        }
+
         internal void Evaluate(Vector3 point, ref Vector3 position, ref Vector3 normal,
             ref Vector4 tint, ref Vector4 surface)
         {
             var d = Local(point);
             const float dx = .000008f;
+            if (gripLift > 0)
+            {
+                position += Lift(d)*Normal;
+                float xSlope = Lift(d+Vector3.right*dx)-Lift(d-Vector3.right*dx);
+                float ySlope = Lift(d+Vector3.up*dx)-Lift(d-Vector3.up*dx);
+                normal -= (xSlope*site.Right+ySlope*site.Down)/(2*dx);
+            }
             if (site.Kind == 6)
             {
                 var p = FunnelPoint(d, out var wall);
@@ -544,9 +608,9 @@ namespace Blackheads.Face
             if (site.Kind == 6)
             {
                 var shift = FunnelPoint(d,out _) - d;
-                return shift.x*site.Right + shift.y*site.Down + shift.z*Normal;
+                return shift.x*site.Right + shift.y*site.Down + (shift.z+Lift(d))*Normal;
             }
-            return Normal * Height(d.x, d.y, d.z, out _, out _);
+            return Normal * (Height(d.x, d.y, d.z, out _, out _)+Lift(d));
         }
 
         // Spread the existing samples over the lining instead of stretching
@@ -876,7 +940,20 @@ namespace Blackheads.Face
         readonly List<SkinPatch> patches = new();
         readonly HashSet<int> affected = new(), strands = new();
         internal Vector3[] RestPoints => rest;
+        internal Vector3[] Positions => positions;
+        internal bool Affected(int index) => affected.Contains(index);
+        internal int Revision { get; private set; }
         internal int PatchCount => patches.Count;
+
+        // The cover of a 02/03 recedes before the loose body arrives. Remove
+        // its contribution only, retaining the actual neighbouring relief.
+        internal Vector3 WithoutCover(int index,SkinSite site)
+        {
+            foreach (var patch in patches)
+                if (patch.Site == site && patch.Vertices.Contains(index))
+                    return positions[index]-patch.Displacement(rest[index]);
+            return positions[index];
+        }
 
         internal SkinField(Mesh display, MeshFilter fibres, Material skin, Material hair, SkinSite[] sites)
         {
@@ -965,6 +1042,7 @@ namespace Blackheads.Face
             bool changed = false;
             foreach (var patch in patches) changed |= patch.Bind(current, poses);
             if (!changed) return;
+            Revision++;
 
             // Recompose overlapping edges from rest once, including at a UV
             // split. Never integrate over a previously displaced surface.

@@ -255,6 +255,54 @@ namespace Blackheads.Face
             Thicken();
         }
 
+        // T7 fixes the two in-plane coordinates. Its chord can sit inside the
+        // rounded fold, so resolve the normal offset against the actual reverse.
+        // Test a local patch only, to avoid picking up the opposite leg of a fold.
+        internal float SeatHeight(Vector2 uv,Vector3 origin,Vector3 axis,List<Vector3> offsets)
+        {
+            float u = uv.x*1000, v = uv.y*1000;
+            const float reach = 1.2f;
+            int left = Mathf.Max(0,Tongue+Mathf.FloorToInt((u-reach)*Div));
+            int right = Mathf.Min(Width-1,Tongue+Mathf.CeilToInt((u+reach)*Div));
+            int bottom = Mathf.Max(0,Mathf.FloorToInt((v+2-reach)*Div*.5f));
+            int top = Mathf.Min(Height-1,Mathf.CeilToInt((v+2+reach)*Div*.5f));
+            float height = float.NegativeInfinity;
+            for (int row=bottom;row<top;row++)
+            for (int col=left;col<right;col++)
+            {
+                int i = row*Width+col;
+                Check(i,i+Width,i+1);
+                Check(i+Width+1,i+1,i+Width);
+            }
+            if (float.IsNegativeInfinity(height))
+                foreach (var p in offsets) height = Mathf.Max(height,-Vector3.Dot(p,axis));
+            return height*.001f;
+
+            // Intersect parallel lines through the plug vertices with each face.
+            // Use mm throughout to keep sub-millimetre cross products well scaled.
+            void Check(int i,int j,int k)
+            {
+                var a = (Positions[i]-origin)*1000;
+                var b = (Positions[j]-Positions[i])*1000;
+                var c = (Positions[k]-Positions[i])*1000;
+                var n = Vector3.Cross(b,c);
+                float det = Vector3.Dot(n,axis);
+                if (det<=.15f*n.magnitude) return;
+                var x = Vector3.Cross(c,axis)/det;
+                var y = Vector3.Cross(axis,b)/det;
+                var depth = n/det;
+                for (int h=0;h<offsets.Count;h++)
+                {
+                    var r = offsets[h]-a;
+                    float s = Vector3.Dot(r,x);
+                    if (s<-.0001f || s>1.0001f) continue;
+                    float t = Vector3.Dot(r,y);
+                    if (t>=-.0001f && s+t<=1.0001f)
+                        height = Mathf.Max(height,-Vector3.Dot(r,depth));
+                }
+            }
+        }
+
         void Thicken()
         {
             for (int i=0;i<Layer;i++)

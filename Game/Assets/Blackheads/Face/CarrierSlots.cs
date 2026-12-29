@@ -359,7 +359,7 @@ namespace Blackheads.Face
                 normal = (normal+n).normalized;
                 along = Vector3.ProjectOnPlane(along+tangent,normal).normalized;
             }
-            var pose = skin.OnStrip(site,part,point,normal,along);
+            var pose = skin.OnStrip(site,part,point,normal,along,new Vector2(seat.LocalM.X,seat.LocalM.Y));
             if (part.Kind == 10) skin.FitFlake(site,seat,sheet,pose);
             return pose;
         }

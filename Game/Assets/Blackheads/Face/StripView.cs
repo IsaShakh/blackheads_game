@@ -24,6 +24,8 @@ namespace Blackheads.Face
         internal Vector3 Tab => body.Tab;
         internal Vector3 Node(int row,int col) => body.Node(row,col);
         internal int SupportRays => body.SupportRays;
+        internal float SeatHeight(Vector2 uv,Vector3 point,Vector3 normal,System.Collections.Generic.List<Vector3> offsets) =>
+            body.SeatHeight(uv,point,normal,offsets);
 
         internal StripView(LoopView loop,Shader shader)
         {

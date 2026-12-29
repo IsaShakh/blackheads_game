@@ -93,7 +93,7 @@ namespace Blackheads.Face
         // At the fold the material normal looks into the skin. Lean the
         // emerging section into the open wedge, then stand it up on the back.
         // Neither the tilt nor the clearance depends on a previous render.
-        internal Pose OnStrip(SkinSite site,PartState part,Vector3 point,Vector3 normal,Vector3 along)
+        internal Pose OnStrip(SkinSite site,PartState part,Vector3 point,Vector3 normal,Vector3 along,Vector2 uv)
         {
             const float clearance = .000004f;
             if (site.Kind == 10)
@@ -110,12 +110,11 @@ namespace Blackheads.Face
             float rise = .00024f*scale.x*tilt;
             if (site.Kind == 1)
             {
-                // The tapered root is off-axis. Seat the actual lowest vertex
-                // on the triangle rather than the centre of a bounding box.
-                var local = Vector3.Scale(scale,Quaternion.Inverse(turn)*normal);
+                // Use the same footprint during the last linked pose and after transfer.
                 bodies[part.Key].Mesh.GetVertices(vertices);
-                rise = float.NegativeInfinity;
-                foreach (var vertex in vertices) rise = Mathf.Max(rise,-Vector3.Dot(vertex,local));
+                for (int i=0;i<vertices.Count;i++)
+                    vertices[i] = turn*Vector3.Scale(scale,vertices[i])*1000;
+                rise = loop.Strip.SeatHeight(uv,point,normal,vertices);
             }
             return new Pose(point+normal*(clearance+rise),turn);
         }
@@ -155,7 +154,7 @@ namespace Blackheads.Face
             if (bend > 0)
             {
                 loop.Strip.Sample(uv,out var sample,out var n,out var tangent);
-                var contact = OnStrip(site,part,sample,n,tangent);
+                var contact = OnStrip(site,part,sample,n,tangent,uv);
                 var rotation = Quaternion.Slerp(site.Rotation,contact.rotation,bend);
                 float release = fold*PoreMotion.Ease(.88f,1,weight);
                 if (part.LimitPending && part.Kind != 1) release = 0;

@@ -626,6 +626,40 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void RootClearsTheSubdividedFold()
+        {
+            Chin();
+            Place();
+            Grab(1.1);
+            // The T7 chord goes inside the curved reverse when the first target clears.
+            Touch(Phase.Moved,1.1+35/30d,start+Delta(35*.71f));
+            var mount = Now.Mounts.Single();
+            Assert.IsTrue(loop.Strip.TryMount(mount,out var point,out var normal,out _));
+            var body = Visible.Single(o => o.State.Key.Equals(mount.Key));
+            var tr = body.Renderer.transform;
+            var shell = Sheets.Single().gameObject.AddComponent<MeshCollider>();
+            try
+            {
+                shell.sharedMesh = Paper;
+                Physics.SyncTransforms();
+                var axis = loop.transform.TransformDirection(normal);
+                var delta = tr.localPosition-point;
+                Assert.Less(Vector3.ProjectOnPlane(delta,normal).magnitude,.000002f);
+                float low = 1;
+                foreach (var vertex in body.Mesh.vertices)
+                {
+                    var p = tr.TransformPoint(vertex);
+                    var ray = new Ray(p+axis*.0006f,-axis);
+                    if (shell.Raycast(ray,out var hit,.001f) && Vector3.Dot(hit.normal,axis)>.5f)
+                        low = Mathf.Min(low,hit.distance-.0006f);
+                }
+                TestContext.WriteLine($"Lowest root vertex {1000*low:R} mm from the bent reverse");
+                Assert.That(low,Is.InRange(-.000002f,.000012f));
+            }
+            finally { Object.DestroyImmediate(shell); }
+        }
+
+        [Test]
         public void ExactExitCancellationStaysInTheOpening()
         {
             Chin();

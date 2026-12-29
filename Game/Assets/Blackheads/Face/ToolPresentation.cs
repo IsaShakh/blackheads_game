@@ -204,7 +204,6 @@ namespace Blackheads.Face
         void BindNeedle()
         {
             ReleaseNeedle();
-            needle = new VidalNeedleView(this,metal);
             needleSession = Session;
             lastAccess = Session.Current.Sequence;
             needleSession.TransitionRecorded += ObserveAccess;
@@ -212,7 +211,7 @@ namespace Blackheads.Face
         }
 
         bool ClearOfSkin(ToolPose pose) =>
-            connected && needleSession == Session && view && surface && driver &&
+            connected && needleSession == Session && view && surface && driver && driver.isActiveAndEnabled &&
             driver.Current is Snapshot state && pose.Run == state.Run &&
             SkinParts.NeedleClear(this,pose,state,out _);
 
@@ -227,12 +226,13 @@ namespace Blackheads.Face
             opening.Add(change);
             // The final pose can be missing on disconnect. Never leave the tip over a confirmed site.
             hovering = null;
-            needle.Clear(state.Run);
+            needle?.Clear(state.Run);
         }
 
         void PresentNeedle(in ToolPose pose,in Snapshot current)
         {
-            if (needle == null || pose.Tool != ToolCode.VidalNeedle && !hovering.HasValue) return;
+            if (needleSession == null || pose.Tool != ToolCode.VidalNeedle && !hovering.HasValue) return;
+            needle ??= new VidalNeedleView(this,metal);
             if (pose.Tool == ToolCode.VidalNeedle && pose.Valid && pose.Points is { Length: >= 3 } &&
                 pose.Factors is { Length: >= 3 } && ClearOfSkin(pose))
             {
@@ -249,14 +249,17 @@ namespace Blackheads.Face
 
         void RenderNeedle(Snapshot current,double active,bool selected)
         {
-            if (needle == null) return;
+            if (needleSession == null) return;
+            // Allocate once on first use. Unrelated layouts keep their original
+            // renderer set and do not build a hidden steel mesh and grip.
+            if (selected) needle ??= new VidalNeedleView(this,metal);
             if (hovering is ToolPose p && (!selected || p.Run != current.Run ||
                 p.Key is PartKey k && (!Session.TryRead(k,out var state) || state.AccessB)))
             {
                 hovering = null;
                 needle.Clear(current.Run);
             }
-            needle.Render();
+            needle?.Render();
             reveal.Clear();
             for (int i=opening.Count-1;i>=0;i--)
             {
@@ -288,11 +291,11 @@ namespace Blackheads.Face
 
         void HideNeedle(long run)
         {
-            if (needle == null || needleSession?.Current.Run != run) return;
+            if (needleSession?.Current.Run != run) return;
             hovering = null;
             opening.Clear();
             reveal.Clear();
-            needle.Clear(run);
+            needle?.Clear(run);
             Parts?.NeedleLight(null,0,null);
             Parts?.Restore(needleSession.Current);
             NeedleLighting(needleSession.Current,false);
@@ -302,9 +305,10 @@ namespace Blackheads.Face
         {
             if (needleSession == null) return;
             needleSession.TransitionRecorded -= ObserveAccess;
-            if (driver && driver.NeedleClear == ClearOfSkin) driver.NeedleClear = null;
+            // Unbind drains pending Ended knots and may itself be deferred from Posed.
+            // Keep the rejecting guard installed until ToolDriver clears it after Drain.
             HideNeedle(needleSession.Current.Run);
-            needle.Dispose();
+            needle?.Dispose();
             needle = null;
             needleSession = null;
         }

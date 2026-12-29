@@ -339,6 +339,7 @@ namespace Blackheads.Face
         const string Response = "_VidalResponse";
         ReliefBlock[] relief;
         readonly List<Vector3> shell = new();
+        readonly Dictionary<int,Bounds> seatedPlugs = new();
         Snapshot previous;
         bool dirty = true, disposed;
 
@@ -479,6 +480,11 @@ namespace Blackheads.Face
 
         void PrepareRelief()
         {
+            // A seated 01 is mostly below the skin. Use its actual F3 cap and
+            // taper, not the space needed by the extracted body after landing.
+            foreach (var b in bodies.Values)
+                if (b.State.Kind == 1 && b.Mesh.vertexCount > 0)
+                    seatedPlugs.Add(b.State.Key.Id,b.Mesh.bounds);
             var points = Surface.vertices;
             var indices = Surface.triangles;
             var rest = RestPoints;
@@ -568,8 +574,38 @@ namespace Blackheads.Face
         // to the nearest point of a polyline in (axial distance, radial distance).
         readonly struct Needle
         {
-            readonly Vector3 tip,axis;
-            internal Needle(Vector3 tip,Quaternion frame) => (this.tip,axis) = (tip,frame*Vector3.forward);
+            readonly Vector3 tip,axis,halfTravel;
+            readonly float halfLength;
+            internal Needle(Vector3 tip,Quaternion frame,Vector3 travel)
+            {
+                this.tip = tip;
+                axis = frame*Vector3.forward;
+                halfTravel = travel*.5f;
+                halfLength = halfTravel.magnitude;
+            }
+
+            // T9 may deliver the full retreat in one Ended knot. Every point
+            // of a translated profile moves by at most half the interval from
+            // its midpoint. Only refine time where that bound is inconclusive.
+            internal float BlockDistance(Vector3 p) => Distance(p+halfTravel)-halfLength;
+
+            internal float Clearance(Vector3 p,float limit)
+            {
+                if (halfLength == 0) return Distance(p);
+                return Interval(p+halfTravel,halfTravel,halfLength,limit);
+            }
+
+            float Interval(Vector3 mid,Vector3 step,float radius,float limit)
+            {
+                float d = Distance(mid);
+                if (d-radius >= limit || d <= 2*Error || radius <= Error ||
+                    d <= limit && d-radius > 2*Error) return d-radius;
+                step *= .5f;
+                radius *= .5f;
+                float start = Interval(mid+step,step,radius,limit);
+                if (start <= 2*Error) return start;
+                return Mathf.Min(start,Interval(mid-step,step,radius,Mathf.Min(start,limit)));
+            }
 
             internal float Distance(Vector3 p)
             {
@@ -603,7 +639,7 @@ namespace Blackheads.Face
                 var mid = (a+b+c)*(1f/3);
                 float size = Mathf.Sqrt(Mathf.Max((a-mid).sqrMagnitude,
                     Mathf.Max((b-mid).sqrMagnitude,(c-mid).sqrMagnitude)));
-                float d = Distance(mid);
+                float d = Clearance(mid,size+gap);
                 if (d-size >= gap-Error) return true;
                 gap = Mathf.Min(gap,d);
                 if (gap <= 2*Error) return false;
@@ -624,7 +660,7 @@ namespace Blackheads.Face
                 float scale = Mathf.Max(Mathf.Abs(factors.x),Mathf.Max(Mathf.Abs(factors.y),Mathf.Abs(factors.z)));
                 int layer = 1 << loop.Rest.gameObject.layer;
                 var profile = VidalNeedleView.Profile;
-                var start = tip;
+                var start = tip-halfTravel;
                 for (int i = 1; i < profile.Length; i++)
                 {
                     float radius = Mathf.Max(profile[i-1].y,profile[i].y);
@@ -634,7 +670,9 @@ namespace Blackheads.Face
                     {
                         for (; i+1 < profile.Length; ++i) radius = Mathf.Max(radius,profile[i+1].y);
                     }
-                    var end = tip+axis*profile[i].x;
+                    // Enclose every intermediate capsule in the one at half travel.
+                    radius += halfLength;
+                    var end = tip-halfTravel+axis*profile[i].x;
                     if (selected && apex.Covered(start,end,radius+.00002f)) return false;
                     var a = tr.TransformPoint(start);
                     var b = tr.TransformPoint(end);
@@ -681,7 +719,10 @@ namespace Blackheads.Face
             }
             var end = new Sight(loop,tip);
             if (Vector3.Dot(pose.Normal,end.Direction) < .7f) return false;
-            var needle = new Needle(tip,frame);
+            // Full distance reports refer to the displayed instant. For the
+            // gameplay predicate include all of the supplied lateral travel.
+            var travel = selected && !measure ? pose.Points[2]-pose.Center : Vector3.zero;
+            var needle = new Needle(tip,frame,travel);
             // The input needs a proof of separation, not the closest witness.
             // Stop refining a triangle once its entire surface clears the safety
             // margin. For inspection keep shrinking the distance bound instead.
@@ -701,9 +742,9 @@ namespace Blackheads.Face
                             p.ShoulderPassed || p.Phase != PhaseKind.Rest) return false;
                         found = true;
                     }
-                    if (!BodyBound(s,p,current,out var center,out float radius)) continue;
+                    if (!skin.BodyBound(s,p,current,out var center,out float radius)) continue;
                     tests++;
-                    gap = Mathf.Min(gap,needle.Distance(center)-radius);
+                    gap = Mathf.Min(gap,needle.Clearance(center,gap+radius)-radius);
                     if (gap <= 2*Error || end.Blocked(center,radius) ||
                         selected && apex.Blocked(center,radius)) return false;
                 }
@@ -711,7 +752,7 @@ namespace Blackheads.Face
                 foreach (var block in skin.relief)
                 {
                     tests++;
-                    bool near = needle.Distance(block.Center)-block.Radius < gap;
+                    bool near = needle.BlockDistance(block.Center)-block.Radius < gap;
                     bool atTip = end.Blocked(block.Center,block.Radius);
                     bool atApex = selected && apex.Blocked(block.Center,block.Radius);
                     if (!near && !atTip && !atApex) continue;
@@ -732,7 +773,7 @@ namespace Blackheads.Face
         // No renderer or seat cached by the last frame is authoritative here.
         // A pending flight can span an entire batch, so enclose even the arc
         // before any landing has been published. Collected loads stay offstage.
-        static bool BodyBound(SkinSite site,in PartState p,in Snapshot current,out Vector3 center,out float radius)
+        bool BodyBound(SkinSite site,in PartState p,in Snapshot current,out Vector3 center,out float radius)
         {
             center = site.Position;
             radius = (float)site.Data.landingRadiusM;
@@ -764,6 +805,12 @@ namespace Blackheads.Face
                 return true;
             }
             if (!p.Linked || p.Path <= 0 && p.Kind is 2 or 3 or 4 or 5 or 9) return false;
+            if (p.Kind == 1 && p.Path == 0 && seatedPlugs.TryGetValue(p.Key.Id,out var plug))
+            {
+                center += site.Rotation*plug.center;
+                radius = plug.extents.magnitude;
+                return true;
+            }
             radius = Mathf.Max(2*radius,(float)site.Data.exitM)+(float)site.Data.heightM;
             return true;
         }
@@ -811,6 +858,14 @@ namespace Blackheads.Face
         {
             if (!response) return;
             bool upload = previous == null;
+            bool showClosed = needleSelected || preview.HasValue;
+            // Keep the neutral reflection on closed neighbours while displaying
+            // any confirmed pair, including after a tool or zone change.
+            for (int i=0; !showClosed && i<current.Parts.Count; i++)
+            {
+                var other = current.Parts[i];
+                showClosed = other.Linked && other.AccessB && other.Kind is 2 or 3;
+            }
             for (int i = 0; i < current.Parts.Count; ++i)
             {
                 var p = current.Parts[i];
@@ -823,7 +878,7 @@ namespace Blackheads.Face
                     float strength = SkinRelief.ExitM(site,p)/(float)site.Data.heightM;
                     value = new Color(1-pair,pair,1+(float)p.Path,strength);
                 }
-                else if (p.Linked && (needleSelected || preview.HasValue))
+                else if (p.Linked && showClosed)
                     value = new Color(preview.HasValue && preview.Value.Equals(p.Key) ? previewWeight : 0,0,0,1);
                 if (previous != null && responses[index].Equals(value)) continue;
                 response.SetPixel(index,0,responses[index] = value);
@@ -833,6 +888,32 @@ namespace Blackheads.Face
             // A replacement layout is validated while the previous one is still bound.
             if ((loop.Parts == null || loop.Parts == this) && loop.Skin.GetTexture(Response) != response)
                 loop.Skin.SetTexture(Response,response);
+        }
+
+        // Access alone changes the light texture. Rebuilding F3 here would
+        // upload the whole head just to paint the obsolete split into UV3.
+        // A later pressure, travel or detail change still goes through F3.
+        bool OnlyAccess(Snapshot current)
+        {
+            if (!response || previous == null || current.Sequence <= previous.Sequence ||
+                current.Parts.Count != previous.Parts.Count ||
+                current.SplitAfter.Count != previous.SplitAfter.Count) return false;
+            bool opened = false;
+            for (int i=0; i<current.Parts.Count; i++)
+            {
+                var a = previous.Parts[i];
+                var b = current.Parts[i];
+                if (!a.Key.Equals(b.Key) || a.Kind != b.Kind || a.Owner != b.Owner ||
+                    a.CarrierId != b.CarrierId || a.Path != b.Path || a.Volume != b.Volume ||
+                    a.Preload != b.Preload || a.Neck != b.Neck || a.Phase != b.Phase ||
+                    a.EndAM != b.EndAM || a.EndBM != b.EndBM || a.RadiusM != b.RadiusM ||
+                    !a.Bend.Equals(b.Bend) || a.ShoulderPassed != b.ShoulderPassed ||
+                    a.LimitPending != b.LimitPending) return false;
+                if (a.AccessB == b.AccessB) continue;
+                if (!b.AccessB || !b.Linked || b.Kind is not (2 or 3)) return false;
+                opened = true;
+            }
+            return opened;
         }
 
         public void Restore(in Snapshot current)
@@ -865,7 +946,7 @@ namespace Blackheads.Face
                 material.SetVector(channel,value);
                 if (flake) flake.SetVector(channel,value);
             }
-            bool rebuild = dirty || !ReferenceEquals(current,previous);
+            bool rebuild = dirty || !ReferenceEquals(current,previous) && !OnlyAccess(current);
             if (rebuild)
             {
                 splits.Clear();
@@ -898,6 +979,7 @@ namespace Blackheads.Face
                     bodies.Add(key,body);
                 }
                 if (rebuild) Build(body,site,part);
+                else body.State = part;
                 Place(body,site,current);
             }
             previous = current;

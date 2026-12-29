@@ -804,6 +804,61 @@ namespace Blackheads.Tests
                     }
                 }
                 Object.Destroy(off);
+                // The 'release' sweep above samples the optical transition only.
+                // Measure the actual Ended on fresh sessions outside the reset frame.
+                if (Arg("-f9Event") != null)
+                {
+                    const int priming=3, repeats=20;
+                    var timing=new double[repeats,7];
+                    for (int i=-priming;i<repeats;i++)
+                    {
+                        Open(2,"release-event");
+                        yield return null;
+                        Aim(inspection,Site.Position,Site.Normal,-Site.Down,7.6f);
+                        var point=Probe();
+                        var clear=driver.NeedleClear;
+                        int probes=0;
+                        if (clear!=null) driver.NeedleClear=p=>{ probes++; return clear(p); };
+                        Show(100);
+                        Send(Phase.Began,100.01,point);
+                        Show(100.26);
+                        Assert.IsFalse(Part().AccessB);
+                        if (clear!=null)
+                        {
+                            var tip=inspection.WorldToViewportPoint(Steel.transform.position);
+                            Assert.IsTrue(tip.z>0 && tip.x>=0 && tip.y>=0 && tip.x<1 && tip.y<1);
+                        }
+                        inspection.Render();
+                        yield return null;
+                        probes=0;
+                        long initial=System.GC.GetAllocatedBytesForCurrentThread();
+                        timer.Restart();
+                        Send(Phase.Ended,100.27,point);
+                        driver.AdvanceTo(100.27);
+                        double commitMs=timer.Elapsed.TotalMilliseconds;
+                        loop.Tick(1f/60);
+                        double elapsed=timer.Elapsed.TotalMilliseconds;
+                        inspection.Render();
+                        timer.Stop();
+                        long used=System.GC.GetAllocatedBytesForCurrentThread()-initial;
+                        Assert.IsTrue(Part().AccessB);
+                        Assert.AreEqual(1,loop.Session.Transitions.Count);
+                        Assert.IsFalse(Steel);
+                        yield return null;
+                        if (i<0) continue;
+                        timing[i,0]=elapsed;
+                        timing[i,1]=timer.Elapsed.TotalMilliseconds-elapsed;
+                        timing[i,2]=used;
+                        timing[i,3]=probes;
+                        timing[i,4]=cpu.Valid ? cpu.LastValue/1e6 : -1;
+                        timing[i,5]=commitMs;
+                        timing[i,6]=gc.Valid ? gc.LastValue : -1;
+                    }
+                    using var output=File.CreateText(folder+"/ended.csv");
+                    output.WriteLine("updateMs,submitMs,managedBytes,probes,mainMs,commitMs,frameBytes");
+                    for (int i=0;i<repeats;i++)
+                        output.WriteLine(Invariant($"{timing[i,0]:R},{timing[i,1]:R},{timing[i,2]:R},{timing[i,3]:R},{timing[i,4]:R},{timing[i,5]:R},{timing[i,6]:R}"));
+                }
             }
             finally { loop.Camera.enabled=old; }
         }
@@ -1291,6 +1346,9 @@ namespace Blackheads.Tests
             Open(kind,"gap"+kind);
             var mesh = loop.Parts.Surface;
             var beforeVertices = mesh.vertices;
+            var beforeFinish = new List<Vector4>();
+            mesh.GetUVs(3,beforeFinish);
+            Assert.AreEqual(beforeVertices.Length,beforeFinish.Count);
             var indices = mesh.triangles;
             var start = Part();
             var center = Site.Position;
@@ -1348,6 +1406,9 @@ namespace Blackheads.Tests
             VisibleValley(color,kind);
             var afterVertices = mesh.vertices;
             CollectionAssert.AreEqual(beforeVertices,afterVertices);
+            var afterFinish = new List<Vector4>();
+            mesh.GetUVs(3,afterFinish);
+            Assert.IsTrue(beforeFinish.SequenceEqual(afterFinish),"An optical confirmation rewrote the F3 field.");
             CollectionAssert.AreEqual(indices,mesh.triangles);
             Assert.AreEqual((start.Owner,start.Linked,start.Path,start.Volume),(Part().Owner,Part().Linked,Part().Path,Part().Volume));
             Assert.AreEqual((0,0,kind == 2 ? 2 : 1),(Now.Score,Now.CollectedCount,Now.RemainingCount));
@@ -1359,6 +1420,86 @@ namespace Blackheads.Tests
             Debug.Log($"F9 kind={kind} triangles={indices.Length/3} metal={visible} clear={driver.NeedleClear != null} preview={Delta(closed,preview)} pair={Delta(closed,pair)}");
             Assert.IsTrue(visible && driver.NeedleClear != null && Delta(closed,preview)>40 && Delta(closed,pair)>40,
                 $"Expected visible cone, relief check and two coat changes. Metal={visible}, clear={driver.NeedleClear != null}, preview={Delta(closed,preview)}, pair={Delta(closed,pair)}");
+        }
+
+        [TestCase(3,28)]
+        [TestCase(2,22)]
+        public void DisconnectCannotBypassAnUnprocessedRelease(int kind,int x)
+        {
+            Open(kind,"disconnect"+kind,x,8,"left-cheek",false);
+            var position=kind==3 ? Site.Position : Probe();
+            Send(Phase.Began,.01,position);
+            if (kind==2)
+            {
+                Show(.01);
+                Assert.AreEqual(Part().Key,driver.LastPose.Value.Key);
+            }
+            Send(Phase.Ended,.35,position);
+            var session=loop.Session;
+            loop.enabled=false;
+            Assert.IsFalse(session.Current.Parts[0].AccessB);
+            Assert.IsEmpty(session.Transitions);
+            Assert.IsNull(driver.NeedleClear);
+            Assert.IsFalse(Steel);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void RetreatCannotCrossTheHighDomeBetweenFrames(bool middle)
+        {
+            Open(3,"sweep"+middle);
+            var position=Site.Position-.000114f*Site.Right-.000354f*Site.Down;
+            Send(Phase.Began,.01,position);
+            Show(.01);
+            Assert.AreEqual(Part().Key,driver.LastPose.Value.Key);
+            if (middle) Show(.11);
+            Send(Phase.Ended,.35,position);
+            Show(.35);
+            Assert.IsFalse(Part().AccessB);
+            Assert.IsEmpty(loop.Session.Transitions);
+            Assert.IsFalse(Steel);
+        }
+
+        [Test]
+        public void ASeatedPlugDoesNotBlockTheNextDome()
+        {
+            var items=new[] {Dome(101,2,28,8,"left-cheek"),Dome(102,1,29.7f,8,"left-cheek")};
+            Assert.IsTrue(loop.TryOpenTools(profile,catalog,items,Limits,0,this),loop.ProfileError);
+            loop.SetCorrection(Vector2.zero,1);
+            Assert.IsTrue(loop.SelectZone("left-cheek"));
+            loop.Navigate(Site.Position,.008f,true);
+            router.SelectTool(ToolKind.VidalNeedle);
+            router.SetMode(GestureMode.Tool);
+            StartEpisode("dense");
+            var other=Part(102);
+            Send(Phase.Began,.01,Probe());
+            Show(.25);
+            Assert.AreEqual(Part().Key,driver.LastPose.Value.Key);
+            Assert.IsTrue(Steel);
+            Frame("hold");
+            Send(Phase.Ended,.35,Probe());
+            Show(.51);
+            Assert.IsTrue(Part().AccessB);
+            Assert.AreEqual(other,Part(102));
+            Frame("pair");
+        }
+
+        [Test]
+        public void ReturningToTheConfirmedDomeKeepsTheClosedNeighbor()
+        {
+            Open(2,"neighbor-return");
+            Send(Phase.Began,.01,Probe());
+            Send(Phase.Ended,.35,Probe());
+            Show(.50);
+            var pair=Frame("pair",5);
+            router.SelectTool(ToolKind.Loop);
+            Assert.IsTrue(loop.SelectZone("nose"));
+            Assert.IsTrue(loop.SelectZone("left-cheek"));
+            Show(.8);
+            var after=Frame("return",5);
+            Assert.AreEqual(0,Delta(pair,after));
+            Assert.AreEqual(0,Delta(pair,after,Mathf.RoundToInt(Vector3.Distance(Site.Position,loop.Site(102).Position)*W/.0076f)));
+            Assert.IsFalse(Part(102).AccessB);
         }
 
         [Test]

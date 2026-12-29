@@ -23,11 +23,12 @@ namespace Blackheads.Face
         readonly LoopView loop;
         readonly long run;
         readonly Wall window, bore, handle;
+        readonly Vector2[] slopes = new Vector2[Sides];
         readonly Dictionary<PartKey,Transfer> moving = new();
         ToolPose? previous;
-        Pose frame;
+        Pose frame, fitted;
         double active;
-        int read, layers = 2;
+        int read, layers = 2, fittedMask = -1;
         bool disposed;
 
         internal bool Visible { get; private set; }
@@ -49,8 +50,8 @@ namespace Blackheads.Face
             this.loop = loop;
             run = loop.Session.Current.Run;
             read = loop.Session.Transitions.Count;
-            window = new Wall(loop,shader,Shell(false),3010);
-            bore = new Wall(loop,shader,Shell(true),3009);
+            window = new Wall(loop,shader,Shell(false),3010,11);
+            bore = new Wall(loop,shader,Shell(true),3009,2);
             handle = new Wall(loop,shader,Handle(),2000);
             bore.Renderer.transform.SetParent(window.Renderer.transform,false);
             handle.Renderer.transform.SetParent(window.Renderer.transform,false);
@@ -139,11 +140,39 @@ namespace Blackheads.Face
             }
             if (previous == null) return;
             this.active = active;
-            window.Renderer.transform.SetLocalPositionAndRotation(frame.position,frame.rotation);
-            float mask = previous.Value.Factors[5];
-            window.Material.SetFloat("_Support",mask);
-            bore.Material.SetFloat("_Support",mask);
+            int mask = (int)previous.Value.Factors[5];
+            if (mask != fittedMask || !fitted.position.Equals(frame.position) || !fitted.rotation.Equals(frame.rotation))
+                Fit(mask);
             Show(true);
+        }
+
+        // T5 stays on a rigid plane. Sample the resting slope at both edges
+        // of the skirt, twice per sector, only for the final pose of the tick.
+        void Fit(int mask)
+        {
+            fitted = frame;
+            fittedMask = mask;
+            window.Renderer.transform.SetLocalPositionAndRotation(frame.position,frame.rotation);
+            var head = loop.Rest.transform;
+            var axis = head.TransformVector(frame.rotation*Vector3.forward);
+            float scale = axis.magnitude;
+            var origin = head.TransformPoint(frame.position) + axis*.002f;
+            var down = -axis/scale;
+            float Height(Vector3 offset)
+            {
+                var ray = new Ray(origin+offset,down);
+                return loop.Rest.Raycast(ray,out var hit,.003f*scale) ? .002f-hit.distance/scale : 0;
+            }
+
+            for (int i = 0; i < Sides; i += 2)
+            {
+                var radial = head.TransformVector(frame.rotation*new Vector3(Mathf.Cos(i*Step),Mathf.Sin(i*Step),0));
+                slopes[i] = new Vector2(Height(radial*Radius),Height(radial*.0034f));
+            }
+            for (int i = 1; i < Sides; i += 2)
+                slopes[i] = (slopes[i-1]+slopes[(i+1)%Sides])*.5f;
+            window.Fit(mask,slopes);
+            bore.Fit(mask,slopes);
         }
 
         // Orient the chord, not the last section. The 01 tip leans at q=1.
@@ -287,12 +316,25 @@ namespace Blackheads.Face
         sealed class Wall
         {
             readonly Mesh mesh;
+            readonly Vector3[] vertices;
+            readonly Vector2[] skirt;
             internal readonly Material Material;
             internal readonly MeshRenderer Renderer;
 
-            internal Wall(LoopView loop,Shader shader,Mesh mesh,int queue)
+            internal Wall(LoopView loop,Shader shader,Mesh mesh,int queue,int rings = 0)
             {
                 this.mesh = mesh;
+                if (rings > 0)
+                {
+                    mesh.MarkDynamic();
+                    vertices = mesh.vertices;
+                    skirt = new Vector2[rings];
+                    for (int j = 0; j < rings; ++j)
+                    {
+                        var p = vertices[j*Sides];
+                        skirt[j] = new Vector2(Mathf.InverseLerp(Radius,.0034f,p.x),p.z);
+                    }
+                }
                 Material = new Material(shader) { renderQueue = queue };
                 if (queue < 3000)
                 {
@@ -306,6 +348,32 @@ namespace Blackheads.Face
                 Renderer = loop.AddMesh(mesh,Material);
                 Renderer.enabled = false;
                 Renderer.shadowCastingMode = ShadowCastingMode.Off;
+            }
+
+            internal void Fit(int mask,Vector2[] slopes)
+            {
+                Material.SetFloat("_Support",mask);
+                for (int i = 0; i < Sides; i++)
+                {
+                    int bit = i/4;
+                    float seat = Mathf.SmoothStep((mask>>bit)&1,(mask>>((bit+1)%24))&1,(i%4)*.25f);
+                    var slope = slopes[i];
+                    for (int j = 0; j < skirt.Length; j++)
+                    {
+                        var ring = skirt[j];
+                        float h = Mathf.Lerp(slope.x,slope.y,ring.x);
+                        // Keep a visible air gap over a rising, unsupported
+                        // slope. On supported arcs allow for skin tessellation.
+                        float z = Mathf.Lerp(Mathf.Max(0,h)+.000125f,h+.00003f,seat);
+                        // Recess into the straight throat before flexing the
+                        // 0.4 mm lip. Preserve XY and the fixed 1.4 mm section.
+                        float recess = Mathf.Clamp(h,0,.00091f);
+                        float shift = recess+Mathf.Clamp(z-recess,-.0004f,.0004f);
+                        vertices[j*Sides+i].z = ring.y + shift*(1-ring.y/.0014f);
+                    }
+                }
+                mesh.SetVertices(vertices);
+                mesh.RecalculateNormals();
             }
 
             internal void Release()
@@ -332,7 +400,8 @@ namespace Blackheads.Face
                 int i = vertices.Count%Sides;
                 vertices.Add(p*.001f);
                 colors.Add(color);
-                uv.Add(new Vector2(i*.25f,Mathf.Cos(32*i*Step)));
+                // Knurl phase on the handle, undeformed height on the skirt.
+                uv.Add(new Vector2(i*.25f,color.a > 0 ? Mathf.Cos(32*i*Step) : p.z));
             }
 
             internal Mesh Finish(string name,bool invert = false)

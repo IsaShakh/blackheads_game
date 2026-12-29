@@ -55,7 +55,7 @@ Shader "Blackheads/Nozzle"
                 o.view = GetWorldSpaceViewDir(world);
                 n.xy += float2(-n.y,n.x)*(.13*uv.y*color.a);
                 o.normal = TransformObjectToWorldNormal(n);
-                o.color = color;
+                o.color = half4(color.rgb,uv.y);
                 return o;
             }
 
@@ -85,7 +85,8 @@ Shader "Blackheads/Nozzle"
                 float offset = length(cross(i.localMM,localView));
                 half edge = 1-saturate(abs(dot(n,v)));
                 half fresnel = edge*edge*edge;
-                half lip = 1-smoothstep(.04,.31,i.localMM.z);
+                // Keep the contact band attached to the rounded lip as it flexes.
+                half lip = 1-smoothstep(.04,.31,i.color.a);
                 half contact = lip*i.seated;
                 // At a single layer, suggest the second boundary of the wall
                 // with a thin inner contour on the rounded foot.

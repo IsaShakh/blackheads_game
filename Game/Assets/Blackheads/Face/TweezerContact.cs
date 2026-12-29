@@ -81,20 +81,62 @@ namespace Blackheads.Face
         // A rigid vertical pad may meet a sloping wax side several microns
         // before its centre touches. Seat the neighbouring vertices against
         // the finite face, with a soft falloff towards the uncompressed cap.
-        internal static Vector3 Fit(Vector3 point,Vector3 centre,float half,float closure)
+        internal static Vector3 Fit(Vector3 point,Vector3 centre,float half,float closure,byte face)
         {
             var d = point-centre;
             float y = Mathf.Abs(d.y), z = Mathf.Abs(d.z);
-            if (y >= .00021f || z >= .00021f) return point;
-            float influence = (1-PoreMotion.Ease(.00011f,.00021f,y))*
+            if (face == 0 && (y >= .00021f || z >= .00021f)) return point;
+            float influence = face > 0 ? 1 : (1-PoreMotion.Ease(.00011f,.00021f,y))*
                 (1-PoreMotion.Ease(.00014f,.00021f,z));
             float side = Mathf.Abs(d.x);
-            float limit = half+Mathf.Max(0,d.z-.00014f)*.7f;
+            float limit = face > 0 ? half : half+Mathf.Max(0,d.z-.00014f)*.7f;
             float target = Mathf.Min(side,limit);
             if (side < half)
-                target += (half-side)*closure*(1-PoreMotion.Ease(.000056f,.000115f,half-side));
+                target += (half-side)*PoreMotion.Ease(.8f,1,closure)*
+                    (face == 2 ? 1 : 1-PoreMotion.Ease(.000056f,.000115f,half-side));
             point.x += Mathf.Sign(d.x)*(target-side)*influence;
             return point;
+        }
+
+        // A low-detail triangle can cover the entire pad with all its vertices
+        // outside the working band. Constrain its vertices as a unit. The two
+        // triangles pierced by the material line must touch the closed faces.
+        internal static void Mark(List<Vector3> vertices,List<int> indices,Vector3 centre,byte[] flags)
+        {
+            Array.Clear(flags,0,vertices.Count);
+            for (int i = 0; i < indices.Count; i += 3)
+            {
+                int ia = indices[i], ib = indices[i+1], ic = indices[i+2];
+                var a = vertices[ia]-centre;
+                var b = vertices[ib]-centre;
+                var c = vertices[ic]-centre;
+                const float y = .000042f, z = .000058f;
+                if (a.y > y && b.y > y && c.y > y || a.y < -y && b.y < -y && c.y < -y ||
+                    a.z > z && b.z > z && c.z > z || a.z < -z && b.z < -z && c.z < -z) continue;
+                byte contact = Crosses(a,b,c,default,false,out _) ? (byte)2 : (byte)1;
+                if (flags[ia] < contact) flags[ia] = contact;
+                if (flags[ib] < contact) flags[ib] = contact;
+                if (flags[ic] < contact) flags[ic] = contact;
+            }
+        }
+
+        static bool Crosses(Vector3 a,Vector3 b,Vector3 c,Vector3 centre,bool hair,out float hit)
+        {
+            hit = 0;
+            var edge = b-a;
+            var next = c-a;
+            var delta = centre-a;
+            float u = hair ? edge.x : edge.y;
+            float v = hair ? next.x : next.y;
+            float w = hair ? delta.x : delta.y;
+            float det = u*next.z-v*edge.z;
+            if (Mathf.Abs(det) < 1e-16f) return false;
+            float s = (w*next.z-v*delta.z)/det;
+            float t = (u*delta.z-w*edge.z)/det;
+            if (s < -1e-5f || t < -1e-5f || s+t > 1.00001f) return false;
+            var point = a+s*edge+t*next;
+            hit = hair ? point.y : point.x;
+            return true;
         }
 
         // Intersect a single material line with the current F3 triangles. The
@@ -110,19 +152,7 @@ namespace Blackheads.Face
                 var c = vertices[indices[i+2]];
                 if (a.z > centre.z && b.z > centre.z && c.z > centre.z ||
                     a.z < centre.z && b.z < centre.z && c.z < centre.z) continue;
-                var edge = b-a;
-                var next = c-a;
-                var delta = centre-a;
-                float u = hair ? edge.x : edge.y;
-                float v = hair ? next.x : next.y;
-                float w = hair ? delta.x : delta.y;
-                float det = u*next.z-v*edge.z;
-                if (Mathf.Abs(det) < 1e-16f) continue;
-                float s = (w*next.z-v*delta.z)/det;
-                float t = (u*delta.z-w*edge.z)/det;
-                if (s < -1e-5f || t < -1e-5f || s+t > 1.00001f) continue;
-                var point = a+s*edge+t*next;
-                float hit = hair ? point.y : point.x;
+                if (!Crosses(a,b,c,centre,hair,out float hit)) continue;
                 low = Mathf.Min(low,hit);
                 high = Mathf.Max(high,hit);
             }
@@ -145,6 +175,7 @@ namespace Blackheads.Face
         PartKey? pinched;
         Vector3 pinchCentre;
         float pinchHalf, closure, compression;
+        byte[] pinchFaces = Array.Empty<byte>();
 
         internal void BindTweezers(TweezersInput input)
         {
@@ -168,7 +199,7 @@ namespace Blackheads.Face
         bool Live(PartKey key,out SkinSite site)
         {
             site = null;
-            return !disposed && Session != null && loop && loop.Parts == this &&
+            return !disposed && tweezers != null && Session != null && loop && loop.Parts == this &&
                 key.Run == Session.Loop.Current.Run && active.TryGetValue(key.Id,out site) &&
                 (uint)key.Part < (site.Shape.Groups?.Count ?? 1);
         }
@@ -198,7 +229,7 @@ namespace Blackheads.Face
         internal void Grip(ToolPose? pose)
         {
             if (pose is ToolPose p && (p.Tool != ToolCode.Tweezers ||
-                p.Run != Session?.Loop.Current.Run)) return;
+                p.Run != Session?.Loop.Current.Run || p.Key is PartKey k && k.Run != p.Run)) return;
             if (pose is ToolPose valid && valid.Valid && valid.Key is PartKey key &&
                 Live(key,out var site) && valid.Points is { Length: >= 4 } &&
                 valid.Factors is { Length: >= 4 } && Session.Loop.TryRead(key,out var part) &&
@@ -270,6 +301,9 @@ namespace Blackheads.Face
         {
             if (pinched is not PartKey key || !key.Equals(body.State.Key)) return;
             float span = sectionHeight-.00012f;
+            if (pinchFaces.Length < vertices.Count) pinchFaces = new byte[vertices.Count];
+            body.Mesh.GetTriangles(neighbourFaces,0);
+            JawSlice.Mark(vertices,neighbourFaces,pinchCentre,pinchFaces);
             for (int i = 0; i < vertices.Count; i++)
             {
                 var p = vertices[i];
@@ -279,7 +313,7 @@ namespace Blackheads.Face
                     float stretch = 4*t*(1-t)*Mathf.Min(.065f,site.GripLift/span);
                     p = new Vector3(p.x*(1-stretch),p.y*(1-stretch),p.z+span*stretch*.32f);
                 }
-                vertices[i] = Vector3.Lerp(p,JawSlice.Fit(p,pinchCentre,pinchHalf,closure),compression);
+                vertices[i] = Vector3.Lerp(p,JawSlice.Fit(p,pinchCentre,pinchHalf,closure,pinchFaces[i]),compression);
             }
             body.Mesh.SetVertices(vertices);
             body.Mesh.RecalculateNormals();
@@ -324,6 +358,9 @@ namespace Blackheads.Face
                 for (int i = block.First; i < block.End; i += 3)
                 {
                     if (!sweep.Hits(contactShell[i],contactShell[i+1],contactShell[i+2])) continue;
+                    if (contactShell[i].Equals(RestPoints[contactFaces[i]]) &&
+                        contactShell[i+1].Equals(RestPoints[contactFaces[i+1]]) &&
+                        contactShell[i+2].Equals(RestPoints[contactFaces[i+2]])) continue;
                     if (cover == null || sweep.Hits(field.WithoutCover(contactFaces[i],cover),
                         field.WithoutCover(contactFaces[i+1],cover),field.WithoutCover(contactFaces[i+2],cover)))
                         return false;
@@ -433,6 +470,17 @@ namespace Blackheads.Face
             float initial = 0;
             foreach (var point in start) initial = Mathf.Max(initial,(point-from).magnitude);
             if (!(initial > 0 && initial < .05f)) return false;
+            // Both groups share the K6 anchor. The narrow end of the actual
+            // transfer starts at the selected shaft, not between the two fans.
+            if (part.Linked && part.Kind == 8)
+            {
+                foreach (var grip in site.Data.grips)
+                {
+                    if (grip.part != key.Part) continue;
+                    from += Vector3.ProjectOnPlane(site.Rotation*grip.center,site.Normal);
+                    break;
+                }
+            }
             var lift = n*(radius+.00012f);
             var route = new JawSweep(from+lift,to+lift,x,y,n,half,
                 initialHalf:new Vector3(initial,initial,radius));

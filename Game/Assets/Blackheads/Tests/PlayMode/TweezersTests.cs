@@ -432,8 +432,12 @@ namespace Blackheads.Tests
             if (x>0) Assert.That(Part().Path, Is.EqualTo(.5).Within(1e-6));
         }
 
-        [Test]
-        public void ForeheadUsesCurrentK7SurfaceAndOneKey()
+        [TestCase("forehead",25,25)]
+        [TestCase("left-cheek",9,10)]
+        [TestCase("left-cheek",10,9)]
+        [TestCase("right-cheek",19,20)]
+        [TestCase("right-cheek",20,19)]
+        public void Face02UsesCurrentK7SurfaceAndOneKey(string zone,int first,int second)
         {
             const string root = "Assets/Blackheads/Face/Variant02/";
             var profile = AssetDatabase.LoadAssetAtPath<CharacterProfile>(root+"ToolsProfile.asset");
@@ -443,7 +447,9 @@ namespace Blackheads.Tests
             var source = profile.CreateSession(surface,router);
             var catalog = new Face.SkinCatalog(AssetDatabase.LoadAssetAtPath<TextAsset>(root+"SkinShapes.json"),
                 source.MeshVersion,surface.sharedMesh);
-            var t = source.Zones.Single(z=>z.Id=="forehead").ControlPoints.Single(p=>p.Id==25);
+            var sites = source.Zones.Single(z=>z.Id==zone).ControlPoints;
+            var t = sites.Single(p=>p.Id==first);
+            var other = sites.Single(p=>p.Id==second);
             var n = t.Normal;
             camera.aspect = .5625f;
             camera.orthographicSize = .014f/camera.aspect;
@@ -456,10 +462,10 @@ namespace Blackheads.Tests
             var footprint = new Footprint(a,new[]{new[]{t.Position+dx+dy,t.Position-dx+dy,
                 t.Position-dx-dy,t.Position+dx-dy}},.0002f);
             var step = new RouteStep(Tool.Loop,0,2,camera,footprint,footprint);
-            var site = new Placement(4,"forehead",a,1,.0013f,hash,catalog.Shapes()[0],new Route(4,step));
+            var site = new Placement(4,zone,a,1,.0013f,hash,catalog.Shapes()[0],new Route(4,step));
             var check = profile.TryStart(surface,router,new[]{site},new ScrapeLimits(hash,.0008,.001,.5),0,this,ref live);
             Assert.That(check.Valid, Is.True, check.Reason);
-            live.SelectZone("forehead");
+            live.SelectZone(zone);
             driver.Bind(input,live,surface,camera,live.Layout.Support);
             driver.Tweezers.UseGrips(catalog.Grips,catalog.LandingRadius);
             driver.SetCorrection(Vector2.zero,1);
@@ -472,6 +478,15 @@ namespace Blackheads.Tests
             router.SelectTool(ToolKind.Tweezers);
             Vector2 point = camera.WorldToScreenPoint(t.Position);
             Vector2 end = camera.WorldToScreenPoint(t.Position+camera.transform.up*.0015f);
+            if (first!=second)
+            {
+                var across = camera.WorldToScreenPoint(other.Position);
+                router.Handle(1,Phase.Began,across,.52);
+                router.Handle(1,Phase.Ended,point,.72);
+                driver.AdvanceTo(.75);
+                Assert.That(Part().Path, Is.EqualTo(.5).Within(1e-6));
+                Assert.That(Session.Score, Is.Zero);
+            }
             router.Handle(1,Phase.Began,point,.8);
             router.Handle(1,Phase.Moved,point,1);
             driver.AdvanceTo(1);
@@ -483,9 +498,17 @@ namespace Blackheads.Tests
             router.Handle(1,Phase.Moved,end,1.15);
             router.Handle(1,Phase.Ended,end,1.6);
             driver.AdvanceTo(2);
-            Assert.That((Part().Owner,Part().Key,Part().Origin), Is.EqualTo((Owner.Landed,key,"forehead")),
+            Assert.That((Part().Owner,Part().Key,Part().Origin), Is.EqualTo((Owner.Landed,key,zone)),
                 $"visible={visible} path={Part().Path} last={driver.LastPose?.Tool} {driver.Tweezers.LastRejection}");
-            Assert.That(Session.Current.Landings.Single().Key, Is.EqualTo(key));
+            var landing = Session.Current.Landings.Single();
+            Assert.That(landing.Key, Is.EqualTo(key));
+            static Vector3 Local(V3 v) => new(v.X,v.Y,v.Z);
+            var contour = landing.FootprintM.Select(Local).ToArray();
+            var area = new Footprint(new Anchor(landing.Triangle,Local(landing.Weights)),new[]{contour},.0002f);
+            var patch = new SupportQuery(surface,live.Layout.Support).Check(area,camera);
+            Assert.That(patch.Valid, Is.True);
+            foreach (var hit in patch.Supports)
+                Assert.That(Vector3.Dot(hit.PointM-contour[0],Local(landing.Normal)), Is.LessThan(1e-7f));
         }
 
         [Test]
@@ -638,6 +661,190 @@ namespace Blackheads.Tests
             driver.AdvanceTo(1.1);
             Assert.That(Pose.Key, Is.Null);
             Assert.That(Part(group:1).Path, Is.Zero);
+        }
+
+        [TestCase(Phase.Ended)]
+        [TestCase(Phase.Canceled)]
+        public void NewFingerAtReleaseDoesNotLosePreviousLanding(Phase phase)
+        {
+            Half();
+            UnitPull();
+            driver.AdvanceTo(1.26);
+            Assert.That(Part().Owner, Is.EqualTo(Owner.Jaws));
+            var key = Part().Key;
+            var seat = Pose.Points[3];
+            router.Handle(1,phase,At(0,1.5f),1.3);
+            router.Handle(2,Phase.Began,At(),1.3);
+            driver.AdvanceTo(1.31);
+            Assert.That(Part().Owner, Is.EqualTo(Owner.InFlight));
+            Assert.That(Session.ScheduledLandings.Single().Key, Is.EqualTo(key));
+            Assert.That(driver.Tweezers.ReleasePose?.Key, Is.EqualTo(key));
+            router.Handle(2,Phase.Ended,At(),1.4);
+            driver.AdvanceTo(1.6);
+            Assert.That(Part().Owner, Is.EqualTo(Owner.Landed));
+            router.SelectTool(ToolKind.Tissue);
+            var pixel = camera.WorldToScreenPoint(seat);
+            router.Handle(3,Phase.Began,pixel,1.7);
+            router.Handle(3,Phase.Ended,pixel,1.71);
+            driver.AdvanceTo(1.71);
+            Assert.That((Part().Owner,Session.Score,Session.CollectedCount), Is.EqualTo((Owner.Tissue,1,1)));
+            Assert.That(Session.Transitions.Count(t=>t.Event==EventKind.Landed), Is.EqualTo(1));
+        }
+
+        static JawSection VisibleUntilLimit(PartState p, Shape shape) =>
+            p.Path >= .9999 ? default : new JawSection(new Vector3(-.0003f,0,.0002f),
+                new Vector3(.0003f,0,.0002f),.0008f);
+
+        [TestCase(1.25)]
+        [TestCase(1.251)]
+        public void LostSectionAtLimitBlocksDetachmentAcrossSkippedDeadline(double until)
+        {
+            Half();
+            driver.Tweezers.Profile = VisibleUntilLimit;
+            UnitPull();
+            driver.AdvanceTo(until);
+            Assert.That((Part().Owner,Session.Score), Is.EqualTo((Owner.Target,0)));
+            Assert.That(Part().Path, Is.GreaterThan(.98));
+            Assert.That(Session.ScheduledLandings, Is.Empty);
+        }
+
+        [Test]
+        public void HairMustStillHaveTwoPadsAtItsFinalMeasuredPosition()
+        {
+            Open(Target(Shape.Hair(.005, .002, .001, .2, .2),Step(Tool.Tweezers)));
+            driver.Tweezers.Profile = VisibleUntilLimit;
+            router.SelectTool(ToolKind.Tweezers);
+            Touch(Phase.Began,.8);
+            driver.AdvanceTo(1);
+            Touch(Phase.Moved,1.65,0,3.8f);
+            Assert.That(Part().EndBM, Is.EqualTo(.001).Within(1e-7));
+            Assert.That(Part().EndAM, Is.GreaterThan(.0019));
+            Assert.That((Part().Owner,Session.Score), Is.EqualTo((Owner.Target,0)));
+            Assert.That(Session.ScheduledLandings, Is.Empty);
+        }
+
+        [Test]
+        public void LostCarryLandsBeforeFutureQueuedEnd()
+        {
+            Half();
+            UnitPull();
+            driver.AdvanceTo(1.26);
+            driver.Tweezers.SeatClear = (_,_) => false;
+            router.Handle(1,Phase.Moved,At(.1f,1.5f),1.3);
+            router.Handle(1,Phase.Ended,At(.1f,1.5f),2);
+            driver.AdvanceTo(1.7);
+            Assert.That((Part().Owner,Session.Score), Is.EqualTo((Owner.Landed,1)));
+            Assert.That(Session.Current.Landings.Single().At, Is.LessThan(1.54));
+        }
+
+        [TestCase(7)]
+        [TestCase(10)]
+        public void ExportedPullAxesFollowTheReleasedEndAndTheFold(int kind)
+        {
+            var form = kind==7 ? Shape.Hair(.005, .002, .001, .2, .2) : Shape.Flake(.2,.1,.8);
+            Open(Target(form,Step(kind==7 ? Tool.Tweezers : Tool.Spatula)));
+            const string root = "Assets/Blackheads/Face/Variant02/";
+            var profile = AssetDatabase.LoadAssetAtPath<CharacterProfile>(root+"ToolsProfile.asset");
+            using var serialized = new SerializedObject(profile);
+            var mesh = (Mesh)serialized.FindProperty("mesh").objectReferenceValue;
+            var bindings = (TextAsset)serialized.FindProperty("bindings").objectReferenceValue;
+            var catalog = new Face.SkinCatalog(AssetDatabase.LoadAssetAtPath<TextAsset>(root+"SkinShapes.json"),
+                JsonUtility.FromJson<MeshIdentity>(bindings.text).meshVersion,mesh);
+            driver.Tweezers.UseGrips(catalog.Grips,catalog.LandingRadius);
+            var section = driver.Tweezers.Profile(Part(),form);
+            if (kind==7)
+            {
+                Assert.That(section.Axis.z, Is.GreaterThan(.99f));
+                Assert.That(section.AfterB.x, Is.GreaterThan(.2f));
+                Assert.That(section.AfterB.z, Is.GreaterThan(.8f));
+            }
+            else
+            {
+                Assert.That(section.Axis.x, Is.Positive);
+                Assert.That(section.Axis.z, Is.Positive);
+                Assert.That(Vector3.Dot(section.Axis,new Vector3(.1f,0,1)),
+                    Is.GreaterThan(Vector3.Dot(section.Axis,new Vector3(-.1f,0,1))));
+            }
+            router.SelectTool(ToolKind.Tweezers);
+            var start = (section.Left+section.Right)*500;
+            Touch(Phase.Began,.8,start.x,-start.y);
+            driver.AdvanceTo(1);
+            Assert.That(Pose.Key, Is.EqualTo(Part().Key),driver.Tweezers.LastRejection);
+            float dy = kind==7 ? 3.8f : 2;
+            Touch(Phase.Moved,1.65,start.x,dy-start.y);
+            driver.AdvanceTo(2.4);
+            Assert.That((Part().Owner,Session.Score), Is.EqualTo((Owner.Jaws,1)),driver.Tweezers.LastRejection);
+        }
+
+        [Test]
+        public void LostSupportDuringStationaryCarryUsesThePreviousSeat()
+        {
+            Half();
+            UnitPull();
+            driver.AdvanceTo(1.26);
+            var seat = Pose.Points[3];
+            driver.Tweezers.SeatClear = (_,_)=>false;
+            driver.AdvanceTo(1.6);
+            Assert.That(Part().Owner, Is.EqualTo(Owner.Landed));
+            Assert.That(Session.Current.Landings.Single().PointM, Is.EqualTo(new V3(seat.x,seat.y,seat.z)));
+        }
+
+        [System.Serializable]
+        class MeshIdentity { public string meshVersion = ""; }
+
+        [Test]
+        public void CannotSetFirstGroupDownOverRemainingHair()
+        {
+            Open(Target(Pair,Step(Tool.Strip),Step(Tool.Tweezers,part:1)));
+            router.SelectTool(ToolKind.Tweezers);
+            UnitPull(-.18f,2);
+            driver.AdvanceTo(1.5);
+            Assert.That(Part().Owner, Is.EqualTo(Owner.Jaws));
+            var offset = new Vector3(-.01f,-.01f,0)-Pose.Points[3];
+            Touch(Phase.Ended,1.8,-.18f+offset.x*1000,2+offset.y*1000);
+            driver.AdvanceTo(2.1);
+            Assert.That(Part().Owner, Is.EqualTo(Owner.Landed));
+            Touch(Phase.Began,2.2,.18f);
+            driver.AdvanceTo(2.42);
+            Assert.That(Pose.Key, Is.EqualTo(Part(group:1).Key),driver.Tweezers.LastRejection);
+            Assert.That(Pose.Factors[0], Is.EqualTo(1));
+        }
+
+        [TestCase(.6f,.8f,4)]
+        [TestCase(.6f,.8f,7)]
+        [TestCase(1.2f,1.95f,4)]
+        [TestCase(1.2f,1.95f,7)]
+        public void ClosePairAllowsBothSizesAndBothOrders(float width,float depth,int first)
+        {
+            var form = new Shape(depth*.001, .5, false, width*.001);
+            float offset = width*.5f+.101f;
+            Placement Site(int id, float x)
+            {
+                var a = new Anchor(0, new Vector3(.5f-x/40,.25f,.25f+x/40));
+                return new Placement(id,"nose",a,id,width*.0005f,version,form,new Route(id,Step(Tool.Loop,at:a)));
+            }
+            Open(Site(4,-offset),Site(7,offset));
+            foreach (var part in Session.Current.Parts)
+            {
+                Session.Timeline.Push(0,new Drive(part.Key,Tool.Loop,1));
+                Session.Timeline.Push(.23+depth*.25,new Drive(part.Key,Tool.Loop,action:ActionKind.Release));
+            }
+            driver.AdvanceTo(.75);
+            router.SelectTool(ToolKind.Tweezers);
+            double at=.8;
+            foreach (int id in new[]{first,11-first})
+            {
+                float x = id==4 ? -offset : offset;
+                Touch(Phase.Began,at,x);
+                driver.AdvanceTo(at+.2);
+                Assert.That(Pose.Key?.Id, Is.EqualTo(id),driver.Tweezers.LastRejection);
+                Touch(Phase.Moved,at+.32,x,2);
+                Touch(Phase.Ended,at+1,x,2);
+                driver.AdvanceTo(at+1.3);
+                Assert.That(Part(id).Owner, Is.EqualTo(Owner.Landed),driver.Tweezers.LastRejection);
+                at+=1.4;
+            }
+            Assert.That((Session.Score,Session.Current.Landings.Count), Is.EqualTo((2,2)));
         }
     }
 }

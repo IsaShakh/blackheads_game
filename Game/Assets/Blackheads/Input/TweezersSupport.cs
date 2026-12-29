@@ -48,6 +48,19 @@ namespace Blackheads.Gestures
                     list.Add(sample.Travel,new JawSection(sample.Left,sample.Right,r));
                 }
             }
+            // The hair grip follows a different curve once B has come out.
+            // Use the outgoing segment at the join so a single step can cross it.
+            static Vector3 Tangent(SortedList<double,JawSection> list, double u)
+            {
+                for (int i=1;i<list.Count;++i)
+                {
+                    if (u+1e-9 >= list.Keys[i] && i+1<list.Count) continue;
+                    var a = list.Values[i-1];
+                    var b = list.Values[i];
+                    return (b.Left+b.Right-a.Left-a.Right).normalized;
+                }
+                return Vector3.forward;
+            }
             Profile = (p,shape) =>
             {
                 if (!sections.TryGetValue((p.Kind,p.Key.Part),out var list)) return default;
@@ -59,16 +72,31 @@ namespace Blackheads.Gestures
                     var lift = Vector3.forward*(float)(u*shape.Groups[p.Key.Part].DepthM);
                     return new JawSection(grip.Left+lift,grip.Right+lift,grip.LandingRadiusM);
                 }
+                var sample = list.Values[list.Count-1];
                 for (int i=1;i<list.Count;++i)
                 {
                     if (u>list.Keys[i]) continue;
                     var a = list.Values[i-1];
                     var b = list.Values[i];
                     float t = (float)((u-list.Keys[i-1])/(list.Keys[i]-list.Keys[i-1]));
-                    return new JawSection(Vector3.Lerp(a.Left,b.Left,t),Vector3.Lerp(a.Right,b.Right,t),
+                    sample = new JawSection(Vector3.Lerp(a.Left,b.Left,t),Vector3.Lerp(a.Right,b.Right,t),
                         a.LandingRadiusM);
+                    break;
                 }
-                return list.Values[list.Count-1];
+                if (p.Kind==7)
+                {
+                    double join = shape.HiddenBM/(shape.HiddenAM+shape.HiddenBM);
+                    return new JawSection(sample.Left,sample.Right,sample.LandingRadiusM,
+                        Tangent(list,u),Tangent(list,Math.Max(u,join)));
+                }
+                if (p.Kind==10)
+                {
+                    // Lift away from the support and follow the local fold normal.
+                    var normal = (sample.Right-sample.Left).normalized;
+                    return new JawSection(sample.Left,sample.Right,sample.LandingRadiusM,
+                        (Vector3.forward+normal).normalized);
+                }
+                return sample;
             };
         }
 
@@ -237,12 +265,19 @@ namespace Blackheads.Gestures
         static Vector3 Local(V3 v) => new(v.X,v.Y,v.Z);
         static V3 Metric(Vector3 v) => new(v.x,v.y,v.z);
 
-        bool Unoccupied(PartKey key, Vector3 a, Vector3 b, float radius)
+        bool Unoccupied(PartKey key, Vector3 a, Vector3 b, float radius, bool protectSiblings = false)
         {
             for (int i=0;i<layout.Count;++i)
             {
                 var other = layout[i];
-                if (other.Id == key.Id) continue;
+                if (other.Id == key.Id)
+                {
+                    if (!protectSiblings) continue;
+                    bool linked = false;
+                    foreach (var part in session.Current.Parts)
+                        if (part.Linked && part.Key.Id==key.Id && part.Key.Part!=key.Part) { linked=true; break; }
+                    if (!linked) continue;
+                }
                 float r = layout.SiteRadiiM?[i] ?? .0004f;
                 if (SegmentDistance(other.Position,a,b) < radius+r) return false;
             }
@@ -299,8 +334,21 @@ namespace Blackheads.Gestures
             var outline = Outline(hit.Position,hit.Normal,right,radius);
             float outer = Vector3.Distance(outline[0],hit.Position);
             float travel = carrying ? outer : Mathf.Min(outer,.5f*section.Width+PadThickness);
-            if (!Unoccupied(key,origin.Position,hit.Position,travel) ||
-                !Unoccupied(key,hit.Position,hit.Position,outer)) return false;
+            if (!Unoccupied(key,origin.Position,hit.Position,travel,carrying) ||
+                !Unoccupied(key,hit.Position,hit.Position,outer,true)) return false;
+            // Keep the triangle anchor on the mesh. As in PartFlight.Rest, the
+            // supporting plane must clear every clipped patch under the object.
+            var area = new Footprint(AnchorOf(hit),new[]{outline},.0002f);
+            var floor = support.Check(area,camera);
+            if (!floor.Valid) return false;
+            float rise = 0;
+            foreach (var patch in floor.Supports)
+                rise = Mathf.Max(rise,Vector3.Dot(patch.PointM-hit.Position,hit.Normal));
+            if (rise>0)
+            {
+                for (int i=0;i<outline.Length;i++) outline[i] += hit.Normal*rise;
+                if (!support.Check(area,camera).Valid) return false;
+            }
             var start = carrying ? seat.CornersM : Outline(origin.Position,origin.Normal,rightAtGrip,travel);
             var sweep = new Footprint(AnchorOf(origin),new[]{outline},.0002f,new[]{start});
             if (SeatClear != null && !SeatClear(key,sweep) || !support.Check(sweep,camera).Valid) return false;

@@ -85,9 +85,9 @@ namespace Blackheads.Gestures
         public readonly PartKey? Key;
         public readonly Vector3 Center, Normal, Tangent;
         // VidalNeedle: tip, apex, projected pointer after the lateral retreat (3 points).
+        // Factors: tip gap above the rest plane in metres, preview weight, dwell fraction.
         // Tweezers: left and right inner pad, material section, reserved landing centre.
         // Factors: closure, tension, effective grip, jaw clearance in metres.
-        // Factors: tip gap above the rest plane in metres, preview weight, dwell fraction.
         public readonly Vector3[] Points;
         // Tissue uses one outline (16 points starting on Right) per stamp. The remaining
         // points correspond to these keys in K3 order. Factors: pressure, dx M, dy M, flip.

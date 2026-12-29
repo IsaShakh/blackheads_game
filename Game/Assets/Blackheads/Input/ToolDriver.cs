@@ -297,6 +297,9 @@ namespace Blackheads.Gestures
             {
                 travelStart ??= pinch;
                 GripSteps(travelStart.Value, queue[0], activeSeconds);
+                // There is no longer any movement to interpolate after slip. A
+                // landing can still be due before the next recorded touch.
+                if (!Tweezers.Active && activeSeconds > through) Commit(activeSeconds,false);
                 path.HoldThrough(through);
                 return;
             }
@@ -442,6 +445,9 @@ namespace Blackheads.Gestures
             if (output.Reason != null) Record("miss", knot.At, zone: output.Reason);
             if (!probe && knot.Tool == ToolCode.Tweezers && output.Travel is Drive pull)
                 loop.Timeline.ContinueTweezers(span.From,pull);
+            if (!probe && cancel && knot.Tool==ToolCode.Tweezers && output.LostAt is double lostAt)
+                foreach (var drive in output.Drives)
+                    if (!drive.Valid) loop.Timeline.Push(lostAt,drive);
             if (!probe && !cancel)
             {
                 if (output.Travel is Drive travel)

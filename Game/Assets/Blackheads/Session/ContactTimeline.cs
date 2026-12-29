@@ -186,6 +186,7 @@ namespace Blackheads.Session
         // pose. Never reopen a closed stamp, create a grip or overwrite an earlier result.
         public void ContinueLoop(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Loop);
         public void ContinueVacuum(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Vacuum);
+        public void ContinueTweezers(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Tweezers);
 
         // A second grip is only admissible if the old one will still be linked
         // when it leaves the aperture. Use K3's exact rounding and loss priority.

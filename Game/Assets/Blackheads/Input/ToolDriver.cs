@@ -24,6 +24,7 @@ namespace Blackheads.Gestures
         LoopSession loop;
         TissueStroke tissue;
         SpatulaStroke blade;
+        public TweezersInput Tweezers { get; private set; }
         public VacuumInput Vacuum { get; private set; }
         AudioSource slide;
         float slideForce;
@@ -83,6 +84,8 @@ namespace Blackheads.Gestures
             SetHandler(ToolCode.Spatula, blade);
             Vacuum = VacuumInput.Bind(input,character,rest,camera);
             SetHandler(ToolCode.Vacuum,Vacuum);
+            Tweezers = new TweezersInput(input, character, rest, camera, support);
+            SetHandler(ToolCode.Tweezers, Tweezers);
             SetHandler(ToolCode.VidalNeedle,new VidalNeedleInput(input,rest,camera,this));
             loop.AudioStopped += SilenceBlade;
             loop.AudioStopped += SilenceTissue;
@@ -153,6 +156,7 @@ namespace Blackheads.Gestures
         {
             if (fixedCorrection || path.Active || probe) return;
             bool raised = kind == ToolKind.Loop && handlers[ToolCode.Loop] is LoopContact ||
+                kind == ToolKind.Tweezers && handlers[ToolCode.Tweezers] is TweezersInput ||
                 kind == ToolKind.VidalNeedle && handlers[ToolCode.VidalNeedle] is VidalNeedleInput;
             offset = id >= 0 && raised && input.Router.Mode == GestureMode.Tool
                 ? LoopContact.Offset(cameraView.pixelRect, Screen.dpi) : Vector2.zero;
@@ -266,6 +270,11 @@ namespace Blackheads.Gestures
                 {
                     var knot = queue[index++];
                     var handler = handlers[knot.Tool];
+                    if (handler is TweezersInput && held is Knot grip)
+                    {
+                        GripSteps(travelStart ?? grip, knot, at);
+                        travelStart = null;
+                    }
                     if (handler is LoopContact or VacuumInput)
                     {
                         // Only the last position on a zero-duration interval can start a load.
@@ -284,6 +293,13 @@ namespace Blackheads.Gestures
                 Commit(at, cancel);
             }
             queue.RemoveRange(0, index);
+            if (queue.Count > 0 && held is Knot pinch && handlers[pinch.Tool] is TweezersInput)
+            {
+                travelStart ??= pinch;
+                GripSteps(travelStart.Value, queue[0], activeSeconds);
+                path.HoldThrough(through);
+                return;
+            }
             if (queue.Count > 0 && held is Knot stroke && stroke.Tool == ToolCode.Tissue &&
                 handlers[stroke.Tool] == tissue && (queue[0].HasTravel || queue[0].Phase == Phase.Ended) &&
                 stroke.Points[0] != queue[0].Points[0] && activeSeconds > through &&
@@ -334,11 +350,48 @@ namespace Blackheads.Gestures
                     if (handlers[last.Tool] is VidalNeedleInput needle && queue.Count > 0 &&
                         queue[0].Phase is Phase.Moved or Phase.Ended)
                         points = new[] { needle.Interpolate(queue[0],activeSeconds) };
-                    Process(new Knot(last.Tool, last.View, stationary, points, activeSeconds, Phase.Stationary));
+                    var hold = new Knot(last.Tool, last.View, stationary, points, activeSeconds, Phase.Stationary);
+                    if (handlers[last.Tool] is TweezersInput)
+                    {
+                        GripSteps(last, hold, activeSeconds);
+                        // A Completed listener can release at an intermediate grip step.
+                        // Drain that newly queued cancellation before closing the rest of the hold.
+                        if (queue.Count > 0) { Advance(activeSeconds); return; }
+                    }
+                    Process(hold);
                 }
                 Commit(activeSeconds, false);
             }
             path.HoldThrough(activeSeconds);
+        }
+
+        // A grip feeds extension back into tension, even on a stationary hold.
+        // Keep physical endpoints across presentation frames, including a clipped Ended.
+        void GripSteps(in Knot start, in Knot end, double until)
+        {
+            double duration = end.At - start.At;
+            if (duration <= 0 || !Tweezers.Active) return;
+            int steps = Tweezers.Steps(start.Points[0],end.Points[0],duration);
+            int queued = path.Pending.Count;
+            for (int i = 1; i <= steps && Tweezers.Active; i++)
+            {
+                double at = start.At + duration * i / steps;
+                double deadline = Tweezers.Deadline;
+                if (deadline > through && !SameStamp(through,deadline) && deadline < at && !SameStamp(at,deadline))
+                {
+                    at = deadline;
+                    i--;
+                }
+                if (at > until && !SameStamp(at,until)) break;
+                if (at <= through || SameStamp(through,at) || SameStamp(end.At,at)) continue;
+                float t = (float)((at-start.At)/duration);
+                var point = Vector2.Lerp(start.Points[0],end.Points[0],t);
+                var pixel = Vector2.Lerp(start.Contacts[0].Px,end.Contacts[0].Px,t);
+                var touch = new TouchSample(start.Contacts[0].Id,Phase.Moved,pixel,at);
+                Process(new Knot(start.Tool,start.View,new[]{touch},new[]{point},at,Phase.Moved));
+                Commit(at,false);
+                if (path.Pending.Count > queued) break;
+            }
         }
 
         void Travel(in Knot start, in Knot end, IToolHandler contact, double until)
@@ -387,6 +440,8 @@ namespace Blackheads.Gestures
                         null, null, 0, 0, false));
             }
             if (output.Reason != null) Record("miss", knot.At, zone: output.Reason);
+            if (!probe && knot.Tool == ToolCode.Tweezers && output.Travel is Drive pull)
+                loop.Timeline.ContinueTweezers(span.From,pull);
             if (!probe && !cancel)
             {
                 if (output.Travel is Drive travel)
@@ -440,6 +495,7 @@ namespace Blackheads.Gestures
             tissue?.Submit(TissueCarrier, closed ? through : -1);
             blade?.Submit(at, closed ? through : -1);
             if (!probe) loop.Timeline.Flush(at, cancel ? at : null);
+            Tweezers?.Committed(poses);
             tissue?.Publish(poses, mounted);
             blade?.Publish(poses, transitions);
             if (Vacuum && handlers[ToolCode.Vacuum] == Vacuum)
@@ -567,6 +623,8 @@ namespace Blackheads.Gestures
                 slide = null;
             }
             blade = null;
+            Tweezers?.Disconnect();
+            Tweezers = null;
             BladeProfile = null;
             BladeCarrier = null;
             NeedleClear = null;

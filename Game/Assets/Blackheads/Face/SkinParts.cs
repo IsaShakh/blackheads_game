@@ -656,7 +656,7 @@ namespace Blackheads.Face
             NeedleProbe(loop,pose,current,out gapM,out _);
 
         internal static bool NeedleProbe(LoopView loop,in ToolPose pose,in Snapshot current,
-            out float gapM,out int tests)
+            out float gapM,out int tests,bool measure = false)
         {
             gapM = 0;
             tests = 0;
@@ -682,7 +682,10 @@ namespace Blackheads.Face
             var end = new Sight(loop,tip);
             if (Vector3.Dot(pose.Normal,end.Direction) < .7f) return false;
             var needle = new Needle(tip,frame);
-            float gap = .00018f;
+            // The input needs a proof of separation, not the closest witness.
+            // Stop refining a triangle once its entire surface clears the safety
+            // margin. For inspection keep shrinking the distance bound instead.
+            float gap = measure ? .00018f : .00001f;
             if (!needle.AboveRest(loop,apex,selected,ref gap,ref tests)) return false;
             if (skin != null)
             {

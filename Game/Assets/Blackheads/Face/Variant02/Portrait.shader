@@ -233,7 +233,11 @@ Shader "Blackheads/Portrait"
             float3 filmNormal = normalize(lerp(n,base,.54) - down*(.55*pair*u*edge*edge));
             float2 reflected = visibility.x*CoverSpec(filmNormal,v,key)
                              + visibility.y*CoverSpec(filmNormal,v,fill);
-            return reflected*profile*float2(.068,.175);
+            // The broad key already fills the top of a pale dome. Strengthen
+            // the two coat lobes as they separate, with more grazing reflection.
+            float grazing = 1 - saturate(dot(base,v));
+            float gain = (1 + .26*preview + 1.32*pair)*(1 + .84*grazing);
+            return reflected*profile*float2(.068,.175)*gain;
         }
 
         float NeedleShadow(float3 rest,float shadow)

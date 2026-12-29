@@ -328,6 +328,17 @@ namespace Blackheads.Face
         readonly List<Vector4> surfaceCoordinates = new();
         readonly Material material, flake;
         readonly int partCount;
+        readonly Dictionary<int,int> domeSlots = new();
+        readonly Color[] responses;
+        readonly Texture2D response;
+        readonly Vector3[] summits;
+        PartKey? preview;
+        float previewWeight;
+        bool needleSelected;
+        IReadOnlyDictionary<PartKey,float> reveal;
+        const string Response = "_VidalResponse";
+        ReliefBlock[] relief;
+        readonly List<Vector3> shell = new();
         Snapshot previous;
         bool dirty = true, disposed;
 
@@ -368,6 +379,7 @@ namespace Blackheads.Face
             }
             skin = new SkinParts(loop,catalog,layout) { Session = next };
             skin.Restore(next.Loop.Current);
+            skin.PrepareRelief();
             return result;
         }
 
@@ -381,6 +393,7 @@ namespace Blackheads.Face
                 if (!site.Active) continue;
                 active.Add(site.Id,site);
                 partCount += site.Shape.Groups?.Count ?? 1;
+                if (site.Kind is 2 or 3) domeSlots.Add(site.Id,domeSlots.Count);
             }
 
             filter = loop.SkinFilter();
@@ -397,6 +410,16 @@ namespace Blackheads.Face
                 flake.SetInt("_PartZWrite",0);
             }
             field = loop.BindField(Surface,sites);
+            if (domeSlots.Count > 0)
+            {
+                summits = new Vector3[domeSlots.Count];
+                responses = new Color[domeSlots.Count];
+                response = new Texture2D(domeSlots.Count,1,TextureFormat.RGBAFloat,false,true)
+                {
+                    name = "Vidal response", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
+                };
+                PrepareDomes();
+            }
             filter.sharedMesh = Surface;
             foreach (var site in sites)
                 if (!site.Active && site.Kind == 10)
@@ -434,6 +457,381 @@ namespace Blackheads.Face
 
         static readonly string[] Contact = { "_Contact","_Axis","_Blade","_Across","_Travel" };
 
+        // K7 starts in the untouched pose. Capture the raised F3 triangles once, before
+        // exposing this layout to T9. Access changes only light. A shrinking cover stays
+        // inside this envelope, and every emerging body has a separate bound below.
+        readonly struct ReliefBlock
+        {
+            internal readonly int First, End;
+            internal readonly Vector3 Center;
+            internal readonly float Radius;
+
+            internal ReliefBlock(List<Vector3> points,int first,int end)
+            {
+                First = first;
+                End = end;
+                var box = new Bounds(points[first],Vector3.zero);
+                for (int i = first+1; i < end; i++) box.Encapsulate(points[i]);
+                Center = box.center;
+                Radius = box.extents.magnitude;
+            }
+        }
+
+        void PrepareRelief()
+        {
+            var points = Surface.vertices;
+            var indices = Surface.triangles;
+            var rest = RestPoints;
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                int a = indices[i], b = indices[i+1], c = indices[i+2];
+                if (points[a].Equals(rest[a]) && points[b].Equals(rest[b]) && points[c].Equals(rest[c])) continue;
+                shell.Add(points[a]);
+                shell.Add(points[b]);
+                shell.Add(points[c]);
+            }
+            // ContactSurface recursively emits neighbouring sub-triangles together.
+            const int block = 24*3;
+            relief = new ReliefBlock[(shell.Count+block-1)/block];
+            for (int i = 0; i < relief.Length; i++)
+                relief[i] = new ReliefBlock(shell,i*block,Math.Min(shell.Count,(i+1)*block));
+
+            foreach (var pair in domeSlots)
+            {
+                var s = active[pair.Key];
+                float height = 0;
+                for (int i = 0; i < shell.Count; ++i)
+                {
+                    var d = shell[i]-s.Position;
+                    if (d.sqrMagnitude > s.Data.radiusM*s.Data.radiusM) continue;
+                    float z = Vector3.Dot(d,s.Normal);
+                    if (z <= height) continue;
+                    height = z;
+                    summits[pair.Value] = shell[i];
+                }
+            }
+        }
+
+        // All distances below are in head-local metres. A sight line starts at the
+        // visible point, so neither the far side of the head nor its own triangle
+        // can occlude it. Use the actual camera ray for perspective as well as ortho.
+        readonly struct Sight
+        {
+            internal readonly Vector3 Point, Direction;
+
+            internal Sight(LoopView view,Vector3 point)
+            {
+                Point = point;
+                var pixel = view.Camera.WorldToScreenPoint(view.transform.TransformPoint(point));
+                var ray = view.Camera.ScreenPointToRay(pixel);
+                Direction = -view.transform.InverseTransformVector(ray.direction).normalized;
+                if (pixel.z <= view.Camera.nearClipPlane || pixel.z >= view.Camera.farClipPlane ||
+                    !view.Camera.pixelRect.Contains(pixel) ||
+                    view.Rest.Raycast(ray,out var hit,view.Camera.farClipPlane) &&
+                    Vector3.Dot(view.transform.InverseTransformPoint(hit.point)-point,Direction) > Error)
+                    Direction = default;
+            }
+
+            internal bool Blocked(Vector3 center,float radius)
+            {
+                var d = center-Point;
+                return (d-Mathf.Max(0,Vector3.Dot(d,Direction))*Direction).sqrMagnitude <= radius*radius;
+            }
+
+            internal bool Blocked(Vector3 a,Vector3 b,Vector3 c)
+            {
+                var ab = b-a;
+                var ac = c-a;
+                var p = Vector3.Cross(Direction,ac);
+                float det = Vector3.Dot(ab,p);
+                if (Mathf.Abs(det) < 1e-16f) return false;
+                var delta = Point-a;
+                float u = Vector3.Dot(delta,p)/det;
+                if (u < -1e-5f || u > 1.00001f) return false;
+                var q = Vector3.Cross(delta,ab);
+                float v = Vector3.Dot(Direction,q)/det;
+                return v >= -1e-5f && u+v <= 1.00001f && Vector3.Dot(ac,q)/det > Error;
+            }
+
+            internal bool Covered(Vector3 start,Vector3 end,float radius)
+            {
+                var offset = Vector3.ProjectOnPlane(start-Point,Direction);
+                var edge = Vector3.ProjectOnPlane(end-start,Direction);
+                float t = Mathf.Clamp01(-Vector3.Dot(offset,edge)/Mathf.Max(edge.sqrMagnitude,1e-20f));
+                return (offset+t*edge).sqrMagnitude <= radius*radius;
+            }
+        }
+
+        const float Error = .000001f;
+
+        // Profile segments sweep solid frusta. Rotation reduces exact distance
+        // to the nearest point of a polyline in (axial distance, radial distance).
+        readonly struct Needle
+        {
+            readonly Vector3 tip,axis;
+            internal Needle(Vector3 tip,Quaternion frame) => (this.tip,axis) = (tip,frame*Vector3.forward);
+
+            internal float Distance(Vector3 p)
+            {
+                var d = p-tip;
+                float z = Vector3.Dot(d,axis);
+                float r = (d-z*axis).magnitude;
+                var profile = VidalNeedleView.Profile;
+                float best = d.sqrMagnitude;
+                for (int i = 1; i < profile.Length; i++)
+                {
+                    var a = profile[i-1];
+                    float x = z-a.x;
+                    if (x < 0 && x*x >= best) break;
+                    var edge = profile[i]-a;
+                    float y = r-a.y;
+                    if (x >= 0 && x <= edge.x && y*edge.x <= x*edge.y) return 0;
+                    float t = Mathf.Clamp01((x*edge.x+y*edge.y)/edge.sqrMagnitude);
+                    x -= t*edge.x;
+                    y -= t*edge.y;
+                    best = Mathf.Min(best,x*x+y*y);
+                }
+                return Mathf.Sqrt(best);
+            }
+
+            // Distance is 1-Lipschitz. A centroid sample bounds every point of
+            // the triangle to within its enclosing radius. Refine only ambiguous
+            // triangles, then subtract the remaining 1 µm from the reported gap.
+            internal bool Clear(Vector3 a,Vector3 b,Vector3 c,ref float gap,ref int tests)
+            {
+                tests++;
+                var mid = (a+b+c)*(1f/3);
+                float size = Mathf.Sqrt(Mathf.Max((a-mid).sqrMagnitude,
+                    Mathf.Max((b-mid).sqrMagnitude,(c-mid).sqrMagnitude)));
+                float d = Distance(mid);
+                if (d-size >= gap-Error) return true;
+                gap = Mathf.Min(gap,d);
+                if (gap <= 2*Error) return false;
+                if (size <= Error) return true;
+                var ab = .5f*(a+b);
+                var ac = .5f*(a+c);
+                var bc = .5f*(b+c);
+                return Clear(a,ab,ac,ref gap,ref tests) && Clear(ab,b,bc,ref gap,ref tests) &&
+                    Clear(ac,bc,c,ref gap,ref tests) && Clear(ab,bc,ac,ref gap,ref tests);
+            }
+
+            // Rest is the immutable non-convex K6 collider. Use the larger radius
+            // of each pair of rings and include the entire grip in the last capsule.
+            internal bool AboveRest(LoopView loop,in Sight apex,bool selected,ref float gap,ref int tests)
+            {
+                var tr = loop.transform;
+                var factors = tr.lossyScale;
+                float scale = Mathf.Max(Mathf.Abs(factors.x),Mathf.Max(Mathf.Abs(factors.y),Mathf.Abs(factors.z)));
+                int layer = 1 << loop.Rest.gameObject.layer;
+                var profile = VidalNeedleView.Profile;
+                var start = tip;
+                for (int i = 1; i < profile.Length; i++)
+                {
+                    float radius = Mathf.Max(profile[i-1].y,profile[i].y);
+                    while (profile[i].x < .0001f && i+1 < profile.Length)
+                        radius = Mathf.Max(radius,profile[++i].y);
+                    if (profile[i-1].x >= .011f)
+                    {
+                        for (; i+1 < profile.Length; ++i) radius = Mathf.Max(radius,profile[i+1].y);
+                    }
+                    var end = tip+axis*profile[i].x;
+                    if (selected && apex.Covered(start,end,radius+.00002f)) return false;
+                    var a = tr.TransformPoint(start);
+                    var b = tr.TransformPoint(end);
+                    tests++;
+                    if (Physics.CheckCapsule(a,b,(radius+gap)*scale,layer,QueryTriggerInteraction.Ignore))
+                    {
+                        gap = Mathf.Min(gap,.00001f);
+                        tests++;
+                        if (Physics.CheckCapsule(a,b,(radius+gap)*scale,layer,QueryTriggerInteraction.Ignore))
+                            return false;
+                    }
+                    start = end;
+                }
+                return true;
+            }
+        }
+
+        internal static bool NeedleClear(LoopView loop,in ToolPose pose,in Snapshot current,out float gapM) =>
+            NeedleProbe(loop,pose,current,out gapM,out _);
+
+        internal static bool NeedleProbe(LoopView loop,in ToolPose pose,in Snapshot current,
+            out float gapM,out int tests)
+        {
+            gapM = 0;
+            tests = 0;
+            if (!loop || !loop.Camera || !loop.Rest || !loop.Rest.enabled || current == null ||
+                pose.Run != current.Run || current.Run != loop.Session?.Current.Run ||
+                !VidalNeedleView.TryFrame(pose,out var tip,out var frame)) return false;
+            var skin = loop.Parts;
+            if (skin == null ? current.Parts.Count != 0 :
+                skin.disposed || skin.relief == null || skin.partCount != current.Parts.Count)
+                return false;
+            bool selected = pose.Key.HasValue;
+            var key = pose.Key.GetValueOrDefault();
+            var apex = default(Sight);
+            if (selected)
+            {
+                if (skin == null || key.Part != 0 || !skin.domeSlots.TryGetValue(key.Id,out int slot)) return false;
+                var s = skin.active[key.Id];
+                if ((s.Position-pose.Points[1]).sqrMagnitude > Error*Error ||
+                    Vector3.Dot(s.Normal,pose.Normal) < .999f) return false;
+                apex = new Sight(loop,skin.summits[slot]);
+                if (Vector3.Dot(s.Normal,apex.Direction) < .7f) return false;
+            }
+            var end = new Sight(loop,tip);
+            if (Vector3.Dot(pose.Normal,end.Direction) < .7f) return false;
+            var needle = new Needle(tip,frame);
+            float gap = .00018f;
+            if (!needle.AboveRest(loop,apex,selected,ref gap,ref tests)) return false;
+            if (skin != null)
+            {
+                bool found = false;
+                for (int i = 0; i < current.Parts.Count; ++i)
+                {
+                    var p = current.Parts[i];
+                    if (p.Key.Run != current.Run || !skin.active.TryGetValue(p.Key.Id,out var s) ||
+                        p.Kind != s.Kind) return false;
+                    if (selected && p.Key.Equals(key))
+                    {
+                        if (!p.Linked || p.AccessB || p.Preload != 0 || p.Path != 0 ||
+                            p.ShoulderPassed || p.Phase != PhaseKind.Rest) return false;
+                        found = true;
+                    }
+                    if (!BodyBound(s,p,current,out var center,out float radius)) continue;
+                    tests++;
+                    gap = Mathf.Min(gap,needle.Distance(center)-radius);
+                    if (gap <= 2*Error || end.Blocked(center,radius) ||
+                        selected && apex.Blocked(center,radius)) return false;
+                }
+                if (selected && !found) return false;
+                foreach (var block in skin.relief)
+                {
+                    tests++;
+                    bool near = needle.Distance(block.Center)-block.Radius < gap;
+                    bool atTip = end.Blocked(block.Center,block.Radius);
+                    bool atApex = selected && apex.Blocked(block.Center,block.Radius);
+                    if (!near && !atTip && !atApex) continue;
+                    for (int i = block.First; i < block.End; i += 3)
+                    {
+                        var a = skin.shell[i];
+                        var b = skin.shell[i+1];
+                        var c = skin.shell[i+2];
+                        if (atTip && end.Blocked(a,b,c) || atApex && apex.Blocked(a,b,c) ||
+                            near && !needle.Clear(a,b,c,ref gap,ref tests)) return false;
+                    }
+                }
+            }
+            gapM = gap-Error;
+            return gapM > Error;
+        }
+
+        // No renderer or seat cached by the last frame is authoritative here.
+        // A pending flight can span an entire batch, so enclose even the arc
+        // before any landing has been published. Collected loads stay offstage.
+        static bool BodyBound(SkinSite site,in PartState p,in Snapshot current,out Vector3 center,out float radius)
+        {
+            center = site.Position;
+            radius = (float)site.Data.landingRadiusM;
+            if (p.Owner == Owner.Landed)
+            {
+                for (int i = 0; i < current.Landings.Count; ++i)
+                {
+                    var seat = current.Landings[i];
+                    if (!seat.Key.Equals(p.Key) || seat.FootprintM == null || seat.FootprintM.Count == 0) continue;
+                    var n = new Vector3(seat.Normal.X,seat.Normal.Y,seat.Normal.Z);
+                    var point = new Vector3(seat.PointM.X,seat.PointM.Y,seat.PointM.Z);
+                    var edge = seat.FootprintM[0];
+                    float rise = Mathf.Max(0,Vector3.Dot(new Vector3(edge.X,edge.Y,edge.Z)-point,n));
+                    center = point+n*(rise+.000004f+radius);
+                    radius *= 1.42f;
+                    return true;
+                }
+                radius = float.PositiveInfinity;
+                return true;
+            }
+            if (p.Owner == Owner.InFlight)
+            {
+                radius = .0025f + 5*radius;
+                return true;
+            }
+            if (p.Owner == Owner.Jaws)
+            {
+                radius = float.PositiveInfinity;
+                return true;
+            }
+            if (!p.Linked || p.Path <= 0 && p.Kind is 2 or 3 or 4 or 5 or 9) return false;
+            radius = Mathf.Max(2*radius,(float)site.Data.exitM)+(float)site.Data.heightM;
+            return true;
+        }
+
+        // The signed slot identifies a single texture sample, independent of ID and Run.
+        // Store the exact F3 split separately from the contact and mouth shadows in UV3.
+        void PrepareDomes()
+        {
+            var uv = new Vector4[RestPoints.Length];
+            var normals = Surface.normals;
+            foreach (var pair in domeSlots)
+            {
+                var s = active[pair.Key];
+                float r = (float)s.Data.radiusM;
+                float range = Mathf.Max(1.4f*r,.0014f+(float)s.Data.exitM);
+                float slot = (pair.Value+1)*(s.Kind == 2 ? 1 : -1);
+                for (int i = 0; i < uv.Length; ++i)
+                {
+                    var d = RestPoints[i]-s.Position;
+                    if (d.sqrMagnitude > r*r || Vector3.Dot(normals[i],s.Normal) < .7f ||
+                        Mathf.Abs(Vector3.Dot(d,s.Normal)) > .00018f+.22f*range) continue;
+                    float x = Vector3.Dot(d,s.Right), y = Vector3.Dot(d,s.Down);
+                    float width = .46f*r;
+                    float v = y/.11f;
+                    float h = Mathf.Max(0,1-(x*x+v*v)/(width*width));
+                    float split = h*h*PoreMotion.Ease(.01f,.12f,Mathf.Abs(x)/r);
+                    uv[i] = new Vector4(x/r,y/r,slot,.57f*split);
+                }
+            }
+            Surface.SetUVs(5,uv);
+        }
+
+        internal void NeedleLight(PartKey? preview,float weight,IReadOnlyDictionary<PartKey,float> reveal,
+            bool selected = false)
+        {
+            this.preview = preview;
+            previewWeight = Mathf.Clamp01(weight);
+            this.reveal = reveal;
+            needleSelected = selected;
+        }
+
+        // A hold advances without a ledger change. Conversely, B survives the end
+        // of a gesture, a lost pose, LOD changes and hiding the tool altogether.
+        void UpdateDomes(in Snapshot current)
+        {
+            if (!response) return;
+            bool upload = previous == null;
+            for (int i = 0; i < current.Parts.Count; ++i)
+            {
+                var p = current.Parts[i];
+                if (!domeSlots.TryGetValue(p.Key.Id,out int index)) continue;
+                var site = active[p.Key.Id];
+                var value = default(Color);
+                if (p.Linked && p.AccessB)
+                {
+                    float pair = reveal != null && reveal.TryGetValue(p.Key,out var t) ? Mathf.Clamp01(t) : 1;
+                    float strength = SkinRelief.ExitM(site,p)/(float)site.Data.heightM;
+                    value = new Color(1-pair,pair,1+(float)p.Path,strength);
+                }
+                else if (p.Linked && (needleSelected || preview.HasValue))
+                    value = new Color(preview.HasValue && preview.Value.Equals(p.Key) ? previewWeight : 0,0,0,1);
+                if (previous != null && responses[index].Equals(value)) continue;
+                response.SetPixel(index,0,responses[index] = value);
+                upload = true;
+            }
+            if (upload) response.Apply(false,false);
+            // A replacement layout is validated while the previous one is still bound.
+            if ((loop.Parts == null || loop.Parts == this) && loop.Skin.GetTexture(Response) != response)
+                loop.Skin.SetTexture(Response,response);
+        }
+
         public void Restore(in Snapshot current)
         {
             if (disposed) throw new ObjectDisposedException(nameof(SkinParts));
@@ -453,9 +851,11 @@ namespace Blackheads.Face
             {
                 foreach (var b in bodies.Values) b.Release();
                 bodies.Clear();
+                NeedleLight(null,0,null);
                 dirty = true;
             }
 
+            UpdateDomes(current);
             foreach (var channel in Contact)
             {
                 var value = loop.Skin.GetVector(channel);
@@ -590,6 +990,12 @@ namespace Blackheads.Face
             foreach (var b in background.Values) b.Release();
             bodies.Clear();
             background.Clear();
+            if (response)
+            {
+                if (loop && loop.Skin && loop.Skin.GetTexture(Response) == response)
+                    loop.Skin.SetTexture(Response,null);
+                LoopView.Free(response);
+            }
             masses.Dispose();
             field.Dispose();
             if (filter && filter.sharedMesh == Surface) filter.sharedMesh = loop.Display;

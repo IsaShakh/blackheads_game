@@ -193,13 +193,13 @@ namespace Blackheads.Face
         }
 
         // T9 may flush several groups before it publishes the last (invalid) pose.
-        // Keep only transient lighting clocks here. The ledger owns all persistent access.
+        // The ledger owns access. Only the last confirmed site can own the moving steel.
         VidalNeedleView needle;
         ToolPose? hovering;
         LoopSession needleSession;
         long lastAccess;
-        readonly System.Collections.Generic.List<Transition> opening = new();
-        readonly System.Collections.Generic.Dictionary<PartKey,float> reveal = new();
+        Transition? stroke;
+        ToolPose? approach;
 
         void BindNeedle()
         {
@@ -223,8 +223,8 @@ namespace Blackheads.Face
                 change.Previous.AccessB || !change.State.AccessB ||
                 !Session.TryRead(change.Key,out var part) || !part.AccessB) return;
             lastAccess = change.Sequence;
-            opening.Add(change);
-            // The final pose can be missing on disconnect. Never leave the tip over a confirmed site.
+            stroke = change;
+            approach = hovering is ToolPose p && p.Key is PartKey k && k.Equals(change.Key) ? p : null;
             hovering = null;
             needle?.Clear(state.Run);
         }
@@ -236,6 +236,7 @@ namespace Blackheads.Face
             if (pose.Tool == ToolCode.VidalNeedle && pose.Valid && pose.Points is { Length: >= 3 } &&
                 pose.Factors is { Length: >= 3 } && ClearOfSkin(pose))
             {
+                stroke = null;
                 hovering = pose;
                 needle.Apply(pose,current);
             }
@@ -260,16 +261,21 @@ namespace Blackheads.Face
                 needle.Clear(current.Run);
             }
             needle?.Render();
-            reveal.Clear();
-            for (int i=opening.Count-1;i>=0;i--)
+            float age = 0;
+            if (stroke is Transition hit)
             {
-                var transition = opening[i];
-                float u = (float)((active-transition.At)/.12);
-                if (transition.Key.Run != current.Run || u >= 1)
-                    opening.RemoveAt(i);
-                else reveal[transition.Key] = Mathf.SmoothStep(0,1,u);
+                age = (float)(active-hit.At);
+                if (selected && hit.Key.Run == current.Run && age >= 0 && age < VidalNeedleView.Duration &&
+                    Session.TryRead(hit.Key,out var part) && part.Linked && part.Path == 0 && part.Preload == 0)
+                    needle.Strike(Site(hit.Key.Id),current.Run,age,approach);
+                else
+                {
+                    needle?.Clear(hit.Key.Run);
+                    stroke = null;
+                    approach = null;
+                }
             }
-            Parts?.NeedleLight(hovering?.Key,hovering?.Factors[1] ?? 0,reveal,selected);
+            Parts?.NeedleLight(hovering?.Key,hovering?.Factors[1] ?? 0,stroke?.Key,selected,age);
             NeedleLighting(current,selected || hovering.HasValue);
         }
 
@@ -281,7 +287,7 @@ namespace Blackheads.Face
             for (int i=0; !showing && i<current.Parts.Count; i++)
             {
                 var part = current.Parts[i];
-                showing = part.AccessB && part.Linked && part.Kind is 2 or 3;
+                showing = part.AccessB && part.Kind is 2 or 3;
             }
             const string keyword = "_VIDAL_LIGHT";
             if (Skin.IsKeywordEnabled(keyword) == showing) return;
@@ -293,8 +299,8 @@ namespace Blackheads.Face
         {
             if (needleSession?.Current.Run != run) return;
             hovering = null;
-            opening.Clear();
-            reveal.Clear();
+            stroke = null;
+            approach = null;
             needle?.Clear(run);
             Parts?.NeedleLight(null,0,null);
             Parts?.Restore(needleSession.Current);
@@ -507,6 +513,7 @@ namespace Blackheads.Face
             suction.Render(active,pumping);
             Nozzle?.Advance(active,pumping,snapshot);
             RenderNeedle(snapshot,active,selected && tool == ToolKind.VidalNeedle);
+            if (cloth && selected && tool == ToolKind.Tissue) Parts?.Wipe(cloth);
             carriers?.Render(snapshot,active,cloth,Blade);
         }
 

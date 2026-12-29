@@ -326,7 +326,7 @@ namespace Blackheads.Face
         readonly HashSet<PartKey> splits = new();
         readonly Dictionary<int,float> seamTravel = new();
         readonly List<Vector4> surfaceCoordinates = new();
-        readonly Material material, flake;
+        readonly Material material, flake, wet;
         readonly int partCount;
         readonly Dictionary<int,int> domeSlots = new();
         readonly Color[] responses;
@@ -335,7 +335,9 @@ namespace Blackheads.Face
         PartKey? preview;
         float previewWeight;
         bool needleSelected;
-        IReadOnlyDictionary<PartKey,float> reveal;
+        PartKey? struck;
+        float age;
+        readonly Spot[] spots;
         const string Response = "_VidalResponse";
         ReliefBlock[] relief;
         readonly List<Vector3> shell = new();
@@ -354,6 +356,7 @@ namespace Blackheads.Face
         {
             material.SetFloat("_Diagnostic",light);
             if (flake) flake.SetFloat("_Diagnostic",light);
+            if (wet) wet.SetFloat("_Diagnostic",light);
         }
 
         // A missing receiver means the carrier is hidden. Its mount remains in the session.
@@ -413,9 +416,12 @@ namespace Blackheads.Face
             field = loop.BindField(Surface,sites);
             if (domeSlots.Count > 0)
             {
+                wet = new Material(material);
+                wet.EnableKeyword("_VIDAL_LIGHT");
                 summits = new Vector3[domeSlots.Count];
-                responses = new Color[domeSlots.Count];
-                response = new Texture2D(domeSlots.Count,1,TextureFormat.RGBAFloat,false,true)
+                spots = new Spot[domeSlots.Count];
+                responses = new Color[2*domeSlots.Count];
+                response = new Texture2D(domeSlots.Count,2,TextureFormat.RGBAFloat,false,true)
                 {
                     name = "Vidal response", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
                 };
@@ -843,12 +849,88 @@ namespace Blackheads.Face
             Surface.SetUVs(5,uv);
         }
 
-        internal void NeedleLight(PartKey? preview,float weight,IReadOnlyDictionary<PartKey,float> reveal,
-            bool selected = false)
+        // A bead is a surface effect, never a PartState or an extra pickup.
+        struct Spot
+        {
+            internal Body Bead;
+            internal bool Found, Wiped;
+            internal double Detached;
+        }
+
+        void ClearSpots()
+        {
+            if (spots == null) return;
+            foreach (var spot in spots) spot.Bead?.Release();
+            Array.Clear(spots,0,spots.Length);
+        }
+
+        internal void Wipe(TissueView cloth)
+        {
+            if (spots == null) return;
+            foreach (var pair in domeSlots)
+            {
+                ref var spot = ref spots[pair.Value];
+                if (spot.Bead != null && spot.Bead.Renderer.enabled && cloth.Covers(active[pair.Key].Position))
+                    spot.Wiped = true;
+            }
+        }
+
+        float Blood(int index,SkinSite site,PartKey key)
+        {
+            if (Session == null || loop.Parts != this) return 0;
+            ref var spot = ref spots[index];
+            if (!spot.Found)
+            {
+                var history = Session.Loop.Transitions;
+                for (int j=history.Count-1;j>=0;j--)
+                {
+                    var e = history[j];
+                    if (e.Event != EventKind.Detached || !key.Equals(e.Key)) continue;
+                    spot.Found = true;
+                    spot.Detached = e.At;
+                    break;
+                }
+                if (!spot.Found) return 0;
+            }
+            float elapsed = (float)(Session.Loop.Timeline.ActiveSeconds-spot.Detached);
+            bool large = site.Kind == 3;
+            float growth = VidalNeedleView.Ease(.08f,large ? .42f : .31f,elapsed);
+            if (spot.Wiped || growth <= 0 || !large && (site.Id & 3)==0)
+            {
+                if (spot.Bead != null) spot.Bead.Renderer.enabled = false;
+                return 0;
+            }
+            if (spot.Bead == null)
+            {
+                spot.Bead = new Body(loop,wet,$"Blood {site.Id}");
+                masses.Blood(spot.Bead.Mesh);
+                surfaceCoordinates.Clear();
+                for (int v=0;v<spot.Bead.Mesh.vertexCount;v++) surfaceCoordinates.Add(new Vector4(0,0,0,-1));
+                spot.Bead.Mesh.SetUVs(2,surfaceCoordinates);
+                // No pressure displacement on this local mesh. Tissue contact
+                // removes it through Wipe, independently of any loose body.
+                anchors.Clear();
+                for (int v=0;v<spot.Bead.Mesh.vertexCount;v++) anchors.Add(Vector4.zero);
+                spot.Bead.Mesh.SetUVs(1,anchors);
+            }
+            var bead = spot.Bead.Renderer;
+            float size = large ? .000225f : (site.Id & 1)==0 ? .000078f : .000119f;
+            float radius = size*Mathf.Sqrt(growth);
+            float settle = VidalNeedleView.Ease(.35f,.59f,elapsed);
+            bead.transform.SetLocalPositionAndRotation(site.Position+site.Down*(.1f*radius*settle)
+                -site.Normal*(.000048f*(1-growth)),site.Rotation);
+            bead.transform.localScale = new Vector3(radius,radius*(1+.07f*settle),size*growth*(.94f-.23f*settle));
+            bead.enabled = true;
+            return radius*1000;
+        }
+
+        internal void NeedleLight(PartKey? preview,float weight,PartKey? struck,
+            bool selected = false,float age = 0)
         {
             this.preview = preview;
             previewWeight = Mathf.Clamp01(weight);
-            this.reveal = reveal;
+            this.struck = struck;
+            this.age = age;
             needleSelected = selected;
         }
 
@@ -872,16 +954,27 @@ namespace Blackheads.Face
                 if (!domeSlots.TryGetValue(p.Key.Id,out int index)) continue;
                 var site = active[p.Key.Id];
                 var value = default(Color);
-                if (p.Linked && p.AccessB)
+                var wound = default(Color);
+                if (p.AccessB)
                 {
-                    float pair = reveal != null && reveal.TryGetValue(p.Key,out var t) ? Mathf.Clamp01(t) : 1;
-                    float strength = SkinRelief.ExitM(site,p)/(float)site.Data.heightM;
-                    value = new Color(1-pair,pair,1+(float)p.Path,strength);
+                    float t = struck.HasValue && struck.Value.Equals(p.Key) ? age : 1;
+                    float open = VidalNeedleView.Breach(t);
+                    float pair = VidalNeedleView.Ease(.17f,.29f,t);
+                    float height = p.Linked ? SkinRelief.ExitM(site,p)/(float)site.Data.heightM : 0;
+                    if (p.Linked) value = new Color(1-pair,pair,1+(float)p.Path,height);
+                    // Broaden the compression at the shoulder before the second
+                    // release. Zero at rest and once all material has emerged.
+                    float squeeze = p.Path > 0 ? 1-PoreMotion.Ease(.58f,1,(float)p.Volume) :
+                        Mathf.Clamp01((float)(p.Preload/site.Shape.Delay));
+                    wound = new Color(VidalNeedleView.Indent(t),open,
+                        p.Linked ? squeeze : 0,p.Linked ? 0 : Blood(index,site,p.Key));
                 }
                 else if (p.Linked && showClosed)
                     value = new Color(preview.HasValue && preview.Value.Equals(p.Key) ? previewWeight : 0,0,0,1);
-                if (previous != null && responses[index].Equals(value)) continue;
+                int row = index+domeSlots.Count;
+                if (previous != null && responses[index].Equals(value) && responses[row].Equals(wound)) continue;
                 response.SetPixel(index,0,responses[index] = value);
+                response.SetPixel(index,1,responses[row] = wound);
                 upload = true;
             }
             if (upload) response.Apply(false,false);
@@ -890,7 +983,7 @@ namespace Blackheads.Face
                 loop.Skin.SetTexture(Response,response);
         }
 
-        // Access alone changes the light texture. Rebuilding F3 here would
+        // Access alone changes the local shader response. Rebuilding F3 here would
         // upload the whole head just to paint the obsolete split into UV3.
         // A later pressure, travel or detail change still goes through F3.
         bool OnlyAccess(Snapshot current)
@@ -935,6 +1028,7 @@ namespace Blackheads.Face
             {
                 foreach (var b in bodies.Values) b.Release();
                 bodies.Clear();
+                ClearSpots();
                 NeedleLight(null,0,null);
                 dirty = true;
             }
@@ -945,6 +1039,7 @@ namespace Blackheads.Face
                 var value = loop.Skin.GetVector(channel);
                 material.SetVector(channel,value);
                 if (flake) flake.SetVector(channel,value);
+                if (wet) wet.SetVector(channel,value);
             }
             bool rebuild = dirty || !ReferenceEquals(current,previous) && !OnlyAccess(current);
             if (rebuild)
@@ -975,7 +1070,7 @@ namespace Blackheads.Face
                 var site = active[key.Id];
                 if (!bodies.TryGetValue(key,out var body))
                 {
-                    body = new Body(loop,site.Kind == 10 ? flake : material,$"Skin {key.Run}/{key.Id}/{key.Part}");
+                    body = new Body(loop,site.Kind == 10 ? flake : site.Kind is 2 or 3 && wet ? wet : material,$"Skin {key.Run}/{key.Id}/{key.Part}");
                     bodies.Add(key,body);
                 }
                 if (rebuild) Build(body,site,part);
@@ -1019,7 +1114,7 @@ namespace Blackheads.Face
             foreach (var vertex in vertices)
             {
                 var p = site.Position + site.Right*vertex.x + site.Down*vertex.y;
-                if (site.Kind is 6 or 8 or 10)
+                if (site.Kind is 2 or 3 or 6 or 8 or 10)
                     surfaceCoordinates.Add(new Vector4(vertex.x*1000,vertex.y*1000,(vertex.z-root)*1000,site.Kind));
                 anchors.Add(new Vector4(p.x,p.y,p.z,weight));
                 axes.Add(new Vector4(n.x,n.y,n.z,1));
@@ -1075,6 +1170,7 @@ namespace Blackheads.Face
             foreach (var b in background.Values) b.Release();
             bodies.Clear();
             background.Clear();
+            ClearSpots();
             if (response)
             {
                 if (loop && loop.Skin && loop.Skin.GetTexture(Response) == response)
@@ -1086,6 +1182,7 @@ namespace Blackheads.Face
             if (filter && filter.sharedMesh == Surface) filter.sharedMesh = loop.Display;
             LoopView.Free(Surface);
             if (flake) LoopView.Free(flake);
+            if (wet) LoopView.Free(wet);
             LoopView.Free(material);
         }
     }

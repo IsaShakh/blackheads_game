@@ -79,13 +79,56 @@ namespace Blackheads.Face
                 return;
             }
 
+            Place(tip,frame,pending.Points[2],pending.Tangent,pending.Normal,1);
+        }
+
+        // Seconds on the session clock, shared with the deformation in SkinParts.
+        internal const float Duration = .47f;
+        internal static float Ease(float from,float to,float t) =>
+            Mathf.SmoothStep(0,1,Mathf.InverseLerp(from,to,t));
+
+        internal static float Indent(float t) => Ease(.095f,.176f,t)*(1-Ease(.196f,.325f,t));
+        internal static float Breach(float t) => Ease(.156f,.196f,t);
+
+        internal void Strike(SkinSite site,long current,float t,ToolPose? approach)
+        {
+            run = current;
+            var n = site.Normal;
+            var right = site.Right;
+            var up = -site.Down;
+            float height = (float)site.Data.heightM;
+            bool large = site.Kind == 3;
+            var start = site.Position + .00042f*right + .00022f*up + (height+.00013f)*n;
+            var frame = Quaternion.LookRotation(.75f*right+.30f*up+.74f*n,up);
+            var held = frame;
+            if (approach is ToolPose p && TryFrame(p,out var tip,out var rotation))
+            {
+                start = tip;
+                held = rotation;
+            }
+
+            // Arc over the summit, press the intact cover, then slip through
+            // along the shaft. Pull back through the same point before lifting.
+            float aim = Ease(0,.095f,t);
+            float lift = Ease(.245f,Duration,t);
+            float depth = Indent(t)*(large ? .00018f : .000125f);
+            float entry = Breach(t)*(1-Ease(.204f,.275f,t));
+            var crest = site.Position + (height-depth)*n;
+            var axis = frame*Vector3.forward;
+            var position = Vector3.Lerp(start,crest,aim) + aim*(1-aim)*.00057f*n
+                + axis*(.00068f*Ease(.245f,.34f,t) + .015f*lift*lift - entry*(large ? .00035f : .00024f));
+            var projected = position-Vector3.Dot(position-site.Position,n)*n;
+            Place(position,Quaternion.Slerp(held,frame,aim),projected,right,n,1-lift);
+        }
+
+        void Place(Vector3 tip,Quaternion frame,Vector3 foot,Vector3 right,Vector3 normal,float opacity)
+        {
             Metal.transform.SetLocalPositionAndRotation(tip,frame);
-            var right = pending.Tangent;
-            var down = Vector3.Cross(pending.Normal,right);
+            var down = Vector3.Cross(normal,right);
             // Soft projection on the rest surface away from the upper-left portrait key.
-            var start = pending.Points[2]+.00016f*right+.00021f*down;
+            var start = foot+.00016f*right+.00021f*down;
             var span = .00155f*right+.00017f*down;
-            var a = new Vector4(start.x,start.y,start.z,.17f);
+            var a = new Vector4(start.x,start.y,start.z,.17f*opacity);
             var b = new Vector4(span.x,span.y,span.z,.00019f);
             if (!Metal.enabled || !a.Equals(projection[0]) || !b.Equals(projection[1]))
             {

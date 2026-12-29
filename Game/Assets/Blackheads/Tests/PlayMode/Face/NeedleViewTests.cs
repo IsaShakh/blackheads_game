@@ -283,7 +283,7 @@ namespace Blackheads.Tests
             string points = p.HasValue ? string.Join(";",pose.Points.Select(V)) : "";
             string factors = p.HasValue ? string.Join(",",pose.Factors.Select(f => Invariant($"{f:R}"))) : "";
             Vector3 Project(Vector3 x) => inspection.WorldToScreenPoint(root.TransformPoint(x));
-            string tip = pose.Valid && pose.Tool==ToolCode.VidalNeedle ? V(Project(pose.Points[0])) : "";
+            string tip = metal ? V(Project(metal.transform.localPosition)) : "";
             using var index = File.AppendText(folder+"/frames.tsv");
             if (index.BaseStream.Length==0)
                 index.WriteLine("file\tcaseId\tstage\tsha\tfps\tframe\tunityFrame\trun\tsequence\tid\tpart\tkind\tactive\tAt\tposeNumber\tposeAt\tphase\tinputAt\traw\tworking\tmode\ttool\tvalid\tkeyId\tpoints\tfactors\taccessB\tpath\tvolume\towner\tlinked\tscore\tcollected\tremaining\tmm\tangle\tlight\texposureEV\thead\tview\tprojection\tinputView\tinputProjection\twindow\toffset\tvisible\trenderer\tmetal\ttip\tmesh\tmasks\tcontrols\tsupport\tskin\tzone");
@@ -583,7 +583,7 @@ namespace Blackheads.Tests
             Assert.AreEqual(Part().Key,driver.LastPose.Value.Key);
             Frame("hold");
             Send(Phase.Ended,.35,Probe());
-            Show(.50);
+            Show(.84);
             Assert.IsTrue(Part().AccessB);
             Frame("pair");
         }
@@ -710,8 +710,8 @@ namespace Blackheads.Tests
             File.WriteAllText(folder+"/system.txt",Invariant($"{SystemInfo.operatingSystem} | {SystemInfo.processorType} | {SystemInfo.systemMemorySize} MB | {SystemInfo.graphicsDeviceName} | {SystemInfo.graphicsDeviceVersion} | Unity Editor {Application.unityVersion} | {W}x{H} | warm {warm} + {count} | VSync {QualitySettings.vSyncCount} | target {Application.targetFrameRate} | frameTiming={timings} | GPU={gpu.Valid} | {Arg("-f9Sha")}"));
             try
             {
-                var off=new Texture2D(2,1,TextureFormat.RGBAFloat,false,true);
-                off.SetPixels(new[]{Color.clear,Color.clear});
+                var off=new Texture2D(2,2,TextureFormat.RGBAFloat,false,true);
+                off.SetPixels(new Color[4]);
                 off.Apply();
                 foreach (string mode in Arg("-f9Bench").Split(','))
                 {
@@ -746,7 +746,7 @@ namespace Blackheads.Tests
                         {
                             Send(Phase.Began,t+=.01,Probe(102));
                             Send(Phase.Ended,t+=.35,Probe(102));
-                            Show(t+=.2);
+                            Show(t+=.52);
                             Assert.IsTrue(Part(102).AccessB);
                         }
                         double start=t;
@@ -765,7 +765,7 @@ namespace Blackheads.Tests
                             if (timings) FrameTimingManager.CaptureFrameTimings();
                             yield return null;
                             if (i<0) continue;
-                            bool expected=mode!="base" && stage is "move" or "hold";
+                            bool expected=mode!="base" && stage is "move" or "hold" or "release";
                             if (expected!=(metal && metal.enabled)) Assert.Fail("Unexpected cone state "+stage);
                             if (expected)
                             {
@@ -843,7 +843,7 @@ namespace Blackheads.Tests
                         long used=System.GC.GetAllocatedBytesForCurrentThread()-initial;
                         Assert.IsTrue(Part().AccessB);
                         Assert.AreEqual(1,loop.Session.Transitions.Count);
-                        Assert.IsFalse(Steel);
+                        Assert.IsTrue(Steel);
                         yield return null;
                         if (i<0) continue;
                         timing[i,0]=elapsed;
@@ -1089,6 +1089,8 @@ namespace Blackheads.Tests
                 Send(Phase.Ended,.35,Probe());
                 if (!first) Send(Phase.Canceled,cancel,Probe());
                 Show(.5);
+                Assert.AreEqual(cancel>.35,(bool)Steel);
+                Show(.85);
                 Assert.AreEqual(cancel>.35,Part().AccessB,caseId);
                 Assert.AreEqual(cancel>.35 ? 1 : 0,loop.Session.Transitions.Count);
                 Assert.IsFalse(Part(102).AccessB);
@@ -1143,14 +1145,14 @@ namespace Blackheads.Tests
             Assert.AreEqual((0d,0d,Owner.Target,true,false,0d),
                 (Part().Path,Part().Volume,Part().Owner,Part().Linked,Part().ShoulderPassed,Part().Preload));
             Assert.AreEqual((initial.Key,.35),(loop.Session.Transitions.Single().Key,loop.Session.Transitions.Single().At));
-            Show(.49);
+            Show(.83);
             var pair = Frame("confirmed");
-            Send(Phase.Began,.50,Probe());
-            Send(Phase.Ended,.71,Probe());
-            Show(.72);
+            Send(Phase.Began,.84,Probe());
+            Send(Phase.Ended,1.05,Probe());
+            Show(1.06);
             Assert.IsTrue(loop.SelectZone("nose"));
             Assert.IsTrue(loop.SelectZone("left-cheek"));
-            Show(.9);
+            Show(1.1);
             Assert.AreEqual(0,Delta(pair,Frame("return")));
             Assert.AreEqual(1,loop.Session.Transitions.Count);
             var timeline = loop.Session.Timeline;
@@ -1163,7 +1165,7 @@ namespace Blackheads.Tests
             }
             if (kind==3)
             {
-                Load(ToolCode.Loop,1,1);
+                Load(ToolCode.Loop,1.2,.8);
                 Assert.AreEqual(0,Part().Path);
                 Load(ToolCode.Fingers,2.1,shape.Delay+shape.FirstSeconds*.25);
                 Assert.Greater(Part().Path,0);
@@ -1172,7 +1174,7 @@ namespace Blackheads.Tests
             }
             // Controlled K4 drive, unit effective load, no second threshold after the break.
             double t = shape.Delay, u = shape.FirstSeconds;
-            Load(ToolCode.Loop,1,t+u*.5);
+            Load(ToolCode.Loop,1.2,t+u*.5);
             Assert.That(Part().Path,Is.EqualTo(.5).Within(1e-6));
             Assert.That(Part().Volume,Is.EqualTo(.5).Within(1e-6));
             Assert.IsTrue(Part().Linked);
@@ -1191,12 +1193,12 @@ namespace Blackheads.Tests
             {
                 Send(Phase.Began,at,Probe(id));
                 Send(Phase.Ended,at+.25,Probe(id));
-                Show(at+.45);
+                Show(at+.75);
                 Assert.IsTrue(Part(id).AccessB);
             }
             Confirm(101,.01);
             var one = Frame("first",5);
-            Confirm(102,.6);
+            Confirm(102,.8);
             var two = Frame("both",5);
             Assert.AreEqual(0,Delta(one,two));
             Assert.Greater(Delta(one,two,Mathf.RoundToInt(Vector3.Distance(Site.Position,loop.Site(102).Position)*W/.0076f)),20);
@@ -1204,7 +1206,7 @@ namespace Blackheads.Tests
             loop.enabled = false;
             loop.enabled = true;
             loop.Parts.SetLowDetail(true);
-            Show(1.2);
+            Show(1.6);
             Assert.AreEqual(run,Now.Run);
             Assert.IsTrue(Part().AccessB && Part(102).AccessB);
             Assert.AreEqual(2,loop.Session.Transitions.Count);
@@ -1287,6 +1289,131 @@ namespace Blackheads.Tests
             }
         }
 
+        [Test]
+        public void LoopAfterPuncture()
+        {
+            Open(2,"loop-02");
+            Send(Phase.Began,.01,Probe());
+            Show(.28);
+            Send(Phase.Ended,.35,Probe());
+            Show(.53);
+            Show(.86);
+            Assert.IsTrue(Part().AccessB);
+            router.SelectTool(ToolKind.Loop);
+            Send(Phase.Began,1,Site.Position);
+            for (int i=0;i<=120;i++)
+            {
+                Show(1+i/60d);
+                if (i==42) Assert.That(Part().Path,Is.InRange(.001,.9999));
+                if (i==63) Frame("separated",0,45,7.6f);
+                if (Part().Linked) Assert.IsFalse(Blood);
+            }
+            Send(Phase.Ended,3.01,Site.Position);
+            Show(3.66);
+            Frame("released",0,0,4.6f);
+            Assert.IsFalse(Part().Linked);
+            Assert.IsTrue(Blood);
+            Assert.AreEqual(1,Now.Score);
+            StopEpisode();
+            loop.RestartSession();
+            Assert.IsFalse(Blood);
+        }
+
+        [TestCase(2)]
+        [TestCase(3)]
+        public void ConfirmedStroke(int kind)
+        {
+            Open(kind,"stroke"+kind);
+            Send(Phase.Began,0,Probe()+Site.Right*.001f);
+            Send(Phase.Moved,.1,Probe());
+            Show(.30);
+            Assert.IsTrue(Steel);
+            Send(Phase.Ended,.35,Probe());
+            Show(.35);
+            Assert.IsTrue(Part().AccessB);
+            Show(.53);
+            Assert.IsTrue(Steel,"Needle missing at penetration");
+            Assert.Less(Vector3.Dot(Steel.transform.localPosition-Site.Position,Site.Normal),.00015f);
+            Show(.85);
+            Assert.IsFalse(Steel);
+            Assert.AreEqual((0d,0d,true),(Part().Path,Part().Volume,Part().Linked));
+        }
+
+        MeshRenderer Blood => loop.GetComponentsInChildren<MeshRenderer>()
+            .FirstOrDefault(r => r.name == "Blood 101" && r.enabled);
+
+        [TestCase(2)]
+        [TestCase(3)]
+        public void PunctureToCleanup(int kind)
+        {
+            Open(kind,"story"+kind);
+            rate = 60;
+            var key = Part().Key;
+            var shape = loop.Session.ShapeFor(101);
+            var tool = kind==2 ? ToolCode.Loop : ToolCode.Fingers;
+            const double press = .95;
+            double end = press+shape.Delay+shape.FirstSeconds+shape.SecondDelay+shape.SecondSeconds;
+            Debug.Log(Invariant($"F9 story {kind} release={end:R}"));
+            bool shoulder = false, output = false;
+            for (int i=0;i<=(end+.7)*rate;i++)
+            {
+                double at = i/(double)rate;
+                if (i==0) Send(Phase.Began,0,Probe()+Site.Right*.001f);
+                if (i==6) Send(Phase.Moved,.10,Probe());
+                if (i==21) Send(Phase.Ended,.35,Probe());
+                if (i==57)
+                {
+                    router.SetMode(GestureMode.Camera);
+                    loop.Session.Timeline.Push(press,new Drive(key,tool,p:1,c:1));
+                    loop.Session.Timeline.Push(end+.01,new Drive(key,tool,action:ActionKind.Release));
+                }
+                Show(at);
+                var p = Part();
+                Assert.AreEqual(i>=21,p.AccessB);
+                if (at<=press) Assert.AreEqual(0,p.Volume);
+                if (p.Linked || at < end+.08) Assert.IsFalse(Blood);
+                shoulder |= p.Phase == PhaseKind.Shoulder;
+                output |= p.Linked && p.Volume>0 && p.Volume<1;
+                if (folder != null)
+                {
+                    Frame($"p{i:000}",0,0,4.6f);
+                    Frame($"p{i:000}",0,60,4.6f);
+                    if (i is 18 or 27 or 32 or 36 or 45 or 74 or 90 or 120 or 138 or 160)
+                    {
+                        Frame($"p{i:000}",12,60,4.6f);
+                        Frame($"p{i:000}",0,0,7.6f);
+                    }
+                }
+            }
+            Assert.IsTrue(output);
+            Assert.AreEqual(kind==3,shoulder);
+            Assert.IsFalse(Part().Linked);
+            Assert.AreEqual(Owner.Landed,Part().Owner);
+            Assert.AreEqual(1,Now.Score);
+            Assert.IsTrue(Blood);
+            Assert.That(Blood.transform.localScale.x*1000,Is.EqualTo(kind==2 ? .119f : .225f).Within(.001));
+            Assert.AreEqual(1,loop.Session.Transitions.Count(t=>t.Event==EventKind.Detached));
+            double wipe = end+.8;
+            router.SelectTool(ToolKind.Tissue);
+            router.SetMode(GestureMode.Tool);
+            Send(Phase.Began,wipe,Site.Position);
+            Show(wipe+.04);
+            Assert.IsTrue(Blood,"Tissue is still above the cheek.");
+            Show(wipe+.3);
+            Frame("cloth",0,0,7.6f);
+            Send(Phase.Ended,wipe+.35,Site.Position);
+            Show(wipe+.36);
+            router.SetMode(GestureMode.Camera);
+            Show(wipe+.6);
+            Frame("clean",0,0,4.6f);
+            Frame("clean",0,60,4.6f);
+            Assert.IsTrue(loop.SelectZone("nose"));
+            Assert.IsTrue(loop.SelectZone("left-cheek"));
+            Show(wipe+.7);
+            Assert.IsFalse(Blood);
+            Assert.AreEqual(1,Now.Score);
+        }
+
         [TestCase(2)]
         [TestCase(3)]
         public void VisibleOnlyAfterRelease(int kind)
@@ -1296,7 +1423,7 @@ namespace Blackheads.Tests
             Album("rest",true);
             Send(Phase.Began,0,Probe()+Site.Right*.001f);
             Send(Phase.Moved,.10,Probe());
-            for (int i=0;i<=33;i++)
+            for (int i=0;i<=51;i++)
             {
                 if (i==21) Send(Phase.Ended,.35,Probe());
                 Show(i/60d);
@@ -1314,21 +1441,22 @@ namespace Blackheads.Tests
                         case 20: Album("before"); break;
                         case 21: Album("confirmed",true); break;
                         case 22: Album("first",true); break;
-                        case 31: Album("two",true); break;
+                        case 32: Album("entry",true); break;
+                        case 51: Album("two",true); break;
                     }
                 }
             }
             router.SelectTool(ToolKind.Loop);
-            Show(.6);
+            Show(.9);
             Album("away");
             Assert.IsTrue(loop.SelectZone("nose"));
-            Show(.7);
+            Show(1);
             Album("zone");
             Assert.IsTrue(loop.SelectZone("left-cheek"));
-            Show(.8);
+            Show(1.1);
             Album("return");
             loop.Parts.SetLowDetail(true);
-            Show(.9);
+            Show(1.2);
             Album("low");
             Assert.AreEqual(1,loop.Session.Transitions.Count);
             StopEpisode();
@@ -1390,7 +1518,7 @@ namespace Blackheads.Tests
             Assert.AreEqual(start.Key,change.Key);
             Assert.That(change.At,Is.EqualTo(.35).Within(1e-10));
             Assert.IsTrue(Part().AccessB);
-            Show(.5);
+            Show(.84);
             var color = Frame("settled");
             var pair = Frame("settled",5);
             Assert.IsTrue(albedo.SequenceEqual(Frame("after",9)));
@@ -1478,7 +1606,7 @@ namespace Blackheads.Tests
             Assert.IsTrue(Steel);
             Frame("hold");
             Send(Phase.Ended,.35,Probe());
-            Show(.51);
+            Show(.84);
             Assert.IsTrue(Part().AccessB);
             Assert.AreEqual(other,Part(102));
             Frame("pair");
@@ -1490,12 +1618,12 @@ namespace Blackheads.Tests
             Open(2,"neighbor-return");
             Send(Phase.Began,.01,Probe());
             Send(Phase.Ended,.35,Probe());
-            Show(.50);
+            Show(.84);
             var pair=Frame("pair",5);
             router.SelectTool(ToolKind.Loop);
             Assert.IsTrue(loop.SelectZone("nose"));
             Assert.IsTrue(loop.SelectZone("left-cheek"));
-            Show(.8);
+            Show(.9);
             var after=Frame("return",5);
             Assert.AreEqual(0,Delta(pair,after));
             Assert.AreEqual(0,Delta(pair,after,Mathf.RoundToInt(Vector3.Distance(Site.Position,loop.Site(102).Position)*W/.0076f)));

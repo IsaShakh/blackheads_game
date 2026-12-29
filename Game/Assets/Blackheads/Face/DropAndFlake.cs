@@ -121,6 +121,33 @@ namespace Blackheads.Face
         void Ring(float z, float x, float y, Color color) =>
             Section(Vector3.forward*z,Vector3.right*x,Vector3.up*y,color,x == 0);
 
+        // A sessile bead with a wet footprint inside the opening. The initial
+        // pole sits inside the skin. Positive local Y follows the cheek down.
+        internal void Blood(Mesh mesh)
+        {
+            points.Clear();
+            indices.Clear();
+            colors.Clear();
+            count = 0;
+            sides = 32;
+            var dark = new Color(.073f,.0015f,.003f,.85f);
+            var red = new Color(.39f,.007f,.009f,1);
+            Ring(-.86f,0,0,dark);
+            Ring(-.36f,.72f,.66f,dark);
+            for (int i=0;i<=16;i++)
+            {
+                float a = i*(Mathf.PI*.5f/16);
+                float z = Mathf.Sin(a), radius = Mathf.Cos(a);
+                var center = new Vector3(-.052f*z,.16f*z,z-.09f);
+                Section(center,.91f*radius*Vector3.right,radius*Vector3.up,
+                    Color.Lerp(dark,red,Mathf.Sqrt(z)),i==16);
+            }
+            mesh.SetVertices(points);
+            mesh.SetTriangles(indices,0);
+            mesh.SetColors(colors);
+            mesh.RecalculateNormals();
+        }
+
         void Ovoid(SkinSite site, in PartState part, float lip)
         {
             bool rigid = site.Kind == 4;
@@ -141,10 +168,55 @@ namespace Blackheads.Face
                 // Narrow the leading face of 03 while conserving each area.
                 float front = Mathf.Max(0,2*t-1);
                 float d = macro ? 1 - .18f * front * front : 1;
-                float b = rigid ? grain.Y : radius * (macro ? .81f : .87f) / d;
                 Color pigment = rigid ? new Color(.93f,.81f,.58f,.44f) :
                     macro ? new Color(.83f,.62f,.39f,.39f) : new Color(.88f,.69f,.48f,.51f);
-                Ring(lip+bottom+length*t,radius*r*d,b*r,pigment);
+                if (rigid) Ring(lip+bottom+length*t,radius*r,grain.Y*r,pigment);
+                else
+                {
+                    // Reshape the material along its exit axis. Divide both radii
+                    // by sqrt(stretch) so the motion cannot create extra volume.
+                    float u = bottom/length+t;
+                    float progress = (float)part.Volume;
+                    float pull = 1-progress;
+                    float stretch = 1+(macro ? 1.10f : .52f)*pull;
+                    float reach = Mathf.Max(0,u);
+                    float roll = Mathf.Sin(7*t-1.6f);
+                    float lift = reach*reach;
+                    float bend = (macro ? .86f : .51f)*lift + .24f*reach*roll;
+                    float dx = radius*(bend+.12f*reach*Mathf.Sin(12*t))*(.45f+.55f*pull);
+                    float dy = radius*reach*(.10f*(roll+1)+(macro ? 1.56f : .59f)*lift*(.29f+pull));
+                    float ridge = 1+.115f*Mathf.Sin(13*t-.22f)+.048f*Mathf.Sin(24*t);
+                    float width = r/Mathf.Sqrt(stretch);
+                    float tall = Mathf.Min(width/d/ridge,1+dy/(radius*(macro ? .81f : .87f)));
+                    var center = new Vector3(dx,dy,lip+length*u*stretch);
+                    pigment *= .80f+.21f*t+.04f*Mathf.Sin(15*t);
+                    int start = points.Count;
+                    Section(center,Vector3.right*(radius*width*d*ridge),
+                        Vector3.up*(radius*(macro ? .81f : .87f)*tall),pigment,r==0);
+                    // Uneven folds carried along with each section, including the
+                    // detached body. Leave the underside flat at the landing plane.
+                    for (int j=start;j<points.Count && r>0;j++)
+                    {
+                        float a = (j-start)*(2*Mathf.PI/sides);
+                        float crease = .069f*Mathf.Sin(3*a+6*t)+.042f*Mathf.Sin(5*a-11*t)
+                            + .023f*Mathf.Sin(9*a+8*t);
+                        points[j] += (points[j]-center)*(crease*r*(.5f+.5f*Mathf.Sin(a)));
+                    }
+                }
+            }
+            // Keep the seat used by LandingOffset when the plug tips over.
+            if (!rigid && part.Volume >= 1)
+            {
+                float bottomY = 0;
+                foreach (var vertex in points) bottomY = Mathf.Min(bottomY,vertex.y);
+                float support = radius*(macro ? .81f : .87f);
+                if (bottomY < 0)
+                    for (int i=0;i<points.Count;i++)
+                    {
+                        var vertex = points[i];
+                        if (vertex.y < 0) vertex.y *= -support/bottomY;
+                        points[i] = vertex;
+                    }
             }
         }
 

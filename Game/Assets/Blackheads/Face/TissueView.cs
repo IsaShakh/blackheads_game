@@ -38,6 +38,8 @@ namespace Blackheads.Face
         public TissueAnchor Registration => Sheet.Ink;
         internal Vector3 Axis => Sheet.job.axis;
         internal Vector3 Centre => centre;
+        internal bool Covers(Vector3 site) => Visible && contact.Valid && lift < .05f && pressure > .05f &&
+            (site-centre).sqrMagnitude <= Radius*Radius;
         internal Vector3 SheetOrigin => (Vector3)Sheet.job.origin*.001f;
         internal Vector3 Right => Sheet.job.right;
         internal Vector3 Up => Sheet.job.up;

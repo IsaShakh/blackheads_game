@@ -70,8 +70,7 @@ namespace Blackheads.Gestures
 
         bool Check(StripSheet sheet)
         {
-            if (!rest || !head || !camera || !rest.enabled || rest.sharedMesh!=character.Layout.RestMesh ||
-                character.ActiveZoneId!=sheet.Zone || sheet.Zone=="glabella") return false;
+            if (!Bound || character.ActiveZoneId!=sheet.Zone || sheet.Zone=="glabella") return false;
             var n = sheet.Site.Normal;
             bool any = false;
             // Each convex patch is clipped against all triangles and mask boundaries.

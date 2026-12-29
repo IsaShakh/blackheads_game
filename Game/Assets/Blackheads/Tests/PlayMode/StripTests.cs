@@ -887,6 +887,72 @@ namespace Blackheads.Tests
             Assert.That(Part().Owner, Is.EqualTo(Owner.Strip));
             Assert.That(Session.Score, Is.EqualTo(1));
         }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ASettledViewRestoresTheSheetWithoutBlindTouches(bool movingCamera)
+        {
+            Open();
+            Place();
+            driver.AdvanceTo(1);
+            var sheet = driver.Strip.Sheet;
+            var original = camera.transform.position;
+            live.SelectZone("cheek");
+            if (movingCamera) camera.transform.position += Vector3.right*.15f;
+            else surface.enabled = false;
+            driver.AdvanceTo(1.2);
+            live.SelectZone("nose");
+            driver.AdvanceTo(1.3);
+            Assert.That(Pose.Valid, Is.False);
+            camera.transform.position = original;
+            surface.enabled = true;
+            driver.AdvanceTo(1.6);
+            Assert.That(Pose.Valid, Is.True);
+            Assert.That(Pose.CarrierId, Is.EqualTo(sheet.Id));
+            Assert.That(sheet.Held, Is.False);
+            Assert.That(sheet.Position(0), Is.Zero);
+        }
+
+        [Test]
+        public void GripTimeSurvivesTheFirstDisplayFrame()
+        {
+            Open();
+            Place();
+            Queue(Phase.Began,1,-7);
+            driver.AdvanceTo(1.002);
+            Queue(Phase.Moved,2.031,16);
+            Queue(Phase.Canceled,2.031,16);
+            driver.AdvanceTo(2.031);
+            Assert.That((Part().Owner,Session.Score), Is.EqualTo((Owner.Strip,1)));
+            Assert.That(Session.Transitions.Single(t=>t.Event==EventKind.Detached).At, Is.EqualTo(2.03).Within(1e-8));
+        }
+
+        [Test]
+        public void AReplacementColliderCannotProvideTrianglesForTheBoundLayout()
+        {
+            Open();
+            var replacement = new Mesh
+            {
+                vertices = new[]{new Vector3(.02f,.02f),new Vector3(.02f,.01f),new Vector3(.01f,.02f),
+                    new Vector3(-.02f,-.02f),new Vector3(-.02f,.02f),new Vector3(.02f,-.02f)},
+                triangles = new[]{0,1,2,3,4,5}
+            };
+            var original = surface.sharedMesh;
+            try
+            {
+                surface.sharedMesh = replacement;
+                Physics.SyncTransforms();
+                Place();
+                Assert.That(driver.Strip.Sheet, Is.Null);
+                Assert.That(Pose.Valid, Is.False);
+                Assert.That(Session.Transitions, Is.Empty);
+            }
+            finally
+            {
+                surface.sharedMesh = original;
+                Object.DestroyImmediate(replacement);
+            }
+        }
     }
 }
 #endif

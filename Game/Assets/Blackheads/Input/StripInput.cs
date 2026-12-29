@@ -18,6 +18,8 @@ namespace Blackheads.Gestures
         double clock, finished = double.PositiveInfinity;
         double discardAt = double.PositiveInfinity;
         bool placing, publish, release, recheck, unsupported;
+        ViewSample? checkedView;
+        bool Bound => camera && head && rest && rest.enabled && rest.sharedMesh==character.Layout.RestMesh;
         double? lostAt;
         List<(double At, Drive Load, Mount Seat)> measured;
         public StripSheet Sheet => character.Sheet;
@@ -104,7 +106,7 @@ namespace Blackheads.Gestures
             Tick(span.To);
             publish = true;
             var view = span.View;
-            if (!camera || !head || !rest || !rest.enabled ||
+            if (!Bound ||
                 !camera.worldToCameraMatrix.Equals(view.View) || !camera.projectionMatrix.Equals(view.Projection) ||
                 !head.localToWorldMatrix.Equals(view.HeadToWorld) || !camera.pixelRect.Equals(view.Rect) ||
                 !Screen.safeArea.Equals(view.SafeArea) || !Screen.dpi.Equals(view.Dpi))
@@ -114,6 +116,7 @@ namespace Blackheads.Gestures
                 preview = null;
                 placing = false;
                 unsupported = true;
+                checkedView = null;
                 output.Reason = LastRejection = "view";
                 return;
             }
@@ -212,6 +215,17 @@ namespace Blackheads.Gestures
             }
             release = false;
             finished = double.PositiveInfinity;
+            // Zone selection precedes camera travel. Restore the pose as soon
+            // as its surface returns to view, without waiting for a touch.
+            if (Sheet!=null && Sheet.Zone==character.ActiveZoneId)
+            {
+                ViewSample? current = Bound ? driver.View : null;
+                if (!Nullable.Equals(checkedView,current))
+                {
+                    if (!Sheet.Held) publish = recheck = true;
+                    checkedView = current;
+                }
+            }
             if (!publish) return;
             publish = false;
             var sheet = preview ?? Sheet;

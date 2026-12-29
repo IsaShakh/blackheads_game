@@ -306,10 +306,10 @@ namespace Blackheads.Gestures
                 Commit(at, cancel);
             }
             queue.RemoveRange(0, index);
-            // A Moved event often precedes this update's watermark by a few ms.
+            // Grip and movement often precede this update's watermark by a few ms.
             // Allow one 30 Hz sample plus jitter on a faster display. No motion
             // or extra force is integrated during this short lookahead.
-            if (queue.Count==0 && held is Knot tail && tail.Phase==Phase.Moved &&
+            if (queue.Count==0 && held is Knot tail && tail.Phase is Phase.Began or Phase.Moved &&
                 handlers[tail.Tool] is StripInput && Strip.Sheet?.Held==true && activeSeconds-through<.05)
             {
                 path.HoldThrough(through);

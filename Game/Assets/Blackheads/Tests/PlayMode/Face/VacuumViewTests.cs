@@ -269,7 +269,7 @@ namespace Blackheads.Tests
                 var delta = vertex-p.Points[i];
                 Assert.Less(Vector3.ProjectOnPlane(delta,p.Normal).magnitude,1e-7f);
                 float z = Vector3.Dot(delta,p.Normal);
-                Assert.That(z,Is.InRange(-.0004001f,.0013101f));
+                Assert.That(z,Is.InRange(-.0004001f,.0017101f));
                 maxZ = Mathf.Max(maxZ,z);
                 minZ = Mathf.Min(minZ,z);
                 var edgeOrigin = loop.transform.TransformPoint(p.Points[i]+p.Normal*.002f);
@@ -278,7 +278,7 @@ namespace Blackheads.Tests
                 if (!meets) Assert.Zero(mask&(1<<i),"unsupported sector "+i);
                 float rest = meets ? .002f-edgeHit.distance : 0;
                 float shift = (mask&(1<<i)) != 0 ? rest+.00003f : Mathf.Max(0,rest)+.000125f;
-                Assert.AreEqual(Mathf.Clamp(shift,-.0004f,.00131f),z,2e-6f,"edge "+i);
+                Assert.AreEqual(Mathf.Clamp(shift,-.0004f,.00171f),z,2e-6f,"edge "+i);
                 var ray = loop.Camera.ScreenPointToRay(Pixel(point));
                 Assert.IsTrue(loop.Rest.Raycast(ray,out var hit,.4f));
                 var local = loop.transform.InverseTransformPoint(hit.point);
@@ -596,6 +596,35 @@ namespace Blackheads.Tests
             Assert.IsTrue(Part().Linked);
             Assert.Zero(Now.Score);
             Assert.Zero(loop.Skin.GetVector("_Vacuum").w);
+        }
+
+        [Test]
+        public void OuterLipClearsTheSteepNasalSlope()
+        {
+            Open(Roster());
+            Select();
+            var point = loop.Site(16);
+            Aim(loop.Camera,point.Position,point.Normal,.018f);
+            Send(Phase.Began,2,point.Position);
+            Show(2.22);
+            Assert.AreEqual(16,Pose.Key?.Id);
+            Assert.AreEqual(19,Mathf.RoundToInt(driver.Vacuum.Current.Seal*24));
+            var shell = Wall("Vacuum window");
+            int checkedPoints = 0;
+            float minGap = float.PositiveInfinity;
+            foreach (var vertex in shell.sharedMesh.vertices)
+            {
+                if (vertex.z>.0025f || vertex.x*vertex.x+vertex.y*vertex.y < .0032f*.0032f) continue;
+                var normal = loop.transform.TransformDirection(Pose.Normal);
+                var p = shell.transform.TransformPoint(vertex);
+                if (!loop.Rest.Raycast(new Ray(p+.003f*normal,-normal),out var hit,.006f)) continue;
+                checkedPoints++;
+                minGap = Mathf.Min(minGap,hit.distance-.003f);
+            }
+            TestContext.WriteLine(Invariant($"ID 16 lip gap {minGap*1000:R} mm, vertices {checkedPoints}"));
+            Assert.Greater(checkedPoints,600);
+            Assert.GreaterOrEqual(minGap,0);
+            Shot("slope",16,Pose.Center);
         }
 
         void Wing(int sign)
@@ -1151,6 +1180,19 @@ namespace Blackheads.Tests
             }
         }
 
+        // Optional second run for an external Windows GPU Engine sampler.
+        // Never mix the boundary waits with CPU percentile measurements.
+        static void EngineBoundary(string path)
+        {
+            File.WriteAllText(path+".request",System.Diagnostics.Process.GetCurrentProcess().Id.ToString());
+            var limit = System.Diagnostics.Stopwatch.StartNew();
+            while (!File.Exists(path+".ready"))
+            {
+                if (limit.Elapsed.TotalSeconds>20) Assert.Fail("No GPU sampler for "+path);
+                System.Threading.Thread.Sleep(10);
+            }
+        }
+
         [UnityTest]
         public IEnumerator CompareWallsOnTheSameRecording()
         {
@@ -1166,6 +1208,7 @@ namespace Blackheads.Tests
             string output = Output(label);
             Assert.IsNull(Arg("-f5Album"));
             const int count=240, warm=90;
+            bool engine = Arg("-f5Engine") == "windows";
             long initial = System.GC.GetAllocatedBytesForCurrentThread();
             var calibration = new byte[8192];
             bool alloc = System.GC.GetAllocatedBytesForCurrentThread()-initial >= calibration.Length;
@@ -1210,6 +1253,7 @@ namespace Blackheads.Tests
                         var rows = new double[count,14];
                         for (int i=-warm;i<count;i++)
                         {
+                            if (engine && i==0) EngineBoundary($"{output}/{phase}-{layers}-start");
                             float u = (float)(i+warm)/(warm+count-1);
                             // The same active-time knots for all variants. Idle is a
                             // no-contact control. Only the last stroke reaches E.
@@ -1245,6 +1289,7 @@ namespace Blackheads.Tests
                             rows[i,12]=tris.Valid ? tris.LastValue : -1;
                             rows[i,13]=Now.Score;
                         }
+                        if (engine) EngineBoundary($"{output}/{phase}-{layers}-end");
                         RecordCoverage($"{output}/{phase}-{layers}.xy");
                         Assert.AreEqual(phase=="carry" ? 1 : 0,Now.Score,phase);
                         Assert.AreEqual(phase!="idle",loop.Nozzle.Visible,phase);

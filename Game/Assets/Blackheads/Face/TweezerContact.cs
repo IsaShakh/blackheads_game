@@ -28,6 +28,18 @@ namespace Blackheads.Face
             radius = Mathf.Max(first.magnitude,this.half.magnitude)+move.magnitude;
         }
 
+        // T6 supplies one candidate centre without a side index. Once the
+        // boxes overlap a lateral step can cross the old centreline. Retain
+        // both possible starts, avoiding a blind wedge behind the trailing tip.
+        internal static (Vector3 first,Vector3? other) Starts(Vector3 left,Vector3 right,
+            Vector3 tip,Vector3 side,float halfWidth)
+        {
+            bool negative = Vector3.Dot(tip-(left+right)*.5f,side) < 0;
+            Vector3 first = negative ? left : right;
+            if (Vector3.Dot(right-left,side) > 2*halfWidth) return (first,null);
+            return (first,negative ? right : left);
+        }
+
         Vector3 Local(Vector3 p)
         {
             p -= centre;
@@ -290,8 +302,10 @@ namespace Blackheads.Face
                 amount = (float)Math.Exp(-elapsed/.045);
                 if (amount < .001f) { Grip(null); return; }
             }
-            dirty |= pinched.HasValue && amount != compression;
-            compression = amount;
+            // The open section has clearance. No clamp before actual closure.
+            float next = amount*Mathf.SmoothStep(0,1,closure*3);
+            dirty |= pinched.HasValue && next != compression;
+            compression = next;
             SetLift(active[key.Id],part.Linked ? .000034f*load*amount : 0);
         }
 
@@ -413,6 +427,41 @@ namespace Blackheads.Face
             return true;
         }
 
+        // NeighboursClear deliberately excludes this key. Its own cap can still
+        // hide the entire far tip. Probe the exposed outer edge, not the inner
+        // contact plane that is supposed to touch the body. Sight uses the
+        // current camera and the triangles from the last displayed F3 mesh.
+        bool VisibleEdge(Body body,SkinSite site,PartState part,Vector3 centre,Vector3 side,Vector3 n,bool folded)
+        {
+            if (body == null || !body.Renderer.enabled || body.Mesh.vertexCount == 0) return false;
+            var t = body.Renderer.transform;
+            var matrix = Matrix4x4.TRS(t.localPosition,t.localRotation,t.localScale);
+            if (part.Kind is not (7 or 8) && part.Path != body.State.Path)
+                masses.Occluder(site,part,neighbourVertices,neighbourFaces);
+            else
+            {
+                body.Mesh.GetVertices(neighbourVertices);
+                body.Mesh.GetTriangles(neighbourFaces,0);
+            }
+            for (int i = 0; i < neighbourVertices.Count; ++i)
+                neighbourVertices[i] = matrix.MultiplyPoint3x4(neighbourVertices[i]);
+            bool Seen(Vector3 point)
+            {
+                var ray = new Sight(loop,point);
+                if (ray.Direction == default) return false;
+                for (int i = 0; i < neighbourFaces.Count; i += 3)
+                    if (ray.Blocked(neighbourVertices[neighbourFaces[i]],neighbourVertices[neighbourFaces[i+1]],
+                        neighbourVertices[neighbourFaces[i+2]])) return false;
+                return true;
+            }
+            var outer = centre+side*.000050f;
+            if (Seen(outer)) return true;
+            var end = Vector3.Cross(n,side)*.000034f;
+            var dz = n*(folded ? .000004f : .000026f);
+            return Seen(outer+end+dz) || Seen(outer-end+dz) ||
+                Seen(outer+end-dz) || Seen(outer-end-dz);
+        }
+
         bool PadClear(PartKey key,Vector3 tip)
         {
             if (!Live(key,out var site) || !loop.Camera || !loop.Rest || !loop.Rest.enabled ||
@@ -421,28 +470,31 @@ namespace Blackheads.Face
             var sight = new Sight(loop,tip);
             var n = site.Normal;
             if (Vector3.Dot(n,sight.Direction) < .7f) return false;
-            Vector3 from = tip, side = default;
+            var half = new Vector3(part.Kind == 10 ? .000060f : .000050f,.000042f,.000035f);
+            Vector3 from = tip, side, centre;
+            Vector3? alternateStart = null;
             if (opposed is ToolPose p && p.Key is PartKey prior && prior.Equals(key))
             {
+                centre = p.Center;
                 side = Vector3.ProjectOnPlane(p.Tangent,n).normalized;
-                from = p.Points[Vector3.Dot(tip-p.Center,side) < 0 ? 0 : 1];
+                (from,alternateStart) = JawSweep.Starts(p.Points[0],p.Points[1],tip,side,half.x);
             }
             else
             {
-                foreach (var g in site.Data.grips)
-                {
-                    if (g.part != key.Part) continue;
-                    side = Vector3.ProjectOnPlane(site.Rotation*g.axis,n).normalized;
-                    break;
-                }
+                var cut = Profile(part,site.Shape);
+                centre = site.Position+site.Rotation*((cut.Left+cut.Right)*.5f);
+                side = Vector3.ProjectOnPlane(site.Rotation*(cut.Right-cut.Left),n).normalized;
             }
             if (side.sqrMagnitude < .99f) return false;
-            // T6 calls once per inner centre without a side index. Enclose
-            // both possible outward signs. The tilted flake adds up to 10 µm
-            // horizontally and stays within the common vertical extent.
-            var half = new Vector3(part.Kind == 10 ? .000060f : .000050f,.000042f,.000035f);
             var sweep = new JawSweep(from,tip,side,Vector3.Cross(n,side),n,half,sight.Direction);
-            return SkinClear(sweep) && NeighboursClear(key,sweep);
+            if (alternateStart is Vector3 other)
+            {
+                var alternate = new JawSweep(other,tip,side,Vector3.Cross(n,side),n,half,sight.Direction);
+                if (!SkinClear(alternate) || !NeighboursClear(key,alternate)) return false;
+            }
+            return SkinClear(sweep) && NeighboursClear(key,sweep) &&
+                bodies.TryGetValue(key,out var body) &&
+                VisibleEdge(body,site,part,tip,Vector3.Dot(tip-centre,side) < 0 ? -side : side,n,part.Kind == 10);
         }
 
         static Vector3 Centre(Vector3[] points)

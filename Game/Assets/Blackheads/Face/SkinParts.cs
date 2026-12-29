@@ -1082,7 +1082,7 @@ namespace Blackheads.Face
                     body = new Body(loop,site.Kind == 10 ? flake : site.Kind is 2 or 3 && wet ? wet : material,$"Skin {key.Run}/{key.Id}/{key.Part}");
                     bodies.Add(key,body);
                 }
-                if (rebuild) Build(body,site,part);
+                if (rebuild || part.Kind == 10 && part.Owner == Owner.InFlight) Build(body,site,part);
                 else body.State = part;
                 Place(body,site,current);
             }
@@ -1100,6 +1100,14 @@ namespace Blackheads.Face
                 var k = part.Key;
                 HairParts.Build(mesh,site,part,splits.Contains(new PartKey(k.Run,k.Id,k.Part-1)),splits.Contains(k),
                     seamTravel.TryGetValue(k.Id,out float common) ? common : -1f);
+            }
+            else if (part.Kind == 10 && part.Owner == Owner.InFlight && Session != null)
+            {
+                float fold = 1;
+                foreach (var seat in Session.Loop.ScheduledLandings)
+                    if (seat.Key.Equals(part.Key))
+                        fold = PartFlight.RemainingFold(seat,Session.Loop.Timeline.ActiveSeconds);
+                masses.Build(mesh,site,part,fold);
             }
             else masses.Build(mesh,site,part);
             if (mesh.vertexCount == 0) return;

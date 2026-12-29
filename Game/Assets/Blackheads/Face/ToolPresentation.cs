@@ -462,6 +462,14 @@ namespace Blackheads.Face
                 tweezers ??= new TweezersView(this,metal);
                 tweezers.Apply(carriers.Transfer(released,released.At),current);
             }
+            else if (jaws is ToolPose linked && linked.Key is PartKey keyBeforeLoss &&
+                Session.TryRead(keyBeforeLoss,out var remaining) && remaining.Linked)
+            {
+                // All samples of a slip can arrive before the first render tick.
+                // Open from the last accepted section even if it was never drawn.
+                tweezers ??= new TweezersView(this,metal);
+                tweezers.Apply(linked,current);
+            }
             jaws = null;
             carriers.Hold(null);
             Parts.Grip(pose);

@@ -169,6 +169,90 @@ namespace Blackheads.Tests
         Vector3 Right => loop.transform.InverseTransformDirection(loop.Camera.transform.right);
         string Reason => $"{Part.Owner} {Part.Path:R} {driver.Tweezers.LastRejection}";
 
+        // Keep both outer edges visible above the cap at the working scale.
+        void Aim()
+        {
+            var rotation = Quaternion.AngleAxis(8,-Site.Down)*Quaternion.AngleAxis(-35,Site.Right);
+            var up = rotation*(-Site.Down);
+            var normal = rotation*Site.Normal;
+            loop.Camera.transform.SetPositionAndRotation(loop.transform.TransformPoint(Site.Position+normal*.116f),
+                loop.transform.rotation*Quaternion.LookRotation(-normal,up));
+        }
+
+        [Test]
+        public void LostGripWithinOneRenderTickStillOpensFromTheLastSample()
+        {
+            Open("glabella",32,width:.0076f);
+            Aim();
+            Expose(Site.Position);
+            Select(ToolKind.Tweezers);
+            ToolPose last = default;
+            void Remember(ToolPose pose)
+            {
+                if (pose.Valid && pose.Tool == ToolCode.Tweezers) last = pose;
+            }
+            driver.Posed += Remember;
+            try
+            {
+                void Advance(Phase phase,double at,Vector3 position)
+                {
+                    router.Handle(1,phase,Pixel(position),at);
+                    driver.AdvanceTo(at);
+                }
+                Advance(Phase.Began,.8,Site.Position);
+                Advance(Phase.Moved,1,Site.Position);
+                var hold = Site.Position+Up*.00032f;
+                Advance(Phase.Moved,1.06,hold);
+                Advance(Phase.Moved,1.07,hold+Right*.00055f);
+                Show(1.071);
+                Assert.IsTrue(last.Valid);
+                Assert.AreEqual("slip",driver.Tweezers.LastRejection);
+                Assert.IsTrue(Part.Linked);
+                var tips = Branches;
+                Assert.AreEqual(2,tips.Length);
+                Assert.Less(Vector3.Distance(Tip(tips[0]),last.Points[0]),.000008f);
+                Assert.Less(Vector3.Distance(Tip(tips[1]),last.Points[1]),.000008f);
+                Show(1.4);
+                Assert.IsEmpty(Branches);
+            }
+            finally { driver.Posed -= Remember; }
+        }
+
+        [Test]
+        public void ReleaseAtDetachmentClearsTheRim()
+        {
+            Open("glabella",32,width:.0076f);
+            Aim();
+            Expose(Site.Position);
+            Select(ToolKind.Tweezers);
+            Touch(Phase.Began,.8,Site.Position);
+            Touch(Phase.Moved,1,Site.Position);
+            var end = Site.Position+Up*.0015f;
+            Touch(Phase.Moved,1.2,end);
+            double at = 1.2;
+            while (Part.Linked && at < 1.6) Show(at += 1d/240);
+            Assert.AreEqual(Owner.Jaws,Part.Owner,Reason);
+            var body = Visible(Part.Key);
+            var from = body.Renderer.transform.localPosition;
+            Touch(Phase.Ended,at += .00001,end);
+            var seat = loop.Session.ScheduledLandings.Single();
+            Assert.AreEqual(at+14d/60,seat.At,1e-8);
+            Assert.Less(Vector3.Distance(from,body.Renderer.transform.localPosition),.000002f);
+            foreach (int i in new[]{6,7,8,9})
+            {
+                Show(at+i/60d);
+                Assert.AreEqual(Owner.InFlight,Part.Owner);
+                var t = body.Renderer.transform;
+                float min = body.Mesh.vertices.Min(v => Vector3.Dot(
+                    loop.transform.InverseTransformPoint(t.TransformPoint(v))-Site.Position,Site.Normal));
+                Assert.Greater(min,0,$"rim at {i}/60");
+            }
+            Show(seat.At);
+            Assert.AreEqual(Owner.Landed,Part.Owner);
+            Assert.AreEqual(1,Now.Score);
+            Assert.Zero(Now.CollectedCount);
+        }
+
         // Intersect the actual material triangles with the line joining the two
         // inside faces. Neither K3 ownership nor a projected overlap proves contact.
         bool Between(SkinParts.Body body,MeshRenderer[] steel)
@@ -205,11 +289,30 @@ namespace Blackheads.Tests
             Assert.IsFalse(Blocked(first,last,Vector3.forward,-.0003f));
         }
 
+        [Test]
+        public void NarrowGripMayCrossTheMidlineBetweenTwoSamples()
+        {
+            const float unit = .000001f;
+            var half = new Vector3(50,42,35)*unit;
+            var tip = new Vector3(11,-8,0)*unit;
+            var (first,other) = JawSweep.Starts(Vector3.left*(14*unit),Vector3.right*(14*unit),
+                tip,Vector3.right,half.x);
+            var p = new Vector3(-47,-43,0)*unit;
+            bool Blocked(Vector3 start)
+            {
+                var sweep = new JawSweep(start,tip,Vector3.right,Vector3.up,Vector3.forward,half,Vector3.forward);
+                return sweep.Hits(p,p+Vector3.up*(.1f*unit),p+Vector3.right*(.1f*unit));
+            }
+            Assert.IsFalse(Blocked(first));
+            Assert.IsTrue(other.HasValue && Blocked(other.Value));
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void OpposedTipsOneBody(bool validGrip)
         {
             Open("forehead",25,pair:true,width:.018f);
+            if (validGrip) Aim();
             var neighbour = loop.Site(7);
             Expose(Site.Position);
             Expose(neighbour.Position,.8);
@@ -219,13 +322,27 @@ namespace Blackheads.Tests
             var key = Part.Key;
             if (!validGrip)
             {
-                // Keep the centre under the ray but put one pad outside the camera.
+                // The actual cap hides only the far pad. Both pad centres and
+                // the working ray must remain inside this perspective view.
                 var cam = loop.Camera;
-                float width = cam.orthographicSize*2*cam.aspect;
-                cam.transform.position += cam.transform.right*(width*.5f-.00011f);
+                var normal = Quaternion.AngleAxis(-24,-Site.Down)*Site.Normal;
+                cam.transform.SetPositionAndRotation(loop.transform.TransformPoint(Site.Position+normal*.116f),
+                    loop.transform.rotation*Quaternion.LookRotation(-normal,-Site.Down));
+                var cut = driver.Tweezers.Profile(Part,loop.Session.ShapeFor(4));
+                var edge = (cut.Right-cut.Left).normalized*.000060f;
+                var left = Site.Position+Site.Rotation*(cut.Left-edge);
+                var right = Site.Position+Site.Rotation*(cut.Right+edge);
+                Assert.IsTrue(cam.pixelRect.Contains(Pixel(left)) && cam.pixelRect.Contains(Pixel(right)));
+                Assert.IsTrue(cam.pixelRect.Contains(Pixel(Site.Position)));
+                Assert.IsTrue(loop.Rest.Raycast(cam.ScreenPointToRay(Pixel(Site.Position)),out var hit,.2f));
+                Assert.Less(Vector3.Distance(hit.point,loop.transform.TransformPoint(Site.Position)),1e-6f);
+                Assert.IsFalse(driver.Tweezers.PadClear(key,left));
+                Assert.IsTrue(driver.Tweezers.PadClear(key,right));
             }
             Select(ToolKind.Tweezers);
+            var before = Visible(key).Mesh.vertices;
             Touch(Phase.Began,1.6,Site.Position);
+            CollectionAssert.AreEqual(before,Visible(key).Mesh.vertices);
             var open = Branches;
             if (validGrip)
             {
@@ -261,6 +378,35 @@ namespace Blackheads.Tests
             if (!validGrip) Assert.IsEmpty(tips);
         }
 
+        [Test]
+        public void VisibleCentreDoesNotExcuseAnOccludedTip()
+        {
+            Open("glabella",32);
+            var cam = loop.Camera;
+            var up = -Site.Down;
+            var normal = Quaternion.AngleAxis(-24,up)*Site.Normal;
+            cam.transform.SetPositionAndRotation(loop.transform.TransformPoint(Site.Position+normal*.116f),
+                loop.transform.rotation*Quaternion.LookRotation(-normal,up));
+            Expose(Site.Position);
+            var key = Part.Key;
+            Select(ToolKind.Tweezers);
+            var cut = driver.Tweezers.Profile(Part,loop.Session.ShapeFor(4));
+            var delta = (cut.Right-cut.Left).normalized*.000060f;
+            var left = Site.Position+Site.Rotation*(cut.Left-delta);
+            var right = Site.Position+Site.Rotation*(cut.Right+delta);
+            Assert.IsTrue(cam.pixelRect.Contains(Pixel(left)) && cam.pixelRect.Contains(Pixel(right)));
+            var clear = driver.Tweezers.PadClear;
+            Assert.IsTrue(clear(key,right));
+            Assert.IsFalse(clear(key,left));
+            Assert.IsTrue(clear(key,right));
+            Touch(Phase.Began,.8,Site.Position);
+            Touch(Phase.Moved,1,Site.Position);
+            Assert.IsFalse(driver.LastPose.Value.Valid);
+            Assert.IsEmpty(Branches);
+            Assert.IsTrue(Visible(key).State.Linked);
+            Assert.Zero(Now.Score);
+        }
+
         [TestCase("forehead",25)]
         [TestCase("nose",2)]
         [TestCase("left-cheek",22)]
@@ -271,13 +417,11 @@ namespace Blackheads.Tests
         public void OneRegisteredFlight(string zone,int landmark)
         {
             Open(zone,landmark,width:.010f);
-            // Oblique approach at the nose tip and on the positive-X slope.
-            if (landmark == 33 || zone == "nose")
+            Aim();
+            if (zone == "nose" || landmark == 33)
             {
-                var up = Quaternion.AngleAxis(18,Site.Normal)*-Site.Down;
-                var normal = Quaternion.AngleAxis(-24,up)*Site.Normal;
-                loop.Camera.transform.SetPositionAndRotation(loop.transform.TransformPoint(Site.Position+normal*.116f),
-                    loop.transform.rotation*Quaternion.LookRotation(-normal,up));
+                var cam = loop.Camera.transform;
+                cam.rotation = Quaternion.AngleAxis(18,-cam.forward)*cam.rotation;
             }
             // Disconnect drains to the real editor clock. Keep all simulated
             // timestamps ahead of it even when a checks-enabled editor is slow.
@@ -296,7 +440,7 @@ namespace Blackheads.Tests
             Assert.IsEmpty(loop.Session.ScheduledLandings);
             var body = Visible(key);
             var carried = body.Renderer.transform.localPosition;
-            var moved = end+(zone == "nose" || landmark == 34 ? Up : landmark == 32 ? -Right : Right)*.00018f;
+            var moved = end+(zone == "nose" || landmark == 34 ? Up : zone == "glabella" ? -Right : Right)*.00018f;
             Touch(Phase.Moved,start+1.7,moved);
             Assert.AreEqual(Owner.Jaws,Part.Owner,Reason);
             var release = body.Renderer.transform.localPosition;
@@ -347,6 +491,7 @@ namespace Blackheads.Tests
         public void SlipKeepsTheSideForANewGrip()
         {
             Open("forehead",25);
+            Aim();
             Expose(Site.Position);
             var key = Part.Key;
             Select(ToolKind.Tweezers);
@@ -403,6 +548,7 @@ namespace Blackheads.Tests
         {
             Open("forehead",25,kind,width:.016f);
             var key = Part.Key;
+            if (kind == 6) Aim();
             var tool = kind == 2 ? ToolCode.Loop : ToolCode.Fingers;
             if (kind != 6)
                 loop.Session.Timeline.Push(.01,new Drive(key,ToolCode.VidalNeedle,action:ActionKind.Confirm));
@@ -429,6 +575,32 @@ namespace Blackheads.Tests
             Assert.IsTrue(Between(Visible(key),Branches),Reason);
             if (kind != 6) Assert.IsTrue(Part.AccessB);
             Assert.Zero(Now.Score);
+        }
+
+        [Test]
+        public void FoldSettlesContinuouslyAtTheScheduledSeat()
+        {
+            Open("forehead",25,10,width:.016f);
+            var key = Part.Key;
+            var section = driver.Tweezers.Profile(Part,loop.Session.ShapeFor(4));
+            var start = Site.Position+Site.Rotation*((section.Left+section.Right)*.5f);
+            Select(ToolKind.Tweezers);
+            Touch(Phase.Began,.1,start);
+            Touch(Phase.Moved,.3,start);
+            var end = start+Up*.002f;
+            Touch(Phase.Moved,.55,end);
+            Show(1.65);
+            Assert.AreEqual(Owner.Jaws,Part.Owner,Reason);
+            Touch(Phase.Ended,1.66,end);
+            var seat = loop.Session.ScheduledLandings.Single();
+            var body = Visible(key);
+            Vector3 Corner() => body.Renderer.transform.TransformPoint(body.Mesh.vertices[8]);
+            Show(seat.At-.00001);
+            Assert.AreEqual(Owner.InFlight,Part.Owner);
+            var corner = Corner();
+            Show(seat.At);
+            Assert.AreEqual(Owner.Landed,Part.Owner);
+            Assert.Less(Vector3.Distance(corner,Corner()),.000001f);
         }
 
         [TestCase(7)]

@@ -118,10 +118,11 @@ namespace Blackheads.Face
             (-.035f,.009f,.041f,.032f,.006f), (-.032f,.003f,.047f,.039f,.007f),
             (-.026f,0,.050f,.042f,.008f), (0,0,.050f,.042f,.008f),
             (.026f,0,.050f,.042f,.008f), (.035f,.003f,.050f,.042f,.008f),
-            (.065f,.012f,.064f,.047f,.010f), (.12f,.038f,.105f,.056f,.012f),
-            (.20f,.086f,.180f,.073f,.018f), (.28f,.128f,.240f,.095f,.022f),
-            (.35f,.159f,.285f,.113f,.026f), (.62f,.240f,.408f,.152f,.034f),
-            (1,.317f,.522f,.198f,.045f), (1.7f,.427f,.676f,.266f,.063f),
+            // Flare clear of the bowed wax shoulder just above the T6 footprint.
+            (.065f,.084f,.134f,.047f,.010f), (.12f,.140f,.207f,.056f,.012f),
+            (.20f,.206f,.300f,.073f,.018f), (.28f,.247f,.359f,.095f,.022f),
+            (.35f,.271f,.397f,.113f,.026f), (.62f,.342f,.510f,.152f,.034f),
+            (1,.404f,.609f,.198f,.045f), (1.7f,.481f,.730f,.266f,.063f),
             (2.8f,.569f,.865f,.379f,.078f), (4.6f,.746f,1.10f,.612f,.094f),
             (7,.920f,1.36f,.954f,.104f), (10,1.06f,1.58f,1.41f,.112f),
             (16,1.19f,1.81f,2.13f,.120f), (22,1.225f,1.93f,2.52f,.125f),
@@ -235,7 +236,6 @@ namespace Blackheads.Face
                     // The lower arm has to turn around the free corner before it
                     // can rise alongside the opposite end on a steep fold.
                     if (r.arc == .035f) inner += .017f*Mathf.Max(0,-sign*tilt);
-                    if (r.arc == .065f) inner += .012f*Mathf.Max(0,-sign*tilt);
                     float half = .5f*(r.outer-inner);
                     for (int j=0;j<step;j++)
                     {

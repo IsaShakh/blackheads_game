@@ -11,7 +11,7 @@ namespace Blackheads.Face
         [Header("Variant 02")]
         [SerializeField] CharacterProfile profile, toolsProfile;
         [SerializeField] MeshCollider variantSurface;
-        [SerializeField] TextAsset variantLight, eligibility;
+        [SerializeField] TextAsset variantLight, eligibility, toolsEligibility;
         [SerializeField] Material variantSkin;
         [SerializeField] MeshRenderer fibres;
         Material hair;

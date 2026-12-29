@@ -535,6 +535,21 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void GlabellaSupportsTheShownBladeAcrossItsWholeWidth()
+        {
+            Open("glabella",32,10,width:.012f);
+            Select(ToolKind.Spatula);
+            Touch(Phase.Began,.01,Site.Position-Right*.0012f);
+            Touch(Phase.Moved,.1,Site.Position-Right*.00025f);
+            Touch(Phase.Moved,.18,Site.Position+Right*.0012f);
+            var pose = driver.LastPose.Value;
+            Assert.IsTrue(pose.Valid && pose.Blade.HasValue);
+            Assert.IsTrue(loop.Blade != null && loop.Blade.Visible);
+            Touch(Phase.Ended,.24,Site.Position+Right*.0013f);
+            Assert.IsEmpty(Branches);
+        }
+
+        [Test]
         public void NarrowZoneHasWorkingSupport()
         {
             Open("glabella",32);
@@ -548,6 +563,22 @@ namespace Blackheads.Tests
             Assert.AreEqual(Owner.Target,Part.Owner);
             Assert.Zero(Now.Score);
             Assert.Zero(Now.CollectedCount);
+
+            Assert.IsTrue(loop.SelectZone("forehead"));
+            Show(1.25);
+            Assert.IsTrue(loop.SelectZone("glabella"));
+            Show(1.6);
+            loop.Navigate(Site.Position,.01f,true);
+            for (int i=0;i<60;i++) loop.Tick(1f/30);
+            Select(ToolKind.Vacuum);
+            Touch(Phase.Began,1.7,Site.Position);
+            Show(2.3);
+            Assert.IsFalse(driver.LastPose.Value.Valid);
+            Assert.Zero(loop.VacuumLift(Site.Position,Site.Normal));
+            Touch(Phase.Canceled,2.4,Site.Position);
+            Assert.AreEqual(Owner.Target,Part.Owner);
+            Assert.Zero(Part.Path);
+            Assert.Zero(Now.Score);
         }
 
         // These are K5 fixtures. Needle/finger states are prepared separately

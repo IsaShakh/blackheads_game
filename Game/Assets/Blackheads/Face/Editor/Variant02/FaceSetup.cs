@@ -241,6 +241,9 @@ namespace Blackheads.Face.Editor
             var shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Blackheads/Face/Nozzle.shader");
             Require(shader && !ShaderUtil.ShaderHasError(shader),"Nozzle shader missing or invalid");
             data.FindProperty("toolsProfile").objectReferenceValue = profile;
+            var gates = new SerializedObject(profile).FindProperty("eligibility").objectReferenceValue;
+            Require(gates == Load<TextAsset>("Tools/Eligibility.bytes"),"ToolsV2 triangle gates differ");
+            data.FindProperty("toolsEligibility").objectReferenceValue = gates;
             data.FindProperty("nozzleShader").objectReferenceValue = shader;
         }
 

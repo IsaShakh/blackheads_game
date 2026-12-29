@@ -50,6 +50,9 @@ namespace Blackheads.Face
     {
         ToolDriver driver;
         TissueView cloth;
+        [SerializeField] Shader nozzleShader;
+        internal VacuumView Nozzle { get; private set; }
+        readonly SuctionField suction = new();
         CarrierSlots carriers;
         System.Func<bool> reopen;
         ToolPose? loopContact;
@@ -107,7 +110,7 @@ namespace Blackheads.Face
                 skin.SetFloat("_Part",7);
                 hair.SetFloat("_Part",7);
                 carriers = new CarrierSlots(this,catalog,sites);
-                parts.Receiver = carriers.Receive;
+                parts.Receiver = Receive;
                 reopen = () => TryOpenTools(source,catalog,sites,limits,gap,probe);
             }
             driver = nextDriver;
@@ -202,6 +205,13 @@ namespace Blackheads.Face
             driver.TissueCarrier = BindCloth;
             driver.BladeCarrier = BindTray;
             if (Parts != null) driver.BladeProfile = Parts.BladeProfile;
+            // The input owns T5. A driver-only interruption also ends the old attachment.
+            ReleaseNozzle();
+            Nozzle = new VacuumView(this,nozzleShader);
+            var activeNozzle = Nozzle;
+            driver.Vacuum.Carrier = key => connected && Nozzle == activeNozzle &&
+                Session.Current.Run == key.Run ? activeNozzle.Carrier(key) : null;
+            suction.Bind(this);
             driver.Posed += Present;
             Session.GroupCommitted -= Committed;
             Session.GroupCommitted += Committed;
@@ -251,6 +261,17 @@ namespace Blackheads.Face
         Mount? BindTray(PartKey key) =>
             connected && key.Run == Session.Current.Run ? Tray.BladeCarrier(key) : null;
 
+        Pose? Receive(PartState part,Snapshot current) =>
+            part.Owner == Owner.Reservoir ? Nozzle?.Receive(part,current) : carriers.Receive(part,current);
+
+        void ReleaseNozzle()
+        {
+            if (Nozzle == null) return;
+            suction.Unbind();
+            Nozzle.Dispose();
+            Nozzle = null;
+        }
+
         void Present(ToolPose pose)
         {
             // GestureInput may drain the last cancellation after the scene camera is gone.
@@ -265,10 +286,12 @@ namespace Blackheads.Face
             if (zoneLabel) zoneLabel.transform.parent.gameObject.SetActive(false);
             if (driver)
             {
+                if (driver.Vacuum) driver.Vacuum.Carrier = null;
                 driver.Posed -= Present;
                 driver.Unbind();
             }
             Presentation.Hide();
+            ReleaseNozzle();
         }
 
         public bool SelectZone(string zone)
@@ -290,6 +313,12 @@ namespace Blackheads.Face
             }
             if (pose.Tool == ToolCode.Tissue) Cloth.Apply(pose,current);
             if (pose.Tool == ToolCode.Spatula) Tray.Apply(pose,current);
+            if (pose.Tool == ToolCode.Vacuum)
+            {
+                suction.Apply(pose);
+                Nozzle?.Apply(pose,current);
+            }
+            else suction.Reset();
             carriers?.Apply(pose);
         }
 
@@ -300,6 +329,8 @@ namespace Blackheads.Face
             rimDirty = false;
             if (cloth) cloth.Clear(run);
             Blade?.Clear(run);
+            suction.Reset();
+            Nozzle?.Clear(run);
             carriers?.Hide(run);
             touching = wire.enabled = false;
             Pressure = 0;
@@ -313,6 +344,7 @@ namespace Blackheads.Face
             if (!driver || !driver.isActiveAndEnabled || !view || !surface)
             {
                 if (Presentation.LastPose.HasValue) Presentation.Hide();
+                ReleaseNozzle();
                 return;
             }
             if (driver.Current == null)
@@ -345,7 +377,139 @@ namespace Blackheads.Face
             double active = Session.Timeline.ActiveSeconds;
             if (cloth) cloth.Advance(seconds,active,selected && tool == ToolKind.Tissue,snapshot);
             Blade?.Advance(seconds,active,selected && tool == ToolKind.Spatula,snapshot);
+            bool pumping = selected && tool == ToolKind.Vacuum;
+            suction.Render(active,pumping);
+            Nozzle?.Advance(active,pumping,snapshot);
             carriers?.Render(snapshot,active,cloth,Blade);
+        }
+
+        internal float VacuumLift(Vector3 point,Vector3 normal) => suction.Lift(point,normal);
+
+        // Only the visible field relaxes. The driver has already applied the target's
+        // radial weight and K3 is authoritative for both its path and its owner.
+        sealed class SuctionField
+        {
+            static readonly int Dome = Shader.PropertyToID("_Vacuum");
+            static readonly int Axis = Shader.PropertyToID("_VacuumAxis");
+            static readonly int Tangent = Shader.PropertyToID("_VacuumTangent");
+            readonly System.Collections.Generic.List<Material> receivers = new();
+            Material face;
+            Vector3 center, normal, tangent;
+            double stamp;
+            float height, desired, mask;
+            bool seated;
+
+            public void Bind(LoopView loop)
+            {
+                stamp = loop.Session.Timeline.ActiveSeconds;
+                face = loop.skin;
+                Texture2D forehead = null;
+                foreach (var zone in loop.Character.Zones)
+                    if (zone.Id == "forehead") forehead = zone.Mask;
+                face.SetTexture("_ForeheadMask",forehead);
+                face.SetFloat("_ForeheadEnabled",forehead ? 1 : 0);
+                receivers.Add(face);
+                receivers.Add(loop.hair);
+                // SkinParts uses one material for attached bodies and a separate one
+                // for translucent flakes, including background-only sites.
+                if (loop.Parts != null)
+                {
+                    receivers.Add(loop.Parts.Material);
+                    foreach (var r in loop.GetComponentsInChildren<MeshRenderer>())
+                    {
+                        var m = r.sharedMaterial;
+                        if (m && m.shader == face.shader && m.GetFloat("_Part") == 6 && !receivers.Contains(m))
+                            receivers.Add(m);
+                    }
+                }
+                Write();
+            }
+
+            public void Unbind()
+            {
+                Reset();
+                if (face)
+                {
+                    face.SetFloat("_ForeheadEnabled",0);
+                    face.SetTexture("_ForeheadMask",null);
+                }
+                face = null;
+                receivers.Clear();
+            }
+
+            void Integrate(double at)
+            {
+                if (at <= stamp) return;
+                double tau = desired > height ? .045 : .075;
+                height = desired + (height-desired)*(float)System.Math.Exp((stamp-at)/tau);
+                stamp = at;
+            }
+
+            public void Apply(in ToolPose pose)
+            {
+                Integrate(pose.At);
+                seated = pose.Valid && pose.Points.Length >= 24 && pose.Factors.Length >= 6;
+                if (!seated)
+                {
+                    desired = 0;
+                    return;
+                }
+                if ((center-pose.Center).sqrMagnitude > .003f*.003f) height = 0;
+                center = pose.Center;
+                normal = pose.Normal;
+                tangent = pose.Tangent;
+                mask = pose.Factors[5];
+                desired = .00048f * pose.Factors[1];
+            }
+
+            public void Render(double active,bool selected)
+            {
+                if (!selected) { Reset(); return; }
+                Integrate(active);
+                if (!seated && height < 1e-7f) { Reset(); return; }
+                Write();
+            }
+
+            public void Reset()
+            {
+                if (normal == Vector3.zero) return;
+                center = normal = tangent = default;
+                desired = height = mask = 0;
+                seated = false;
+                Write();
+            }
+
+            void Write()
+            {
+                foreach (var m in receivers)
+                {
+                    if (!m) continue;
+                    m.SetVector(Dome,new Vector4(center.x,center.y,center.z,height));
+                    m.SetVector(Axis,new Vector4(normal.x,normal.y,normal.z,seated ? 1 : 0));
+                    m.SetVector(Tangent,new Vector4(tangent.x,tangent.y,tangent.z,mask));
+                }
+            }
+
+            public float Lift(Vector3 p,Vector3 n)
+            {
+                if (normal == Vector3.zero) return 0;
+                static float K(float x) { float k = Mathf.Max(0,1-x*x); return k*k; }
+                static float Ease(float a,float b,float x) => Mathf.SmoothStep(0,1,Mathf.InverseLerp(a,b,x));
+                var d = (p-center)*1000;
+                float z = Vector3.Dot(d,normal);
+                d -= z*normal;
+                float radius = d.magnitude;
+                if (radius >= 3.36f) return 0;
+                float phase = Mathf.Atan2(Vector3.Dot(d,Vector3.Cross(normal,tangent)),
+                    Vector3.Dot(d,tangent))*12/Mathf.PI;
+                if (phase < 0) phase += 24;
+                int first = Mathf.FloorToInt(phase);
+                int Bit(int i) => ((int)mask >> (i%24)) & 1;
+                float seal = Mathf.SmoothStep(Bit(first),Bit(first+1),phase-first);
+                float fade = Ease(.45f,.7f,Vector3.Dot(n,normal))*(1-Ease(.65f,1.15f,Mathf.Abs(z)));
+                float lift = height*K(radius/3)*(1-(1-seal)*Ease(.85f,2.7f,radius));
+                return fade*(lift-(seated ? .000045f*seal*K((radius-3)/.36f) : 0));
+            }
         }
 
         Text errorLabel, zoneLabel;
@@ -391,7 +555,7 @@ namespace Blackheads.Face
             zoneLabel.text = orbit.Zone switch
             {
                 "nose" => "Нос", "left-cheek" => "Левая щека", "right-cheek" => "Правая щека",
-                _ => orbit.Zone
+                "forehead" => "Лоб", _ => orbit.Zone
             };
 
             void Arrow(int step,string glyph)

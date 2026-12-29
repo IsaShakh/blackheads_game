@@ -11,6 +11,8 @@ Shader "Blackheads/Portrait"
         _Film("Specular / coat / coat roughness / scatter",2D) = "gray" {}
         _Zones("Access / softness / oil",2D) = "black" {}
         [HideInInspector] _ForeheadMask("Forehead coverage",2D) = "black" {}
+        [HideInInspector] _VidalResponse("Dome reflection",2D) = "black" {}
+        [HideInInspector] _VidalShade("Needle shadow",2D) = "black" {}
         [HideInInspector] _ForeheadEnabled("Forehead present",Float) = 0
         _MicroHeight("Rest height",2D) = "gray" {}
         _Edges("Cheek strips",2D) = "gray" {}
@@ -43,6 +45,10 @@ Shader "Blackheads/Portrait"
         TEXTURE2D(_Surface);
         TEXTURE2D(_Zones);
         TEXTURE2D(_ForeheadMask);
+        #if defined(_VIDAL_LIGHT)
+        TEXTURE2D(_VidalResponse);
+        TEXTURE2D(_VidalShade);
+        #endif
         TEXTURE2D(_Micro); SAMPLER(sampler_Micro);
         TEXTURE2D(_MicroHeight);
         TEXTURE2D(_Edges);
@@ -59,6 +65,9 @@ Shader "Blackheads/Portrait"
             half4 tint : TEXCOORD2;
             half4 finish : TEXCOORD3;
             float3 restNormal : TEXCOORD4;
+            #if defined(_VIDAL_LIGHT)
+            float4 dome : TEXCOORD5; // Right/Down in radii, signed one-based slot, old split
+            #endif
             half4 color : COLOR;
         };
         struct Varyings
@@ -72,6 +81,11 @@ Shader "Blackheads/Portrait"
             half4 visibility : TEXCOORD5;
             half4 tint : TEXCOORD6;
             float4 rest : TEXCOORD7;
+            #if defined(_VIDAL_LIGHT)
+            float4 dome : TEXCOORD8;
+            float4 cover : TEXCOORD9; // rest normal, signed remaining height
+            float4 wound : TEXCOORD10; // weighted coordinates, signed opening, wet radius (mm)
+            #endif
         };
 
         // Filter only the optical transition on the single forehead chart.
@@ -87,6 +101,27 @@ Shader "Blackheads/Portrait"
             return .6*center + .1*sides;
         }
 
+        #if defined(_VIDAL_LIGHT)
+        // SkinPatch.Evaluate takes max(split + mouth, projected body, neighbours).
+        // Reconstruct the emerging body's contribution only where the split won.
+        // Same millimetre profile as SkinPatch.ProjectBody and BodyShadow (02/03).
+        float DomeShadow(float3 dome, float path)
+        {
+            bool large = dome.z < 0;
+            float2 p = dome.xy * (large ? 1.025 : .975);
+            float height = (large ? .9 : .6)*path;
+            float2 axis = float2(.45,.65)*height;
+            float t = saturate(dot(p,axis)/max(1e-8,dot(axis,axis)));
+            float full = large ? .65 : .42;
+            float contact = full*2*sqrt(saturate(path*(1-path)));
+            float h = t*height;
+            float width = .09 + 1.85*lerp(contact,path < .5 ? contact : full,t) + .38*h;
+            float2 d = (p-t*axis)/(width*float2(1,large ? .81 : .87));
+            float mask = saturate(1-dot(d,d));
+            return .74*smoothstep(0,.11,height)*mask*mask/(1+1.1*h);
+        }
+        #endif
+
         Varyings Vert(Input v)
         {
             Varyings o;
@@ -96,6 +131,45 @@ Shader "Blackheads/Portrait"
             // Empty ToolsV2 uses the original vertex and has no site data.
             float3 axis = _Part > 6.5 ? v.restNormal : v.normal;
             o.rest = float4(_Part > 6.5 ? v.profile.xyz : position,dot(axis,_VacuumAxis.xyz));
+            #if defined(_VIDAL_LIGHT)
+            o.dome = o.cover = o.wound = 0;
+            UNITY_BRANCH if (_Part > 6.5 && abs(v.dome.z) >= 1)
+            {
+                // Read before interpolation. A slot never blends with its neighbour.
+                int slot = (int)abs(v.dome.z)-1;
+                float4 state = LOAD_TEXTURE2D(_VidalResponse,int2(slot,0));
+                float4 injury = LOAD_TEXTURE2D(_VidalResponse,int2(slot,1));
+                bool large = v.dome.z < 0;
+                o.wound = float4(v.dome.xy*injury.y,sign(v.dome.z)*injury.y,injury.w);
+                // Smooth radial displacement and its analytic slope. All four
+                // passes use the same local metres and the same session clock.
+                float2 d = v.dome.xy * (large ? 1.025 : .975);
+                float width = large ? .58 : .49;
+                float h = saturate(1-dot(d,d)/(width*width));
+                float depth = injury.x*(large ? .18 : .125);
+                // The flanks give under load. The central exit remains on its
+                // K4 axis so the mouth and the emerging neck stay together.
+                float2 flank = float2(abs(d.x)-.61,d.y);
+                float2 invSq = float2(9,3.8);
+                float side = saturate(1-dot(flank*flank,invSq));
+                float pressure = injury.z*(large ? .111 : .069);
+                position -= v.restNormal*.001*(depth*h*h+pressure*side*side);
+                float3 right = SafeNormalize(cross(v.restNormal,abs(v.restNormal.y)>.999 ? float3(0,0,1) : float3(0,1,0)));
+                float3 radial = d.x*right+d.y*cross(v.restNormal,right);
+                float3 gradient = right*(sign(d.x)*flank.x*invSq.x)+cross(v.restNormal,right)*(d.y*invSq.y);
+                v.normal = normalize(v.normal-radial*(4*h*depth/(width*width))-gradient*(4*pressure*side));
+                if (state.z >= 1 && v.dome.w > 0)
+                {
+                    float mouth = .22*v.finish.y;
+                    if (v.finish.z <= v.dome.w + mouth + .0005)
+                        v.finish.z = max(mouth,DomeShadow(v.dome.xyz,state.z-1));
+                }
+                // Weight the coordinates too, so boundary triangles cannot
+                // interpolate from the edge of a patch back through its centre.
+                o.dome = float4(v.dome.xy,state.xy)*state.w;
+                o.cover = float4(TransformObjectToWorldDir(v.restNormal,false),sign(v.dome.z))*state.w;
+            }
+            #endif
             if (_Diagnostic < 0 && _Part < 5.5) v.profile = 0;
             if (_Part > 5.5)
                 SitePose(position,v.normal,v.profile,v.tangent.xyz,v.restNormal,v.finish,effect);
@@ -158,6 +232,63 @@ Shader "Blackheads/Portrait"
         {
             return pow(saturate(dot(n,normalize(v+l))),power);
         }
+
+        #if defined(_VIDAL_LIGHT)
+        // Two angular widths for the studio disks reflected by the cover.
+        float2 CoverSpec(float3 n,float3 v,float3 l)
+        {
+            float h = saturate(dot(n,SafeNormalize(v+l)));
+            float2 spread = float2(.55,.22);
+            return saturate(.24+.76*dot(n,l))*spread/(spread+1-h*h);
+        }
+
+        float2 VidalReflection(Varyings i,float3 n,float3 v,float3 key,float3 fill,float2 visibility)
+        {
+            float height = abs(i.cover.w);
+            float4 state = i.dome/height;
+            bool large = i.cover.w < 0;
+            float x = state.x + (large ? .048 : 0);
+            float u = state.y/(large ? .89 : .94) + .035 - .62*x*x;
+            float edge = saturate(1-x*x/(.49*.49)-u*u/(.52*.52));
+
+            // T9 supplies an already eased preview. Only the reveal after B
+            // separates the two slopes. Round the centre to avoid a crease.
+            float preview = state.z, pair = state.w;
+            float offset = pair*(.12-.26*x*x);
+            float2 width = (.063 + .068*preview + .016*pair)*float2(1.55,1);
+            float2 d = (sqrt(u*u+.018*.018)-sqrt(offset*offset+.018*.018))/width;
+            float2 profile = saturate(1-d*d);
+            profile *= profile * (height*edge*edge);
+
+            float3 base = normalize(i.cover.xyz);
+            float3 up = TransformObjectToWorldDir(float3(0,1,0));
+            float3 down = SafeNormalize(dot(up,base)*base-up);
+            float3 filmNormal = normalize(lerp(n,base,.54) - down*(.55*pair*u*edge*edge));
+            float2 reflected = visibility.x*CoverSpec(filmNormal,v,key)
+                             + visibility.y*CoverSpec(filmNormal,v,fill);
+            // The broad key already fills the top of a pale dome. Strengthen
+            // the two coat lobes as they separate, with more grazing reflection.
+            float grazing = 1 - saturate(dot(base,v));
+            float gain = (1 + .26*preview + 1.32*pair)*(1 + .84*grazing);
+            return reflected*profile*float2(.068,.175)*gain;
+        }
+
+        float NeedleShadow(float3 rest,float shadow)
+        {
+            float4 ray = LOAD_TEXTURE2D(_VidalShade,int2(1,0));
+            float length2 = dot(ray.xyz,ray.xyz);
+            UNITY_BRANCH if (length2 > 0 && ray.w > 0)
+            {
+                float4 start = LOAD_TEXTURE2D(_VidalShade,int2(0,0));
+                float3 d = rest-start.xyz;
+                float t = saturate(dot(d,ray.xyz)/length2);
+                float penumbra = 1-smoothstep(0,ray.w,length(d-t*ray.xyz));
+                float shade = start.w*penumbra*(1-smoothstep(0,1,t));
+                if (shade > 0) shadow = ContactShadow(shade,shadow);
+            }
+            return shadow;
+        }
+        #endif
 
         // Body-only coordinates move with the grain. Use the existing mipmapped
         // height tile at two scales, sampled along and across the keratin.
@@ -248,6 +379,9 @@ Shader "Blackheads/Portrait"
             float shadow;
             float3 finish;
             float3 n = ContactNormal(i,shadow,finish);
+            #if defined(_VIDAL_LIGHT)
+            if (layer || _Part < .5) shadow = NeedleShadow(i.rest.xyz,shadow);
+            #endif
             float3 v = GetWorldSpaceNormalizeViewDir(i.world);
             float3 key = normalize(float3(-82,105,-70)-i.world*1000);
             float3 fill = normalize(float3(102,50,-70)-i.world*1000);
@@ -256,6 +390,13 @@ Shader "Blackheads/Portrait"
             {
                 float3 l = _Diagnostic == 12 ? key : normalize(float3(82,105,-70)-i.world*1000);
                 float grey = .40*(.28+.90*saturate(.15+.85*dot(n,l)))+.10*Spec(n,v,l,32);
+                #if defined(_VIDAL_LIGHT)
+                UNITY_BRANCH if (abs(i.cover.w) > 0)
+                {
+                    float2 glints = VidalReflection(i,n,v,l,l,float2(1,0));
+                    grey += glints.x + glints.y;
+                }
+                #endif
                 return half4((grey*(1-shadow)).xxx,1);
             }
             if (_Part > 5.5 && !layer)
@@ -273,6 +414,24 @@ Shader "Blackheads/Portrait"
                     light += .50*saturate(-dot(n,key)) + .18*saturate(-dot(n,fill));
                 float spec = gloss*(.17*Spec(n,v,key,28) + .21*Spec(n,v,key,94)
                     + .14*Spec(n,v,rim,48) + .085*Spec(n,v,fill,32));
+                #if defined(_VIDAL_LIGHT)
+                if (i.tint.w < -.5)
+                {
+                    float edge = 1-saturate(dot(n,v));
+                    light *= .68+.26*edge;
+                    spec = .033*edge*edge + .085*Spec(n,v,key,32)
+                         + .91*Spec(n,v,key,156) + .29*Spec(n,v,fill,227) + .15*Spec(n,v,rim,81);
+                }
+                else if (i.tint.w > 1.5 && i.tint.w < 3.5)
+                {
+                    float3 p = i.tint.xyz;
+                    float grain = sin(dot(p,float3(27,14,9))+1.9*sin(17*p.y))
+                                * sin(dot(p,float3(-12,33,16))+.72*sin(30*p.x));
+                    base *= (.96+.043*grain)*float3(1,.99,.94);
+                    float3 wet = normalize(n+.076*float3(grain,sin(24*p.x+grain),sin(19*p.z+2*grain)));
+                    spec += .24*Spec(wet,v,key,106)+.086*Spec(wet,v,fill,64);
+                }
+                #endif
                 float3 body = (base*light + spec)*(1-shadow);
                 if (_Diagnostic==1) body = .5*n+.5;
                 if (_Diagnostic==9) body = base;
@@ -338,7 +497,38 @@ Shader "Blackheads/Portrait"
                 + .47*vis.g*Spec(fine,v,fill,power)+.53*vis.b*Spec(fine,v,rim,power));
             float coat = film.g*(.54+.38*zone.b)*(vis.r*Spec(fine,v,key,lerp(108,35,film.b))
                 + .54*vis.g*Spec(fine,v,fill,lerp(146,32,film.b)));
+            #if defined(_VIDAL_LIGHT)
+            UNITY_BRANCH if (abs(i.cover.w) > 0)
+            {
+                float2 glints = VidalReflection(i,fine,v,key,fill,vis.rg*float2(1,.62));
+                broad += glints.x*(.52+film.r);
+                coat += glints.y*(.86+1.55*film.g);
+            }
+            #endif
             float3 color = (diffuse+(broad+coat)*detail)*(1-shadow);
+            #if defined(_VIDAL_LIGHT)
+            UNITY_BRANCH if (abs(i.wound.z) > .001)
+            {
+                bool large = i.wound.z < 0;
+                float open = abs(i.wound.z);
+                float2 d = i.wound.xy/open*(large ? 1.025 : .975);
+                float radius = length(d);
+                float released = 1-saturate(abs(i.cover.w));
+                float blush = open*(1-smoothstep(.06,large ? .86 : .61,radius));
+                color *= lerp(1,float3(1.05,.51,.46),blush*(.36+.56*released));
+                // A short slit following the bevel, partially obscured by the
+                // advancing material. The detached lip has its own F3 depth.
+                float2 q = float2(.94*d.x-.34*d.y,.34*d.x+.94*d.y);
+                q.y += 1.22*q.x*q.x;
+                float slit = length(q*float2(1,1.96))/(large ? .145 : .102);
+                float rim = 1-smoothstep(.76,1.62,slit);
+                float well = 1-smoothstep(.31,1.02,slit);
+                color = lerp(color,float3(.34,.086,.049),rim*.70*open);
+                color = lerp(color,float3(.080,.017,.009),well*.96*open);
+                float contact = length(d-float2(.04,.18)*i.wound.w);
+                color *= 1-.52*(1-smoothstep(.72,1.48,contact/max(.0001,i.wound.w)))*saturate(i.wound.w*30);
+            }
+            #endif
             float3 wall = float3(.44,.135,.078)*(.75+.25*light)/(1+i.effect.y*1.32);
             // Use the interpolated radius at the mouth, so a partially
             // submerged facet cannot draw a dark triangle above the lip.
@@ -386,6 +576,7 @@ Shader "Blackheads/Portrait"
 
             #pragma vertex Vert
             #pragma fragment Shade
+            #pragma multi_compile_local _ _VIDAL_LIGHT
             ENDHLSL
         }
         Pass
@@ -399,6 +590,7 @@ Shader "Blackheads/Portrait"
 
             #pragma vertex Vert
             #pragma fragment Depth
+            #pragma multi_compile_local _ _VIDAL_LIGHT
             ENDHLSL
         }
         Pass
@@ -411,6 +603,7 @@ Shader "Blackheads/Portrait"
 
             #pragma vertex Vert
             #pragma fragment Normals
+            #pragma multi_compile_local _ _VIDAL_LIGHT
             ENDHLSL
         }
         Pass
@@ -424,6 +617,7 @@ Shader "Blackheads/Portrait"
 
             #pragma vertex Shadow
             #pragma fragment Depth
+            #pragma multi_compile_local _ _VIDAL_LIGHT
             ENDHLSL
         }
     }

@@ -192,6 +192,133 @@ namespace Blackheads.Face
             Parts = null;
         }
 
+        // T9 may flush several groups before it publishes the last (invalid) pose.
+        // The ledger owns access. Only the last confirmed site can own the moving steel.
+        VidalNeedleView needle;
+        ToolPose? hovering;
+        LoopSession needleSession;
+        long lastAccess;
+        Transition? stroke;
+        ToolPose? approach;
+
+        void BindNeedle()
+        {
+            ReleaseNeedle();
+            needleSession = Session;
+            lastAccess = Session.Current.Sequence;
+            needleSession.TransitionRecorded += ObserveAccess;
+            driver.NeedleClear = ClearOfSkin;
+        }
+
+        bool ClearOfSkin(ToolPose pose) =>
+            connected && needleSession == Session && view && surface && driver && driver.isActiveAndEnabled &&
+            driver.Current is Snapshot state && pose.Run == state.Run &&
+            SkinParts.NeedleClear(this,pose,state,out _);
+
+        void ObserveAccess(Transition change,Snapshot state,Feedback feedback)
+        {
+            if (change.Event != EventKind.AccessConfirmed || change.Tool != ToolCode.VidalNeedle ||
+                needleSession != Session || state.Run != Session.Current.Run || change.Key.Run != state.Run ||
+                change.Sequence <= lastAccess || change.Sequence > state.Sequence ||
+                change.Previous.AccessB || !change.State.AccessB ||
+                !Session.TryRead(change.Key,out var part) || !part.AccessB) return;
+            lastAccess = change.Sequence;
+            stroke = change;
+            approach = hovering is ToolPose p && p.Key is PartKey k && k.Equals(change.Key) ? p : null;
+            hovering = null;
+            needle?.Clear(state.Run);
+        }
+
+        void PresentNeedle(in ToolPose pose,in Snapshot current)
+        {
+            if (needleSession == null || pose.Tool != ToolCode.VidalNeedle && !hovering.HasValue) return;
+            needle ??= new VidalNeedleView(this,metal);
+            if (pose.Tool == ToolCode.VidalNeedle && pose.Valid && pose.Points is { Length: >= 3 } &&
+                pose.Factors is { Length: >= 3 } && ClearOfSkin(pose))
+            {
+                stroke = null;
+                hovering = pose;
+                needle.Apply(pose,current);
+            }
+            else
+            {
+                if (pose.Tool == ToolCode.VidalNeedle) needle.Apply(pose,current);
+                hovering = null;
+                needle.Clear(current.Run);
+            }
+        }
+
+        void RenderNeedle(Snapshot current,double active,bool selected)
+        {
+            if (needleSession == null) return;
+            // Allocate once on first use. Unrelated layouts keep their original
+            // renderer set and do not build a hidden steel mesh and grip.
+            if (selected) needle ??= new VidalNeedleView(this,metal);
+            if (hovering is ToolPose p && (!selected || p.Run != current.Run ||
+                p.Key is PartKey k && (!Session.TryRead(k,out var state) || state.AccessB)))
+            {
+                hovering = null;
+                needle.Clear(current.Run);
+            }
+            needle?.Render();
+            float age = 0;
+            if (stroke is Transition hit)
+            {
+                age = (float)(active-hit.At);
+                if (selected && hit.Key.Run == current.Run && age >= 0 && age < VidalNeedleView.Duration &&
+                    Session.TryRead(hit.Key,out var part) && part.Linked && part.Path == 0 && part.Preload == 0)
+                    needle.Strike(Site(hit.Key.Id),current.Run,age,approach);
+                else
+                {
+                    needle?.Clear(hit.Key.Run);
+                    stroke = null;
+                    approach = null;
+                }
+            }
+            Parts?.NeedleLight(hovering?.Key,hovering?.Factors[1] ?? 0,stroke?.Key,selected,age);
+            NeedleLighting(current,selected || hovering.HasValue);
+        }
+
+        // Keep the original Forward program for other tools. Even a disabled
+        // dynamic branch can change interpolation and depth ties on fine edges.
+        void NeedleLighting(Snapshot current,bool showing)
+        {
+            if (!Skin) return;
+            for (int i=0; !showing && i<current.Parts.Count; i++)
+            {
+                var part = current.Parts[i];
+                showing = part.AccessB && part.Kind is 2 or 3;
+            }
+            const string keyword = "_VIDAL_LIGHT";
+            if (Skin.IsKeywordEnabled(keyword) == showing) return;
+            if (showing) Skin.EnableKeyword(keyword);
+            else Skin.DisableKeyword(keyword);
+        }
+
+        void HideNeedle(long run)
+        {
+            if (needleSession?.Current.Run != run) return;
+            hovering = null;
+            stroke = null;
+            approach = null;
+            needle?.Clear(run);
+            Parts?.NeedleLight(null,0,null);
+            Parts?.Restore(needleSession.Current);
+            NeedleLighting(needleSession.Current,false);
+        }
+
+        void ReleaseNeedle()
+        {
+            if (needleSession == null) return;
+            needleSession.TransitionRecorded -= ObserveAccess;
+            // Unbind drains pending Ended knots and may itself be deferred from Posed.
+            // Keep the rejecting guard installed until ToolDriver clears it after Drain.
+            HideNeedle(needleSession.Current.Run);
+            needle?.Dispose();
+            needle = null;
+            needleSession = null;
+        }
+
         void ConnectTools()
         {
             // Unbind inside Posed completes after the entire batch. TickTools retries
@@ -212,6 +339,7 @@ namespace Blackheads.Face
             driver.Vacuum.Carrier = key => connected && Nozzle == activeNozzle &&
                 Session.Current.Run == key.Run ? activeNozzle.Carrier(key) : null;
             suction.Bind(this);
+            BindNeedle();
             driver.Posed += Present;
             Session.GroupCommitted -= Committed;
             Session.GroupCommitted += Committed;
@@ -283,6 +411,7 @@ namespace Blackheads.Face
         void DisconnectTools()
         {
             Session.GroupCommitted -= Committed;
+            ReleaseNeedle();
             if (zoneLabel) zoneLabel.transform.parent.gameObject.SetActive(false);
             if (driver)
             {
@@ -319,6 +448,7 @@ namespace Blackheads.Face
                 Nozzle?.Apply(pose,current);
             }
             else suction.Reset();
+            PresentNeedle(pose,current);
             carriers?.Apply(pose);
         }
 
@@ -331,6 +461,7 @@ namespace Blackheads.Face
             Blade?.Clear(run);
             suction.Reset();
             Nozzle?.Clear(run);
+            HideNeedle(run);
             carriers?.Hide(run);
             touching = wire.enabled = false;
             Pressure = 0;
@@ -344,6 +475,7 @@ namespace Blackheads.Face
             if (!driver || !driver.isActiveAndEnabled || !view || !surface)
             {
                 if (Presentation.LastPose.HasValue) Presentation.Hide();
+                ReleaseNeedle();
                 ReleaseNozzle();
                 return;
             }
@@ -380,6 +512,8 @@ namespace Blackheads.Face
             bool pumping = selected && tool == ToolKind.Vacuum;
             suction.Render(active,pumping);
             Nozzle?.Advance(active,pumping,snapshot);
+            RenderNeedle(snapshot,active,selected && tool == ToolKind.VidalNeedle);
+            if (cloth && selected && tool == ToolKind.Tissue) Parts?.Wipe(cloth);
             carriers?.Render(snapshot,active,cloth,Blade);
         }
 

@@ -329,6 +329,8 @@ namespace Blackheads.Face
                         return flights.TryGetValue(key,out var landed) && landed.Seat.At == seat.At
                             ? landed.Evaluate(seat.At) : PartFlight.Rest(site,part,seat);
                     break;
+                case Owner.Strip:
+                    return StripPose(site,part,current);
                 case Owner.Tissue:
                 case Owner.Tray:
                     if (!mounts.TryGetValue(key,out var mount) || mount.CarrierId != part.CarrierId) break;
@@ -337,6 +339,29 @@ namespace Blackheads.Face
                     break;
             }
             return null;
+        }
+
+        Pose? StripPose(SkinSite site,PartState part,Snapshot current)
+        {
+            var sheet = loop.Strip;
+            if (!ReferenceEquals(current,confirmed) || sheet == null || !sheet.Visible ||
+                !mounts.TryGetValue(part.Key,out var seat) || seat.CarrierId != part.CarrierId ||
+                !sheet.TryMount(seat,out var point,out var normal,out var along)) return null;
+
+            // The two sectors share BOTH interfaces until the ledger opens their seam.
+            // Resolve both feet on the bent sheet before choosing one frame for the collar.
+            if (part.Kind == 8 && site.Shape.Groups.Count == 2 && skin.Intact(part.Key))
+            {
+                var other = new PartKey(run,part.Key.Id,1-part.Key.Part);
+                if (!mounts.TryGetValue(other,out var peer) || peer.CarrierId != part.CarrierId ||
+                    !sheet.TryMount(peer,out var q,out var n,out var tangent)) return null;
+                point = (point+q)*.5f;
+                normal = (normal+n).normalized;
+                along = Vector3.ProjectOnPlane(along+tangent,normal).normalized;
+            }
+            var pose = skin.OnStrip(site,part,point,normal,along);
+            if (part.Kind == 10) skin.FitFlake(site,seat,sheet,pose);
+            return pose;
         }
     }
 }

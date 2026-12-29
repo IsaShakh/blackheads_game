@@ -436,7 +436,7 @@ namespace Blackheads.Face
             float thickness = (float)data.thicknessM;
             float f = site.Active ? (float)part.Path : 0;
             float raised = part.Linked ? 1 - (float)site.Pose.Pressure :
-                part.Owner == Owner.Jaws ? 1 : part.Owner == Owner.InFlight ? fold : 0;
+                part.Owner is Owner.Jaws or Owner.Strip ? 1 : part.Owner == Owner.InFlight ? fold : 0;
             float angle = ArcAngle(length*f, (float)data.heightM*raised);
             float phase = (site.Site & 15) * (Mathf.PI / 8);
             int steps = site.LowDetail ? 1 : 2;

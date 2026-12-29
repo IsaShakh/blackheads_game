@@ -177,7 +177,7 @@ namespace Blackheads.Face
         }
 
         // The free corner has its own travel samples, independent of the blade sections.
-        static Vector3 FlakeCenter(Grip[] grips, double travel)
+        internal static Vector3 FlakeCenter(Grip[] grips, double travel)
         {
             Grip before = null, after = null;
             foreach (var g in grips)
@@ -292,6 +292,7 @@ namespace Blackheads.Face
             internal readonly Mesh Mesh;
             internal readonly MeshRenderer Renderer;
             internal PartState State;
+            internal Vector3[] WrappedGrid;
 
             internal Body(LoopView view, Material material, string label)
             {
@@ -463,7 +464,8 @@ namespace Blackheads.Face
             throw new ArgumentException("Unknown skin site.",nameof(site));
         }
 
-        static readonly string[] Contact = { "_Contact","_Axis","_Blade","_Across","_Travel" };
+        static readonly string[] Contact = { "_Contact","_Axis","_Blade","_Across","_Travel",
+            "_StripCenter","_StripAxis","_StripNormal","_StripRows" };
 
         // K7 starts in the untouched pose. Capture the raised F3 triangles once, before
         // exposing this layout to T9. Access changes only light. A shrinking cover stays
@@ -1093,6 +1095,7 @@ namespace Blackheads.Face
         void Build(Body body, SkinSite site, PartState part)
         {
             body.State = part;
+            body.WrappedGrid = null;
             var mesh = body.Mesh;
             mesh.Clear();
             if (site.Kind is 7 or 8)
@@ -1151,7 +1154,12 @@ namespace Blackheads.Face
             var transform = renderer.transform;
             transform.localPosition = site.Position;
             transform.localRotation = site.Rotation;
-            if (!site.Active || part.Linked) return;
+            if (!site.Active) return;
+            if (part.Linked)
+            {
+                if (site.Kind is 1 or 8 or 10) FitUnderStrip(transform,site,part);
+                return;
+            }
 
             // InFlight and Jaws initially use the first free pose. A bound receiver can
             // replace this with its instantaneous head-local pose without spawning a copy.
@@ -1159,7 +1167,13 @@ namespace Blackheads.Face
             {
                 var pose = Receiver(part,current);
                 renderer.enabled = pose.HasValue;
-                if (pose.HasValue) transform.SetLocalPositionAndRotation(pose.Value.position,pose.Value.rotation);
+                if (pose.HasValue)
+                {
+                    transform.SetLocalPositionAndRotation(pose.Value.position,pose.Value.rotation);
+                    if (site.Kind is 1 or 8 or 10)
+                        transform.localScale = part.Owner == Owner.Strip && site.Kind != 10
+                            ? StripScale(site,pose.Value.rotation) : Vector3.one;
+                }
                 return;
             }
             // Once the bridge is gone, the free mesh starts at the lower pole.

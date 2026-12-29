@@ -1,9 +1,10 @@
 """Publish tool masks from the approved rest mesh. Never regenerate the v1 assets.
 
-python -B experiments/nose/face/game/tool_zones.py --stage 5
+python -B experiments/nose/face/game/tool_zones.py --stage 6
+python -B experiments/nose/face/game/tool_zones.py --stage 5 --output Game/Assets/Stage5
 python -B experiments/nose/face/game/tool_zones.py --stage 4 --output Game/Assets/Stage4
 Use game/requirements.txt and Blender 5.2.6 (BLENDER may point to blender.exe).
-Finish with Blackheads.Face.Editor.ToolZoneBake.Stage5 or Build(4, "Assets/Stage4/").
+Finish with Blackheads.Face.Editor.ToolZoneBake.Stage6 or Build(5, "Assets/Stage5/").
 """
 
 import argparse
@@ -37,6 +38,14 @@ controls = {
         ("EyeL", 14, 35, False), ("EyeR", -14, 35, False),
         ("RadixLimit", 0, 33, False), ("GlabellaLimit", 0, 53, False),
     ],
+    "chin": [
+        ("Chin", 0, -57, True),
+        ("ChinL", 4, -57, True), ("ChinR", -4, -57, True),
+        ("LowerLip", 0, -37, False), ("ChinCrease", 0, -46, False),
+        ("ChinUpperLimit", 0, -51, False), ("ChinLowerLimit", 0, -63, False),
+        ("ChinUnder", 0, -68, False),
+        ("ChinLimitL", 16, -57, False), ("ChinLimitR", -16, -57, False),
+    ],
 }
 
 
@@ -68,6 +77,7 @@ def extract(path):
     for zone, lower, upper in [
         ("forehead", [-55, -22, 43], [55, 33, 100]),
         ("glabella", [-22, -22, 20], [22, 33, 67]),
+        ("chin", [-28, -22, -78], [28, 33, -33]),
     ]:
         samples, radius = [], 0
         for obj in scene.objects:
@@ -88,7 +98,9 @@ def extract(path):
                 keep = count == k
                 w = np.linspace(0, 1, k + 1, dtype="f")
                 samples.append((a[keep, None] + w[None, :, None] * (b - a)[keep, None]).reshape(-1, 3))
-        mesh[zone + "_hair"] = np.concatenate(samples)
+        # No coarse hair crosses Face02's chin envelope. An empty tree returns +inf.
+        assert samples or zone == "chin"
+        mesh[zone + "_hair"] = np.concatenate(samples) if samples else np.empty((0, 3))
         mesh[zone + "_radius"] = radius
     np.savez(path, **mesh)
 
@@ -106,12 +118,17 @@ def read_rest():
             return dict(arrays)
 
 
-def visible(scene, face, tri, normal):
+def visible(scene, face, tri, normal, vertical=False):
     """Probe the centre and each corner just inside the face, looking for occluding folds."""
     mid = tri.mean(0)
     points = np.vstack([mid, .95 * tri + .05 * mid])
     x = unit(np.cross([0, 0, 1], normal))
-    for axis in ([0, -1, 0], normal, normal - x, normal + x, normal - np.sqrt(3)*x, normal + np.sqrt(3)*x):
+    axes = [[0, -1, 0], normal, normal - x, normal + x, normal - np.sqrt(3)*x, normal + np.sqrt(3)*x]
+    if vertical:
+        # Probe both sides of the lower turn and the occlusion under the lip.
+        up = unit(np.cross(normal, x))
+        axes.extend((normal - up, normal + up))
+    for axis in axes:
         eye = mid + unit(np.array(axis)) * 116
         for p in points:
             hit = scene.intersectRay_first(np.float32(eye), np.float32(p - eye))
@@ -133,13 +150,17 @@ def extend(mesh, scene, owner, reason, zone, code):
     x, y, z = p.T
     if zone == "forehead":
         region = (x / 42)**4 + ((z - 72) / 16)**4 < 1
-    else:
+    elif zone == "glabella":
         # Face02 brow heads start at |x| ~10 mm. Stay above the steep radix
         # and below the published BrowLimit (z=56). Erode the full envelope below.
         region = (x / 10)**4 + ((z - 44) / 11)**4 < 1
+    else:
+        # In the sagittal section the crease is at -46 mm and the lower
+        # slope reaches cos = .7 near -65 mm. Only the central bulge belongs here.
+        region = (x / 18)**4 + ((z + 55.5) / 9.5)**4 < 1
     candidate = region & (y < 16) & (n[:, 1] < -.7) & (owner == 0) & (reason == 1)
     for i in np.flatnonzero(candidate):
-        candidate[i] = visible(scene, i, tri[i], n[i])
+        candidate[i] = visible(scene, i, tri[i], n[i], vertical=zone == "chin")
 
     # The distance to the nearest obstacle is 1-Lipschitz. Subtract the entire
     # triangle radius, including on the far side of the projected tool contour.
@@ -153,8 +174,8 @@ def extend(mesh, scene, owner, reason, zone, code):
             eye = Tree(mesh["eye_v" + side], mesh["eye_t" + side]).query(p[ids])[0] - extent
             clearance = np.minimum(clearance, eye)
             print("Globe", side, "minimum over all candidates", eye.min(), "mm")
-        # All previously excluded triangles outside the new mask keep their reason.
-    else:
+    # Since stage 5 all excluded triangles outside the new mask keep their reason.
+    if zone == "forehead":
         reason[ids] = 2
     safe = ids[clearance >= guard]
     reason[safe] = 0
@@ -168,9 +189,10 @@ def extend(mesh, scene, owner, reason, zone, code):
     corners_uv = np.column_stack((t[safe].ravel(), mesh["uv"][safe].reshape(-1, 2)))
     assert len(np.unique(corners_uv, axis=0)) == len(np.unique(t[safe]))
     corners = tri[safe].reshape(-1, 3)
+    hair_gap = (hair - extent)[clearance >= guard].min()
     print(zone, len(ids), "visible candidates,", len(safe), "faces, min clearance", clearance[clearance >= guard].min(),
-          "mm, min hair clearance", (hair - extent)[clearance >= guard].min(),
-          "mm, bounds XYZ (Unity mm)", corners.min(0)[[0, 2, 1]], corners.max(0)[[0, 2, 1]])
+          "mm, min hair clearance", f"{hair_gap} mm" if np.isfinite(hair_gap) else "no strands in envelope",
+          "bounds XYZ (Unity mm)", corners.min(0)[[0, 2, 1]], corners.max(0)[[0, 2, 1]])
 
 
 def write_maps(uv, previous, owner, stage):
@@ -208,12 +230,12 @@ def write_maps(uv, previous, owner, stage):
 
 
 def build_zones(stage: int, destination=output) -> None:
-    if stage not in (4, 5):
-        raise ValueError("Expected stage 4 (forehead) or 5 (glabella)")
+    if stage not in (4, 5, 6):
+        raise ValueError("Expected stage 4 (forehead), 5 (glabella) or 6 (chin)")
     if destination.resolve() in (variant, root / "export", root / "maps"):
         raise ValueError("Refusing to overwrite v1")
-    if stage == 4 and (destination / "glabella.png").exists():
-        raise ValueError("Use --output with a separate directory to reproduce stage 4")
+    if any((destination / (name + ".png")).exists() for name in list(controls)[stage-3:]):
+        raise ValueError(f"Use --output with a separate directory to reproduce stage {stage}")
     if not __debug__:
         raise RuntimeError("Run with geometry validation enabled")
     for folder, names in [
@@ -249,6 +271,8 @@ def build_zones(stage: int, destination=output) -> None:
         anchors = (json.dumps(source, indent=2) + "\n").encode()
         if code == 4:
             assert hashlib.sha256(anchors).hexdigest() == "74a4392785471a3960f27b90fc8c0806729bb24e429bde4a3adb643a169a6689"
+        if code == 5:
+            assert hashlib.sha256(anchors).hexdigest() == "e2cbe0b2a5aa077319b01a8943ca8a83b44cc18ea907475bd8c306c9408d5e05"
         if code == stage:
             break
     files = write_maps(mesh["uv"], previous, owner, stage)
@@ -275,7 +299,7 @@ else:
 
     if __name__ == "__main__":
         parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument("--stage", type=int, required=True, choices=[4, 5])
+        parser.add_argument("--stage", type=int, required=True, choices=[4, 5, 6])
         parser.add_argument("--output", type=Path, default=output)
         args = parser.parse_args()
         build_zones(args.stage, args.output)

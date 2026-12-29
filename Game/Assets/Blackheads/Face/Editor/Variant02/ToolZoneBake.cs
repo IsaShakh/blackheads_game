@@ -19,12 +19,15 @@ namespace Blackheads.Face.Editor
         const string RestHash = "33ad4f602243235a1af35be6fa5ff854b6935e0ec9e688549e1f808a4c612e59";
         const string Stage4Source = "74a4392785471a3960f27b90fc8c0806729bb24e429bde4a3adb643a169a6689";
         const string Stage4Support = "343746bdd4dbf772dab61fa7981ff2bdb45d651f77d3720f04fad50d34637ead";
-        const string SourceHash = "e2cbe0b2a5aa077319b01a8943ca8a83b44cc18ea907475bd8c306c9408d5e05";
-        internal const string SupportHash = "aed0adee6eee6ebe503027ebe5863ae8bf2bc452c73c3698428daeefcdc49377";
-        static readonly string[] Ids = { "nose", "left-cheek", "right-cheek", "forehead", "glabella" };
+        const string Stage5Source = "e2cbe0b2a5aa077319b01a8943ca8a83b44cc18ea907475bd8c306c9408d5e05";
+        const string Stage5Support = "aed0adee6eee6ebe503027ebe5863ae8bf2bc452c73c3698428daeefcdc49377";
+        const string SourceHash = "92630e33ea93e23b0f416918bcd634eda2a2736f50621dc6b2a52c25654541ce";
+        internal const string SupportHash = "152c36e3968e8361df3938754af84a49f2117aba3ba2fcd2842365d6b608ec9a";
+        static readonly string[] Ids = { "nose", "left-cheek", "right-cheek", "forehead", "glabella", "chin" };
 
         public static void Stage4() => Build(4);
         public static void Stage5() => Build(5);
+        public static void Stage6() => Build(6);
 
         public static void Build(int stage) => Bake(stage, Folder, true);
 
@@ -46,7 +49,13 @@ namespace Blackheads.Face.Editor
 
         static void Bake(int stage, string folder, bool publish)
         {
-            if (stage is not (4 or 5)) throw new ArgumentOutOfRangeException(nameof(stage));
+            var (expectedSource, expectedSupport) = stage switch
+            {
+                4 => (Stage4Source, Stage4Support),
+                5 => (Stage5Source, Stage5Support),
+                6 => (SourceHash, SupportHash),
+                _ => throw new ArgumentOutOfRangeException(nameof(stage))
+            };
             var ids = Ids.Take(stage).ToArray();
             var model = FaceSetup.Load<GameObject>("Face02.fbx").transform;
             var head = model.Find("Face02");
@@ -61,7 +70,7 @@ namespace Blackheads.Face.Editor
             var bytes = File.ReadAllBytes(folder + "Anchors.json");
             using var sha = SHA256.Create();
             string digest = BitConverter.ToString(sha.ComputeHash(bytes)).Replace("-", "").ToLowerInvariant();
-            Require(digest == (stage == 4 ? Stage4Source : SourceHash), $"Stale stage {stage} anchors or versions");
+            Require(digest == expectedSource, $"Stale stage {stage} anchors or versions");
             var source = JsonUtility.FromJson<Variant02Check.Source>(Encoding.UTF8.GetString(bytes));
             var gates = File.ReadAllBytes(folder + "Eligibility.bytes");
             Require(gates.Length == 2 * 208652, "Expected two eligibility bytes per triangle");
@@ -88,7 +97,7 @@ namespace Blackheads.Face.Editor
                 var support = SurfacePackage.Encode(header, gates, Twins(mesh), planes);
                 var opened = SurfacePackage.TryOpen(mesh, header, support, gates, out var package);
                 Require(opened.Valid, $"K6 {opened.Reason} at triangle {opened.Triangle}");
-                Require(package.SupportHash == (stage == 4 ? Stage4Support : SupportHash),
+                Require(package.SupportHash == expectedSupport,
                     $"Stale stage {stage} gates, masks or support");
                 for (int i = 3; i < stage; i++)
                     CheckSweeps(rest, package, table.zones[i].controlPoints, gates, ids[i]);

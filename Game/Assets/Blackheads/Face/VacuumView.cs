@@ -90,25 +90,23 @@ namespace Blackheads.Face
         public void Apply(in ToolPose pose,in Snapshot current)
         {
             if (disposed || pose.Tool != ToolCode.Vacuum || pose.Run != run || current.Run != run) return;
-            if (!Read(pose,out frame))
-            {
-                Clear(run);
-                return;
-            }
+            bool valid = Read(pose,out frame);
             var log = loop.Session.Transitions;
             while (read < log.Count && log[read].At <= pose.At + 1e-9)
             {
                 var item = log[read++];
                 // Direct collection has the same timestamp as Detached, even
                 // with Completed between them. Never depend on Sampled.
-                if (item.Event != EventKind.Collected || item.After != Owner.Reservoir ||
+                if (!valid || item.Event != EventKind.Collected || item.After != Owner.Reservoir ||
                     item.Key.Run != run || loop.Parts == null || pose.At-item.At >= Covered) continue;
                 if (pose.Key is PartKey key && key.Equals(item.Key))
                     moving[item.Key] = Start(item,pose,frame);
                 else if (previous is ToolPose prior && prior.Key is PartKey old && old.Equals(item.Key))
                     moving[item.Key] = Start(item,prior,Basis(prior));
             }
-            previous = pose;
+            // A break can precede another contact in the same driver flush.
+            if (valid) previous = pose;
+            else ReleaseContact();
         }
 
         static Pose Basis(in ToolPose pose) => new(pose.Center,
@@ -134,11 +132,12 @@ namespace Blackheads.Face
         internal void Advance(double active,bool selected,Snapshot current)
         {
             if (disposed) return;
-            if (!selected || current.Run != run || previous == null)
+            if (!selected || current.Run != run)
             {
                 Clear(run);
                 return;
             }
+            if (previous == null) return;
             this.active = active;
             window.Renderer.transform.SetLocalPositionAndRotation(frame.position,frame.rotation);
             float mask = previous.Value.Factors[5];
@@ -264,9 +263,14 @@ namespace Blackheads.Face
         public void Clear(long run)
         {
             if (disposed || run != this.run) return;
+            read = loop.Session.Transitions.Count;
+            ReleaseContact();
+        }
+
+        void ReleaseContact()
+        {
             previous = null;
             moving.Clear();
-            read = loop.Session.Transitions.Count;
             Show(false);
         }
 

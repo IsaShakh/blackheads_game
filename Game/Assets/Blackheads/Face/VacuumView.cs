@@ -315,6 +315,7 @@ namespace Blackheads.Face
 
         sealed class Wall
         {
+            const int Shoulder = 3;
             readonly Mesh mesh;
             readonly Vector3[] vertices;
             readonly Vector2[] skirt;
@@ -328,11 +329,14 @@ namespace Blackheads.Face
                 {
                     mesh.MarkDynamic();
                     vertices = mesh.vertices;
-                    skirt = new Vector2[rings];
-                    for (int j = 0; j < rings; ++j)
+                    // The first bend rings have a different Z at each angle.
+                    skirt = new Vector2[(rings+Shoulder)*Sides];
+                    for (int j = 0; j < rings+Shoulder; ++j)
                     {
-                        var p = vertices[j*Sides];
-                        skirt[j] = new Vector2(Mathf.InverseLerp(Radius,.0034f,p.x),p.z);
+                        float radius = vertices[Mathf.Min(j,rings-1)*Sides].x;
+                        float weight = Mathf.InverseLerp(Radius,.0034f,radius);
+                        for (int k = j*Sides; k < (j+1)*Sides; k++)
+                            skirt[k] = new Vector2(weight,vertices[k].z);
                     }
                 }
                 Material = new Material(shader) { renderQueue = queue };
@@ -358,18 +362,21 @@ namespace Blackheads.Face
                     int bit = i/4;
                     float seat = Mathf.SmoothStep((mask>>bit)&1,(mask>>((bit+1)%24))&1,(i%4)*.25f);
                     var slope = slopes[i];
-                    for (int j = 0; j < skirt.Length; j++)
+                    for (int j = 0; j < skirt.Length; j += Sides)
                     {
-                        var ring = skirt[j];
+                        var ring = skirt[j+i];
                         float h = Mathf.Lerp(slope.x,slope.y,ring.x);
                         // Keep a visible air gap over a rising, unsupported
                         // slope. On supported arcs allow for skin tessellation.
                         float z = Mathf.Lerp(Mathf.Max(0,h)+.000125f,h+.00003f,seat);
-                        // Recess into the straight throat before flexing the
-                        // 0.4 mm lip. Preserve XY and the fixed 1.4 mm section.
-                        float recess = Mathf.Clamp(h,0,.00091f);
+                        // Keep 0.09 mm of straight wall. On a steep wing the
+                        // excess lifts the shoulder, tapering over three rings.
+                        const float limit = .00131f;
+                        float recess = Mathf.Clamp(h,0,limit);
                         float shift = recess+Mathf.Clamp(z-recess,-.0004f,.0004f);
-                        vertices[j*Sides+i].z = ring.y + shift*(1-ring.y/.0014f);
+                        float rise = Mathf.Max(0,shift-limit);
+                        float taper = Mathf.Clamp01((skirt.Length-j)/(float)(Shoulder*Sides));
+                        vertices[j+i].z = ring.y + (shift-rise)*Mathf.Max(0,1-ring.y/.0014f) + rise*taper;
                     }
                 }
                 mesh.SetVertices(vertices);

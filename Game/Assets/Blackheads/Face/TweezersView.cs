@@ -17,7 +17,7 @@ namespace Blackheads.Face
         ToolPose last;
         double released;
         long run;
-        bool dirty, retracting, disposed;
+        bool dirty, retracting, carrying, disposed;
 
         internal Vector3 Left { get; private set; }
         internal Vector3 Right { get; private set; }
@@ -56,6 +56,7 @@ namespace Blackheads.Face
             var edge = pose.Tangent*(.5f*pose.Factors[3]);
             if (!((pose.Center-edge-pose.Points[0]).sqrMagnitude < 1e-14f) ||
                 !((pose.Center+edge-pose.Points[1]).sqrMagnitude < 1e-14f)) return;
+            carrying = !part.Linked;
             last = pose;
             retracting = false;
             dirty = true;
@@ -79,7 +80,11 @@ namespace Blackheads.Face
                 if (t >= .24f) { Clear(run); return; }
                 float open = Mathf.SmoothStep(0,1,t/.055f);
                 float rise = Mathf.Clamp01(t/.24f);
-                var retreat = rise*rise*rise*(.013f*n-.016f*down);
+                // A just-released body rises out of the rim before it turns.
+                // Withdraw along the tangent first so the shoulder clears its arc.
+                // A slip leaves the body in the pore and keeps the slower retreat.
+                float back = carrying ? rise*rise : rise*rise*rise;
+                var retreat = .013f*rise*rise*rise*n-.016f*back*down;
                 var spread = .000060f*last.Factors[0]*open*side;
                 centre += retreat;
                 Left += retreat-spread;

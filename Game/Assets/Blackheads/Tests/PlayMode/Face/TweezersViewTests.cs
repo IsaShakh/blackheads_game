@@ -238,6 +238,17 @@ namespace Blackheads.Tests
             var seat = loop.Session.ScheduledLandings.Single();
             Assert.AreEqual(at+14d/60,seat.At,1e-8);
             Assert.Less(Vector3.Distance(from,body.Renderer.transform.localPosition),.000002f);
+            // The higher release arc must clear the whole neck, not just
+            // the two inside faces. Check a separating axis on the real meshes.
+            Show(at+4d/60);
+            var steel = Branches;
+            Assert.AreEqual(2,steel.Length);
+            var axis = Vector3.Cross(Site.Normal,Site.Right);
+            float Height(Transform tr,Vector3 v) =>
+                Vector3.Dot(loop.transform.InverseTransformPoint(tr.TransformPoint(v)),axis);
+            float near = body.Mesh.vertices.Min(v => Height(body.Renderer.transform,v));
+            foreach (var arm in steel)
+                Assert.Less(arm.GetComponent<MeshFilter>().sharedMesh.vertices.Max(v => Height(arm.transform,v)),near);
             foreach (int i in new[]{6,7,8,9})
             {
                 Show(at+i/60d);

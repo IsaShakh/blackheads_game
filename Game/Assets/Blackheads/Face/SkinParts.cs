@@ -1084,7 +1084,9 @@ namespace Blackheads.Face
                     body = new Body(loop,site.Kind == 10 ? flake : site.Kind is 2 or 3 && wet ? wet : material,$"Skin {key.Run}/{key.Id}/{key.Part}");
                     bodies.Add(key,body);
                 }
-                if (rebuild || part.Kind == 10 && part.Owner == Owner.InFlight) Build(body,site,part);
+                // Start a linked bend from the original form on every pose, including tool changes.
+                if (rebuild || part.Linked && body.WrappedGrid != null ||
+                    part.Kind == 10 && part.Owner == Owner.InFlight) Build(body,site,part);
                 else body.State = part;
                 Place(body,site,current);
             }

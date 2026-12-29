@@ -343,6 +343,7 @@ namespace Blackheads.Face
                 HideStrip();
                 return;
             }
+            Parts?.CaptureCorners(sheet,current);
             stripPose = pose;
             placed = sheet;
             stripDirty = true;

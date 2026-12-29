@@ -12,6 +12,25 @@ namespace Blackheads.Face
         readonly List<(Vector3 point,float height)> stripRelief = new();
         ToolPose? stripContact;
         Vector3[] stripGrid;
+        int cornerSheet;
+        readonly Dictionary<PartKey,Vector3> corners = new();
+
+        // T7 locates a flake once, at placement. A previous tool may already
+        // have lifted it. Keep that point fixed while its path on this sheet grows.
+        internal void CaptureCorners(StripSheet sheet,Snapshot current)
+        {
+            if (sheet == null || sheet.Id == cornerSheet) return;
+            corners.Clear();
+            cornerSheet = sheet.Id;
+            for (int i=0;i<current.Parts.Count;i++)
+            {
+                var part = current.Parts[i];
+                if (part.Kind != 10 || !part.Linked) continue;
+                var site = active[part.Key.Id];
+                var section = BladeProfile(part,site.Shape,default);
+                corners.Add(part.Key,site.Position+section.CenterOffsetM);
+            }
+        }
 
         internal bool Intact(PartKey key) => !splits.Contains(new PartKey(key.Run,key.Id,0));
 
@@ -31,8 +50,7 @@ namespace Blackheads.Face
                     !(part.Linked || part.Owner == Owner.Strip && part.CarrierId == sheet.Id)) continue;
                 var site = active[part.Key.Id];
                 var point = site.Position;
-                if (part.Kind == 10)
-                    point += catalog.Sample(10,0,site.Rotation).CenterOffsetM;
+                if (part.Kind == 10 && !corners.TryGetValue(part.Key,out point)) continue;
                 if (!UnderSheet(pose,point,out _,out float d)) continue;
                 float weight = 1-PoreMotion.Ease(.00017f,.00060f,Mathf.Abs(d));
                 if (weight <= 0) continue;
@@ -117,8 +135,7 @@ namespace Blackheads.Face
             if (stripContact is not ToolPose pose || pose.Run != part.Key.Run ||
                 loop.Strip?.Visible != true) return;
             var point = site.Position;
-            if (part.Kind == 10)
-                point += catalog.Sample(10,0,site.Rotation).CenterOffsetM;
+            if (part.Kind == 10 && !corners.TryGetValue(part.Key,out point)) return;
             if (part.Kind == 8 && !Intact(part.Key))
                 point += site.Right*((part.Key.Part-.5f)*.00036f);
             if (!UnderSheet(pose,point,out var uv,out float d) || d>=.00060f) return;
@@ -141,11 +158,34 @@ namespace Blackheads.Face
                 var contact = OnStrip(site,part,sample,n,tangent);
                 var rotation = Quaternion.Slerp(site.Rotation,contact.rotation,bend);
                 float release = fold*PoreMotion.Ease(.88f,1,weight);
+                if (part.LimitPending && part.Kind != 1) release = 0;
                 tr.SetLocalPositionAndRotation(Vector3.Lerp(site.Position,contact.position,release),rotation);
                 if (part.Kind != 10)
                     dim = Vector3.Lerp(dim,StripScale(site,contact.rotation),bend);
             }
             tr.localScale = dim;
+            if (part.Kind == 1 && tr.localPosition != site.Position)
+                KeepRoot(bodies[part.Key],site,tr);
+        }
+
+        // Even a full path can still belong to the skin on an exact cancel.
+        // Let the exposed end follow the fold, but keep the tapered root in
+        // the opening until the snapshot actually assigns the mount.
+        void KeepRoot(Body body,SkinSite site,Transform tr)
+        {
+            var mesh = body.Mesh;
+            mesh.GetVertices(vertices);
+            var offset = tr.InverseTransformPoint(loop.transform.TransformPoint(site.Position));
+            float depth = (float)site.Shape.DepthMeters;
+            for (int i=0;i<vertices.Count;i++)
+            {
+                var v = vertices[i];
+                float free = PoreMotion.Ease(.1f,.72f,v.z/depth);
+                vertices[i] = v+offset*(1-free);
+            }
+            mesh.SetVertices(vertices);
+            mesh.RecalculateNormals();
+            body.WrappedGrid = stripGrid;
         }
 
         // A rigid tangent at the lifted corner would send the far edge through

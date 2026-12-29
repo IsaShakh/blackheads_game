@@ -89,7 +89,7 @@ namespace Blackheads.Tests
             return hit;
         }
 
-        Placement Site(int id,float x,float y,int kind=1,double hardness=.5,bool intact=false)
+        Placement Site(int id,float x,float y,int kind=1,double hardness=.5,bool intact=false,float radius=0)
         {
             var hit = Hit(x,y);
             var p = loop.transform.InverseTransformPoint(hit.point);
@@ -112,7 +112,7 @@ namespace Blackheads.Tests
             if (intact)
                 shape = Shape.Bundle(shape.LengthsM.ToArray(),catalog[8].visibleM,shape.SeamSlackM,
                     shape.Groups.Select(g => new StrandGroup(g.Share,g.DepthM,g.Threshold,.3,g.Indices.ToArray())).ToArray());
-            return new Placement(id,Zone,anchor,id,(float)catalog[kind].radiusM,loop.Layout.Support.SupportHash,
+            return new Placement(id,Zone,anchor,id,radius>0 ? radius : (float)catalog[kind].radiusM,loop.Layout.Support.SupportHash,
                 shape,route);
         }
 
@@ -373,8 +373,14 @@ namespace Blackheads.Tests
                 Assert.AreEqual(1,Visible.Count(b => b.State.Linked));
                 Assert.AreEqual(1,Visible.Count(b => b.State.Owner == Owner.Strip));
                 Touch(Phase.Ended,2.16,start+Delta(22.36f));
-                Grab(2.3);
-                Touch(Phase.Moved,2.86,start+Delta(12));
+                int id = Sheet.Id;
+                Inspect(2.3,-1);
+                Inspect(3.2,1);
+                Assert.AreEqual(id,Sheet.Id);
+                Assert.AreEqual((0,1),(Now.Score,Now.CollectedCount));
+                router.SetMode(GestureMode.Tool);
+                Grab(4.1);
+                Touch(Phase.Moved,4.66,start+Delta(12));
             }
             Assert.AreEqual((1,2),(Now.Score,Now.CollectedCount),State);
             var pair = Visible.OrderBy(b => b.State.Key.Part).ToArray();
@@ -411,6 +417,20 @@ namespace Blackheads.Tests
                 CollectionAssert.AreEqual(surface,loop.Parts.Surface.vertices);
             }
             else Assert.AreEqual(p.Key,Visible.Single().State.Key);
+            if (sign < 0)
+            {
+                Assert.IsTrue(Sheet.Back);
+                Touch(Phase.Ended,2.34,start+Delta(26));
+                along = -along;
+                Touch(Phase.Began,2.5,Pixel(center));
+                Touch(Phase.Ended,2.6,Pixel(center+along*.001f));
+                Show(3.5);
+                Grab(3.6);
+                Touch(Phase.Moved,4.7,start+Delta(23.43f));
+                Assert.AreEqual(Owner.Strip,Now.Parts.Single().Owner,State);
+                Assert.AreEqual(1,Now.Score);
+                Assert.AreEqual(1,Now.Mounts.Count);
+            }
         }
 
         [Test]
@@ -569,6 +589,113 @@ namespace Blackheads.Tests
             Assert.AreEqual(1,Now.Score);
             Assert.AreEqual(1,Now.Mounts.Count);
             Assert.AreEqual(1,loop.Session.Transitions.Count(t => t.Event == EventKind.Detached));
+        }
+
+        [TestCase(30)]
+        [TestCase(60)]
+        public void ChangingToVacuumKeepsTheThirdTargetStill(int fps)
+        {
+            Zone = "chin";
+            // The vacuum receiver needs room for the entire released plug (T5).
+            Open(0,-57,Site(4,-4.5f,-56),Site(7,-2.95f,-58,hardness:1,radius:.0013f),Site(9,4,-56));
+            Place();
+            Grab(1.1);
+            for (int i=1;i<=fps*7/5;i++)
+                Touch(Phase.Moved,1.1+i/(double)fps,start+Delta(21.3f*i/fps));
+            Touch(Phase.Ended,2.52,start+Delta(29.82f));
+            PartState Read(int id) => Now.Parts.Single(p => p.Key.Id == id);
+            var held = Read(7);
+            Assert.That(held.Path,Is.InRange(.87,.9),State);
+            Assert.AreEqual(Owner.Strip,Read(4).Owner);
+            Assert.Zero(Read(9).Path);
+            router.SelectTool(ToolKind.Vacuum);
+            Show(2.6);
+            Assert.AreEqual(held.Path,Read(7).Path);
+            Assert.IsEmpty(Sheets);
+            Assert.AreEqual(1,Now.Score);
+            var tip = Pixel(loop.transform.InverseTransformPoint(Hit(-3,-57).point));
+            Touch(Phase.Began,2.7,tip);
+            Assert.AreEqual(7,driver.LastPose.Value.Key?.Id);
+            Assert.Greater(driver.Vacuum.Current.Applied,0);
+            Show(5);
+            Assert.AreEqual(Owner.Reservoir,Read(7).Owner,State);
+            Assert.AreEqual(Owner.Strip,Read(4).Owner);
+            Assert.Zero(Read(9).Path);
+            Assert.AreEqual((2,2),(Now.Score,Now.CollectedCount));
+            Assert.AreEqual(2,loop.Session.Transitions.Count(t => t.Event == EventKind.Detached));
+        }
+
+        [Test]
+        public void ExactExitCancellationStaysInTheOpening()
+        {
+            Chin();
+            Place();
+            Grab(1.1);
+            Touch(Phase.Moved,2.5,start+Delta(29.82f));
+            var at = loop.Session.Transitions.First(t => t.Event == EventKind.Detached).At;
+            Touch(Phase.Ended,2.52,start+Delta(29.82f));
+            Chin();
+            Place();
+            Grab(1.1);
+            var p = start+Delta((float)((at-1.1)*21.3));
+            router.Handle(1,Phase.Moved,p,at);
+            router.Handle(1,Phase.Canceled,p,at);
+            Show(at+.1);
+            var pending = Now.Parts.Single(o => o.Key.Id == 4);
+            Assert.IsTrue(pending.LimitPending,at+" "+State);
+            Assert.IsTrue(pending.Linked);
+            Assert.IsEmpty(Now.Mounts);
+            Assert.Zero(Now.Score);
+            var body = Visible.Single(o => o.State.Key.Equals(pending.Key));
+            var site = loop.Site(4);
+            var tr = body.Renderer.transform;
+            var offsets = body.Mesh.vertices.Select(v =>
+                loop.transform.InverseTransformPoint(tr.TransformPoint(v))-site.Position).ToArray();
+            float min = offsets.Min(v => Vector3.Dot(v,site.Normal));
+            float near = offsets.Min(v => v.magnitude);
+            TestContext.WriteLine($"Exact {at:R} nearest {near*1000:R}, min height {min*1000:R} mm, {State}");
+            Assert.Less(min,.00003f);
+            Assert.Less(near,.00008f);
+            var mesh = body.Mesh.vertices;
+            Show(at+.2);
+            CollectionAssert.AreEqual(mesh,body.Mesh.vertices);
+            router.SelectTool(ToolKind.Vacuum);
+            Show(at+.3);
+            Assert.IsEmpty(Sheets);
+            Assert.Zero(Now.Score);
+            Assert.AreEqual(site.Position,tr.localPosition);
+        }
+
+        [Test]
+        public void NewSheetFindsThePreviouslyRaisedCorner()
+        {
+            Zone = "chin";
+            Open(0,-57,Site(4,-2,-57,10));
+            Place();
+            Grab(1.1);
+            Touch(Phase.Moved,1.9,start+Delta(17.04f));
+            Touch(Phase.Canceled,1.91,start+Delta(17.04f));
+            router.SelectTool(ToolKind.Vacuum);
+            Show(2);
+            var part = Now.Parts.Single();
+            Assert.That(part.Path,Is.InRange(.75,.95),State);
+            var site = loop.Site(4);
+            var point = site.Position+loop.Parts.BladeProfile(part,site.Shape,along).CenterOffsetM;
+            var old = site.Position+catalog.Sample(10,0,site.Rotation).CenterOffsetM;
+            Assert.Greater(Vector3.Distance(old,point),.00004f);
+            router.SelectTool(ToolKind.Strip);
+            router.SetMode(GestureMode.Tool);
+            Touch(Phase.Began,2.1,Pixel(center));
+            Touch(Phase.Ended,2.2,Pixel(center+along*.001f));
+            Show(3.1);
+            Grab(3.2);
+            Touch(Phase.Moved,3.55,start+Delta(7.455f));
+            TestContext.WriteLine($"Raised corner {Vector3.Distance(point,old)*1000:R} mm, relief {loop.Parts.StripLift(point)*1000:R} mm, old {loop.Parts.StripLift(old)*1000:R} mm, {State}");
+            Assert.Greater(loop.Parts.StripLift(point),.00016f,State);
+            Assert.Greater(loop.Parts.StripLift(point),loop.Parts.StripLift(old));
+            Touch(Phase.Moved,4,start+Delta(17.04f));
+            Assert.AreEqual(Owner.Strip,Now.Parts.Single().Owner,State);
+            Assert.AreEqual(1,Now.Score);
         }
 
         [Test]

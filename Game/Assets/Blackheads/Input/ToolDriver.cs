@@ -25,6 +25,7 @@ namespace Blackheads.Gestures
         TissueStroke tissue;
         SpatulaStroke blade;
         public TweezersInput Tweezers { get; private set; }
+        public StripInput Strip { get; private set; }
         public VacuumInput Vacuum { get; private set; }
         AudioSource slide;
         float slideForce;
@@ -86,6 +87,8 @@ namespace Blackheads.Gestures
             SetHandler(ToolCode.Vacuum,Vacuum);
             Tweezers = new TweezersInput(input, character, rest, camera, support);
             SetHandler(ToolCode.Tweezers, Tweezers);
+            Strip = new StripInput(input,character,rest,camera,support,this);
+            SetHandler(ToolCode.Strip,Strip);
             SetHandler(ToolCode.VidalNeedle,new VidalNeedleInput(input,rest,camera,this));
             loop.AudioStopped += SilenceBlade;
             loop.AudioStopped += SilenceTissue;
@@ -146,6 +149,9 @@ namespace Blackheads.Gestures
 
         internal void Record(string kind, double at, TouchSample touch = default, string zone = null)
         {
+            if (kind=="tool" && input.Router.SelectedTool!=ToolKind.Strip)
+                Strip?.Dismiss(at,!advancing && path.Pending.Count==0);
+            if (kind=="zone") Strip?.ZoneChanged();
             if (kind == "touch" && touch.Phase == Phase.Began && !touch.Ui)
                 PreparePointer(input.Router.SelectedTool, touch.Id);
             if (input && cameraView && head)
@@ -156,6 +162,7 @@ namespace Blackheads.Gestures
         {
             if (fixedCorrection || path.Active || probe) return;
             bool raised = kind == ToolKind.Loop && handlers[ToolCode.Loop] is LoopContact ||
+                kind == ToolKind.Strip && handlers[ToolCode.Strip] is StripInput ||
                 kind == ToolKind.Tweezers && handlers[ToolCode.Tweezers] is TweezersInput ||
                 kind == ToolKind.VidalNeedle && handlers[ToolCode.VidalNeedle] is VidalNeedleInput;
             offset = id >= 0 && raised && input.Router.Mode == GestureMode.Tool
@@ -191,6 +198,12 @@ namespace Blackheads.Gestures
         }
         internal void Cancel(double at) => path.Cancel(at);
         internal void Drain() => AdvanceTo(Math.Max(Now, input.Router.ContactTime));
+
+        internal void DrainStrip()
+        {
+            if (Strip!=null && (Strip.Sheet!=null || path.Pending.Exists(k=>k.Tool==ToolCode.Strip)))
+                Drain();
+        }
 
         // End at the last confirmed sample, not the arrival time of a broken recording.
         public void HistoryLost(double at)
@@ -293,6 +306,15 @@ namespace Blackheads.Gestures
                 Commit(at, cancel);
             }
             queue.RemoveRange(0, index);
+            // Grip and movement often precede this update's watermark by a few ms.
+            // Allow one 30 Hz sample plus jitter on a faster display. No motion
+            // or extra force is integrated during this short lookahead.
+            if (queue.Count==0 && held is Knot tail && tail.Phase is Phase.Began or Phase.Moved &&
+                handlers[tail.Tool] is StripInput && Strip.Sheet?.Held==true && activeSeconds-through<.05)
+            {
+                path.HoldThrough(through);
+                return;
+            }
             if (queue.Count > 0 && held is Knot pinch && handlers[pinch.Tool] is TweezersInput)
             {
                 travelStart ??= pinch;
@@ -303,8 +325,9 @@ namespace Blackheads.Gestures
                 path.HoldThrough(through);
                 return;
             }
-            if (queue.Count > 0 && held is Knot stroke && stroke.Tool == ToolCode.Tissue &&
-                handlers[stroke.Tool] == tissue && (queue[0].HasTravel || queue[0].Phase == Phase.Ended) &&
+            if (queue.Count > 0 && held is Knot stroke &&
+                (handlers[stroke.Tool] is StripInput || stroke.Tool == ToolCode.Tissue && handlers[stroke.Tool] == tissue) &&
+                (queue[0].HasTravel || queue[0].Phase == Phase.Ended) &&
                 stroke.Points[0] != queue[0].Points[0] && activeSeconds > through &&
                 !SameStamp(activeSeconds, through) && !SameStamp(activeSeconds, queue[0].At))
             {
@@ -313,7 +336,8 @@ namespace Blackheads.Gestures
                 var point = Vector2.Lerp(stroke.Points[0], end.Points[0], t);
                 var pixel = Vector2.Lerp(stroke.Contacts[0].Px, end.Contacts[0].Px, t);
                 var touch = new TouchSample(stroke.Contacts[0].Id, Phase.Moved, pixel, activeSeconds);
-                double measured = tissue.LastSample + (end.MeasuredAt - tissue.LastSample) * t;
+                double measured = stroke.Tool==ToolCode.Strip ? activeSeconds :
+                    tissue.LastSample + (end.MeasuredAt - tissue.LastSample) * t;
                 Process(new Knot(stroke.Tool, stroke.View, new[] { touch }, new[] { point }, activeSeconds,
                     Phase.Moved, measuredAt:measured), preview:true);
                 Commit(activeSeconds, false);
@@ -479,8 +503,9 @@ namespace Blackheads.Gestures
             {
                 held = null;
                 loads.Clear();
-                poses.Add(new ToolPose(Current.Run, knot.At, knot.Tool, null, default, default, default,
-                    null, null, 0, 0, false));
+                if (handlers[knot.Tool] is not StripInput)
+                    poses.Add(new ToolPose(Current.Run, knot.At, knot.Tool, null, default, default, default,
+                        null, null, 0, 0, false));
             }
             else
             {
@@ -500,7 +525,9 @@ namespace Blackheads.Gestures
             int transitions = loop.Transitions.Count;
             tissue?.Submit(TissueCarrier, closed ? through : -1);
             blade?.Submit(at, closed ? through : -1);
+            Strip?.Submit(through,at);
             if (!probe) loop.Timeline.Flush(at, cancel ? at : null);
+            Strip?.Committed(at,cancel,poses);
             Tweezers?.Committed(poses);
             tissue?.Publish(poses, mounted);
             blade?.Publish(poses, transitions);
@@ -631,6 +658,7 @@ namespace Blackheads.Gestures
             blade = null;
             Tweezers?.Disconnect();
             Tweezers = null;
+            Strip = null;
             BladeProfile = null;
             BladeCarrier = null;
             NeedleClear = null;

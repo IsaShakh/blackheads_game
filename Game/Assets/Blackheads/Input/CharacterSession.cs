@@ -54,6 +54,9 @@ namespace Blackheads.Gestures
         public string ControlPointsVersion { get; }
         public IReadOnlyList<Zone> Zones { get; }
         public string ActiveZoneId { get; private set; }
+        // Material coordinates survive a camera rebind, but never a new run.
+        internal StripSheet Sheet;
+        internal int StripSequence;
         public bool IsComplete => Loop == null || Loop.IsComplete;
 
         internal CharacterSession(NoseLayout layout, GestureRouter router, Zone[] zones, string meshVersion,
@@ -108,6 +111,9 @@ namespace Blackheads.Gestures
             if (zoneId == null || !zonesById.ContainsKey(zoneId)) return false;
             if (zoneId == ActiveZoneId) return true;
             router.Cancel();
+            // The queued prefix, including the cancellation boundary, still
+            // belongs to the old skin patch and its camera.
+            router.Driver?.DrainStrip();
             ActiveZoneId = zoneId;
             router.Driver?.RecordZone(zoneId);
             return true;

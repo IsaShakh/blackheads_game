@@ -188,6 +188,43 @@ namespace Blackheads.Session
         public void ContinueVacuum(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Vacuum);
         public void ContinueTweezers(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Tweezers);
 
+        // A strip can load several independent keys in one measured interval.
+        // A load at the already closed left endpoint describes only the time
+        // ahead, just as ContinueLoop does. Never backdate a transition.
+        public void MeasureStrip(double from, double until,
+            IReadOnlyList<(double At, Drive Load, Mount Seat)> starts, bool release,double? lostAt)
+        {
+            if (stopped || flushing || Stamp(from)!=closed || Stamp(until)<=closed) return;
+            double end = lostAt ?? until;
+            for (int i=holds.Count-1;i>=0;i--)
+            {
+                var previous = holds[i].Start.Input;
+                if (previous.Tool!=ToolCode.Strip) continue;
+                holds.RemoveAt(i);
+                bool continuous = false;
+                foreach (var next in starts)
+                    if (next.Load.Key.Equals(previous.Key) && Stamp(next.At)==closed && Stamp(end)>closed)
+                    { continuous=true; break; }
+                if (!continuous && session.TryRead(previous.Key,out var part) && part.Linked)
+                    session.SetMotion(TargetMotion.Stop(part),ActiveSeconds);
+            }
+            foreach (var (at,load,seat) in starts)
+            {
+                long tick = Stamp(at);
+                if (load.Tool!=ToolCode.Strip || load.Action!=ActionKind.Load ||
+                    tick<closed || tick>=Stamp(end)) continue;
+                if (tick==closed)
+                {
+                    var sample = new Sample(closed,from,load,seat);
+                    Begin(sample);
+                    if (DriveRecorded!=null) Trace(sample,ActiveSeconds,false);
+                }
+                else Push(at,load,seat);
+                if (lostAt.HasValue) Push(end,new Drive(load.Key,ToolCode.Strip,valid:false));
+                else if (release) Push(end,new Drive(load.Key,ToolCode.Strip,action:ActionKind.Release));
+            }
+        }
+
         bool GripHold(PartKey key, out Hold hold)
         {
             foreach (var active in holds)

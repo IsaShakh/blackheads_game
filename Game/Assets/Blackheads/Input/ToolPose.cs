@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Blackheads.Session;
 using UnityEngine;
 using Phase = UnityEngine.InputSystem.TouchPhase;
@@ -88,6 +89,8 @@ namespace Blackheads.Gestures
         // Factors: tip gap above the rest plane in metres, preview weight, dwell fraction.
         // Tweezers: left and right inner pad, material section, reserved landing centre.
         // Factors: closure, tension, effective grip, jaw clearance in metres.
+        // Strip: 39 nodes (3 rows of 13) then one tab. 9 factors: readiness,
+        // then front (m), slack (m), tension and adhesion for each of the two rows.
         public readonly Vector3[] Points;
         // Tissue uses one outline (16 points starting on Right) per stamp. The remaining
         // points correspond to these keys in K3 order. Factors: pressure, dx M, dy M, flip.
@@ -125,6 +128,7 @@ namespace Blackheads.Gestures
     {
         // Load over the measured movement preceding To, for a grip already active at From.
         public Drive? Travel;
+        internal List<(double At, Drive Load, Mount Seat)> StripLoads;
         // A newly seated nozzle may enter the aperture between two samples.
         internal (double At, Drive Load, Mount Seat)? Entry;
         // First loss of the previous support on a measured movement, in active seconds.

@@ -267,6 +267,23 @@ namespace Blackheads.Face
                 else reveal[transition.Key] = Mathf.SmoothStep(0,1,u);
             }
             Parts?.NeedleLight(hovering?.Key,hovering?.Factors[1] ?? 0,reveal,selected);
+            NeedleLighting(current,selected || hovering.HasValue);
+        }
+
+        // Keep the original Forward program for other tools. Even a disabled
+        // dynamic branch can change interpolation and depth ties on fine edges.
+        void NeedleLighting(Snapshot current,bool showing)
+        {
+            if (!Skin) return;
+            for (int i=0; !showing && i<current.Parts.Count; i++)
+            {
+                var part = current.Parts[i];
+                showing = part.AccessB && part.Linked && part.Kind is 2 or 3;
+            }
+            const string keyword = "_VIDAL_LIGHT";
+            if (Skin.IsKeywordEnabled(keyword) == showing) return;
+            if (showing) Skin.EnableKeyword(keyword);
+            else Skin.DisableKeyword(keyword);
         }
 
         void HideNeedle(long run)
@@ -278,6 +295,7 @@ namespace Blackheads.Face
             needle.Clear(run);
             Parts?.NeedleLight(null,0,null);
             Parts?.Restore(needleSession.Current);
+            NeedleLighting(needleSession.Current,false);
         }
 
         void ReleaseNeedle()

@@ -45,8 +45,10 @@ Shader "Blackheads/Portrait"
         TEXTURE2D(_Surface);
         TEXTURE2D(_Zones);
         TEXTURE2D(_ForeheadMask);
+        #if defined(_VIDAL_LIGHT)
         TEXTURE2D(_VidalResponse);
         TEXTURE2D(_VidalShade);
+        #endif
         TEXTURE2D(_Micro); SAMPLER(sampler_Micro);
         TEXTURE2D(_MicroHeight);
         TEXTURE2D(_Edges);
@@ -63,7 +65,9 @@ Shader "Blackheads/Portrait"
             half4 tint : TEXCOORD2;
             half4 finish : TEXCOORD3;
             float3 restNormal : TEXCOORD4;
+            #if defined(_VIDAL_LIGHT)
             float4 dome : TEXCOORD5; // Right/Down in radii, signed one-based slot, old split
+            #endif
             half4 color : COLOR;
         };
         struct Varyings
@@ -77,8 +81,10 @@ Shader "Blackheads/Portrait"
             half4 visibility : TEXCOORD5;
             half4 tint : TEXCOORD6;
             float4 rest : TEXCOORD7;
+            #if defined(_VIDAL_LIGHT)
             float4 dome : TEXCOORD8;
             float4 cover : TEXCOORD9; // rest normal, signed remaining height
+            #endif
         };
 
         // Filter only the optical transition on the single forehead chart.
@@ -94,6 +100,7 @@ Shader "Blackheads/Portrait"
             return .6*center + .1*sides;
         }
 
+        #if defined(_VIDAL_LIGHT)
         // SkinPatch.Evaluate takes max(split + mouth, projected body, neighbours).
         // Reconstruct the emerging body's contribution only where the split won.
         // Same millimetre profile as SkinPatch.ProjectBody and BodyShadow (02/03).
@@ -112,6 +119,7 @@ Shader "Blackheads/Portrait"
             float mask = saturate(1-dot(d,d));
             return .74*smoothstep(0,.11,height)*mask*mask/(1+1.1*h);
         }
+        #endif
 
         Varyings Vert(Input v)
         {
@@ -122,6 +130,7 @@ Shader "Blackheads/Portrait"
             // Empty ToolsV2 uses the original vertex and has no site data.
             float3 axis = _Part > 6.5 ? v.restNormal : v.normal;
             o.rest = float4(_Part > 6.5 ? v.profile.xyz : position,dot(axis,_VacuumAxis.xyz));
+            #if defined(_VIDAL_LIGHT)
             o.dome = o.cover = 0;
             UNITY_BRANCH if (_Part > 6.5 && abs(v.dome.z) >= 1)
             {
@@ -138,6 +147,7 @@ Shader "Blackheads/Portrait"
                 o.dome = float4(v.dome.xy,state.xy)*state.w;
                 o.cover = float4(TransformObjectToWorldDir(v.restNormal,false),sign(v.dome.z))*state.w;
             }
+            #endif
             if (_Diagnostic < 0 && _Part < 5.5) v.profile = 0;
             if (_Part > 5.5)
                 SitePose(position,v.normal,v.profile,v.tangent.xyz,v.restNormal,v.finish,effect);
@@ -201,6 +211,7 @@ Shader "Blackheads/Portrait"
             return pow(saturate(dot(n,normalize(v+l))),power);
         }
 
+        #if defined(_VIDAL_LIGHT)
         // Two angular widths for the studio disks reflected by the cover.
         float2 CoverSpec(float3 n,float3 v,float3 l)
         {
@@ -255,6 +266,7 @@ Shader "Blackheads/Portrait"
             }
             return shadow;
         }
+        #endif
 
         // Body-only coordinates move with the grain. Use the existing mipmapped
         // height tile at two scales, sampled along and across the keratin.
@@ -345,7 +357,9 @@ Shader "Blackheads/Portrait"
             float shadow;
             float3 finish;
             float3 n = ContactNormal(i,shadow,finish);
+            #if defined(_VIDAL_LIGHT)
             if (layer || _Part < .5) shadow = NeedleShadow(i.rest.xyz,shadow);
+            #endif
             float3 v = GetWorldSpaceNormalizeViewDir(i.world);
             float3 key = normalize(float3(-82,105,-70)-i.world*1000);
             float3 fill = normalize(float3(102,50,-70)-i.world*1000);
@@ -354,11 +368,13 @@ Shader "Blackheads/Portrait"
             {
                 float3 l = _Diagnostic == 12 ? key : normalize(float3(82,105,-70)-i.world*1000);
                 float grey = .40*(.28+.90*saturate(.15+.85*dot(n,l)))+.10*Spec(n,v,l,32);
+                #if defined(_VIDAL_LIGHT)
                 UNITY_BRANCH if (abs(i.cover.w) > 0)
                 {
                     float2 glints = VidalReflection(i,n,v,l,l,float2(1,0));
                     grey += glints.x + glints.y;
                 }
+                #endif
                 return half4((grey*(1-shadow)).xxx,1);
             }
             if (_Part > 5.5 && !layer)
@@ -441,12 +457,14 @@ Shader "Blackheads/Portrait"
                 + .47*vis.g*Spec(fine,v,fill,power)+.53*vis.b*Spec(fine,v,rim,power));
             float coat = film.g*(.54+.38*zone.b)*(vis.r*Spec(fine,v,key,lerp(108,35,film.b))
                 + .54*vis.g*Spec(fine,v,fill,lerp(146,32,film.b)));
+            #if defined(_VIDAL_LIGHT)
             UNITY_BRANCH if (abs(i.cover.w) > 0)
             {
                 float2 glints = VidalReflection(i,fine,v,key,fill,vis.rg*float2(1,.62));
                 broad += glints.x*(.52+film.r);
                 coat += glints.y*(.86+1.55*film.g);
             }
+            #endif
             float3 color = (diffuse+(broad+coat)*detail)*(1-shadow);
             float3 wall = float3(.44,.135,.078)*(.75+.25*light)/(1+i.effect.y*1.32);
             // Use the interpolated radius at the mouth, so a partially
@@ -495,6 +513,7 @@ Shader "Blackheads/Portrait"
 
             #pragma vertex Vert
             #pragma fragment Shade
+            #pragma multi_compile_local _ _VIDAL_LIGHT
             ENDHLSL
         }
         Pass

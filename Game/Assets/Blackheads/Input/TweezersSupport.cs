@@ -265,21 +265,22 @@ namespace Blackheads.Gestures
         static Vector3 Local(V3 v) => new(v.X,v.Y,v.Z);
         static V3 Metric(Vector3 v) => new(v.x,v.y,v.z);
 
+        bool RemainingGroup(PartKey held)
+        {
+            foreach (var part in session.Current.Parts)
+                if (part.Linked && part.Key.Id==held.Id && part.Key.Part!=held.Part) return true;
+            return false;
+        }
+
+        float SiteRadius(int index) => layout.SiteRadiiM?[index] ?? .0004f;
+
         bool Unoccupied(PartKey key, Vector3 a, Vector3 b, float radius, bool protectSiblings = false)
         {
             for (int i=0;i<layout.Count;++i)
             {
                 var other = layout[i];
-                if (other.Id == key.Id)
-                {
-                    if (!protectSiblings) continue;
-                    bool linked = false;
-                    foreach (var part in session.Current.Parts)
-                        if (part.Linked && part.Key.Id==key.Id && part.Key.Part!=key.Part) { linked=true; break; }
-                    if (!linked) continue;
-                }
-                float r = layout.SiteRadiiM?[i] ?? .0004f;
-                if (SegmentDistance(other.Position,a,b) < radius+r) return false;
+                if (other.Id==key.Id && (!protectSiblings || !RemainingGroup(key))) continue;
+                if (SegmentDistance(other.Position,a,b) < radius+SiteRadius(i)) return false;
             }
             bool Clear(in LandingData seat)
             {
@@ -295,11 +296,12 @@ namespace Blackheads.Gestures
         }
 
         const int Corners = 12;
+        static float OuterRadius(float radius) => radius/Mathf.Cos(Mathf.PI/Corners);
         static Vector3[] Outline(Vector3 center,Vector3 n,Vector3 right,float radius)
         {
             var points = new Vector3[Corners];
             var up = Vector3.Cross(n,right);
-            float r = radius/Mathf.Cos(Mathf.PI/Corners);
+            float r = OuterRadius(radius);
             for (int i=0;i<Corners;i++)
             {
                 float angle = 2*Mathf.PI*i/Corners;
@@ -362,6 +364,15 @@ namespace Blackheads.Gestures
         {
             var up = Vector3.Cross(site.Normal,rightAtGrip);
             float distance = section.Radius + Mathf.Max(.0005f,section.Width*.5f) + .0002f;
+            // Start the search outside the whole K7 site when another group
+            // remains. Even the outer vertices of the resting outline must fit.
+            if (RemainingGroup(key))
+                for (int i=0;i<layout.Count;i++)
+                    if (layout[i].Id==key.Id)
+                    {
+                        distance = Mathf.Max(distance,OuterRadius(section.Radius)+SiteRadius(i)+.0002f);
+                        break;
+                    }
             for (int i=0;i<8;i++)
             {
                 float theta = i*Mathf.PI*.25f;

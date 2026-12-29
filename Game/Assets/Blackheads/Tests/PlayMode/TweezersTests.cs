@@ -792,14 +792,16 @@ namespace Blackheads.Tests
         [System.Serializable]
         class MeshIdentity { public string meshVersion = ""; }
 
-        [Test]
-        public void CannotSetFirstGroupDownOverRemainingHair()
+        [TestCase(.0005f)]
+        [TestCase(.0008f)]
+        public void CannotSetFirstGroupDownOverRemainingHair(float radius)
         {
-            Open(Target(Pair,Step(Tool.Strip),Step(Tool.Tweezers,part:1)));
+            Open(new Placement(4,"nose",Tip,1,radius,version,Pair,
+                new Route(4,Step(Tool.Strip),Step(Tool.Tweezers,part:1))));
             router.SelectTool(ToolKind.Tweezers);
             UnitPull(-.18f,2);
             driver.AdvanceTo(1.5);
-            Assert.That(Part().Owner, Is.EqualTo(Owner.Jaws));
+            Assert.That(Part().Owner, Is.EqualTo(Owner.Jaws),driver.Tweezers.LastRejection);
             var offset = new Vector3(-.01f,-.01f,0)-Pose.Points[3];
             Touch(Phase.Ended,1.8,-.18f+offset.x*1000,2+offset.y*1000);
             driver.AdvanceTo(2.1);

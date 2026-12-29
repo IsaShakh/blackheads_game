@@ -68,11 +68,16 @@ namespace Blackheads.Tests
             Assert.IsEmpty(input.GetComponentsInChildren<SpatulaInput>());
             Assert.AreEqual(1,input.GetComponentsInChildren<VacuumInput>().Length);
             Assert.AreSame(session.Current,driver.Current);
-            Assert.AreEqual("aed0adee6eee6ebe503027ebe5863ae8bf2bc452c73c3698428daeefcdc49377",
+            Assert.AreEqual("152c36e3968e8361df3938754af84a49f2117aba3ba2fcd2842365d6b608ec9a",
                 loop.Character.Layout.Support.SupportHash);
-            Assert.AreEqual(41,loop.Character.Zones.Sum(z => z.ControlPoints.Count));
-            Assert.AreEqual(5,loop.Character.Zones.Count);
-            Assert.AreEqual("glabella",loop.Character.Zones[4].Id);
+            var zones = loop.Character.Zones;
+            CollectionAssert.AreEqual(new[] { "nose", "left-cheek", "right-cheek", "forehead", "glabella", "chin" },
+                zones.Select(z => z.Id));
+            CollectionAssert.AreEqual(new[] {
+                1,2,3,4,5,12,13,14,21,23, 6,7,8,9,10,11,22, 15,16,17,18,19,20,24,
+                25,26,27,28,29,30,31, 32,33,34,35,36,37,38,39,40,41, 42,43,44,45,46,47,48,49,50,51
+            },zones.SelectMany(z => z.ControlPoints).Select(p => p.Id));
+            Assert.AreEqual(51,zones.Sum(z => z.ControlPoints.Count));
             // The synthetic extension below starts from the original three planes.
             // Keep its exact checks independent of the current production stage.
             Assert.IsTrue(loop.TryOpenTools(OriginalTools()),loop.ProfileError);

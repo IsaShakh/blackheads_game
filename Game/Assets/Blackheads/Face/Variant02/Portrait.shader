@@ -28,6 +28,10 @@ Shader "Blackheads/Portrait"
         [HideInInspector] _Blade("Blade centre and load", Vector) = (0,0,0,0)
         [HideInInspector] _Across("Blade edge", Vector) = (0,0,0,0)
         [HideInInspector] _Travel("Blade tangent", Vector) = (0,0,0,0)
+        [HideInInspector] _StripCenter("Sheet centre and contact",Vector) = (0,0,0,0)
+        [HideInInspector] _StripAxis("Sheet longitudinal axis",Vector) = (0,0,0,0)
+        [HideInInspector] _StripNormal("Sheet normal",Vector) = (0,0,0,0)
+        [HideInInspector] _StripRows("Peel fronts and tensions",Vector) = (0,0,0,0)
         [HideInInspector] _JawLeft("Left tweezer pad",Vector) = (0,0,0,0)
         [HideInInspector] _JawRight("Right tweezer pad",Vector) = (0,0,0,0)
         [HideInInspector] _Vacuum("Nozzle centre and lift", Vector) = (0,0,0,0)
@@ -370,6 +374,15 @@ Shader "Blackheads/Portrait"
                 n = normalize(n + tilt - dot(n,tilt)*n);
                 shadow = ContactShadow(shade,shadow);
             }
+            else if (_StripCenter.w > .5 && (_Part < .5 || _Part > 6.5))
+            {
+                float3 tilt;
+                float shade;
+                StripPressure(i.rest.xyz,tilt,shade);
+                tilt = TransformObjectToWorldDir(tilt,false);
+                n = normalize(n + tilt - dot(n,tilt)*n);
+                shadow = ContactShadow(shade,shadow);
+            }
             UNITY_BRANCH if (i.uv.z > .40)
                 finish = Forehead(i.rest.xy*1000,i.uv.z,n);
             return n;
@@ -455,6 +468,11 @@ Shader "Blackheads/Portrait"
             float3 zone = SAMPLE_TEXTURE2D(_Zones,sampler_Albedo,uv).rgb;
             // Preserve the baked attenuation in the pores. Rougher valleys
             // break the narrow reflection more strongly than the broad one.
+            // Bring out the baked relief on the curved chin, with no
+            // discontinuity at the edge of the discrete eligibility mask.
+            float2 chin = (i.rest.xy*1000+float2(0,56))/float2(15,8);
+            float sheen = (1-smoothstep(.15,1,dot(chin,chin)))*(1-smoothstep(.001,.008,i.rest.z));
+            film.g *= 1+.17*sheen;
             film.r *= 1 + .14*finish.x - .10*finish.y;
             film.g *= 1 + .48*finish.x - .36*finish.y;
             film.b += .05*finish.y - .035*finish.x;

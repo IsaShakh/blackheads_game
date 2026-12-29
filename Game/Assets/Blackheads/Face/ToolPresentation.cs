@@ -324,6 +324,82 @@ namespace Blackheads.Face
             needleSession = null;
         }
 
+        // T7 can publish several poses in one input batch. Keep only the last
+        // accepted sheet. The mesh and its passengers are resolved together.
+        [SerializeField] Shader stripShader;
+        internal StripView Strip { get; private set; }
+        ToolPose? stripPose;
+        StripSheet placed;
+        bool stripDirty;
+
+        void PresentStrip(in ToolPose pose,in Snapshot current)
+        {
+            if (pose.Tool != ToolCode.Strip) return;
+            var sheet = driver.Strip?.Sheet;
+            if (!pose.Valid || pose.Run != current.Run || pose.Key.HasValue ||
+                pose.Points.Length != 40 || pose.Factors.Length != 9 ||
+                sheet != null && (sheet.Id != pose.CarrierId || sheet.Zone != Character.ActiveZoneId))
+            {
+                HideStrip();
+                return;
+            }
+            stripPose = pose;
+            placed = sheet;
+            stripDirty = true;
+        }
+
+        void RenderStrip(Snapshot current)
+        {
+            if (stripPose is not ToolPose pose) return;
+            if (pose.Run != current.Run || input.Router.SelectedTool != ToolKind.Strip ||
+                placed != driver.Strip?.Sheet || (placed == null ? input.Router.Mode != GestureMode.Tool :
+                placed.Zone != Character.ActiveZoneId || placed.Id != pose.CarrierId))
+            {
+                HideStrip();
+                return;
+            }
+            if (!stripDirty) return;
+            stripDirty = false;
+            Strip ??= new StripView(this,stripShader);
+            Strip.Apply(pose,placed);
+            var f = pose.Factors;
+            bool seated = Strip.Visible && placed != null && !placed.Back;
+            Vector4 point = pose.Center;
+            point.w = seated ? 1 : 0;
+            SetStripField(point,pose.Tangent,pose.Normal,new Vector4(f[1],f[5],f[3],f[7]));
+        }
+
+        void SetStripField(Vector4 center,Vector4 tangent,Vector4 normal,Vector4 rows)
+        {
+            void Write(Material receiver)
+            {
+                if (!receiver) return;
+                receiver.SetVector("_StripCenter",center);
+                receiver.SetVector("_StripAxis",tangent);
+                receiver.SetVector("_StripNormal",normal);
+                receiver.SetVector("_StripRows",rows);
+            }
+            Write(skin);
+            Write(hair);
+        }
+
+        void HideStrip()
+        {
+            if (!stripPose.HasValue) return;
+            stripPose = null;
+            placed = null;
+            stripDirty = false;
+            Strip?.Clear();
+            SetStripField(default,default,default,default);
+        }
+
+        void ReleaseStrip()
+        {
+            HideStrip();
+            Strip?.Dispose();
+            Strip = null;
+        }
+
         void ConnectTools()
         {
             // Unbind inside Posed completes after the entire batch. TickTools retries
@@ -351,6 +427,8 @@ namespace Blackheads.Face
                 Session.Current.Run == key.Run ? activeNozzle.Carrier(key) : null;
             suction.Bind(this);
             BindNeedle();
+            ReleaseStrip();
+            driver.Posed -= Present;
             driver.Posed += Present;
             Session.GroupCommitted -= Committed;
             Session.GroupCommitted += Committed;
@@ -431,6 +509,7 @@ namespace Blackheads.Face
             }
             Session.GroupCommitted -= Committed;
             Presentation.Hide();
+            ReleaseStrip();
             ReleaseTweezers();
             ReleaseNozzle();
         }
@@ -553,6 +632,7 @@ namespace Blackheads.Face
             else suction.Reset();
             PresentNeedle(pose,current);
             PresentTweezers(pose,current);
+            PresentStrip(pose,current);
             carriers?.Apply(pose);
         }
 
@@ -565,6 +645,7 @@ namespace Blackheads.Face
             Blade?.Clear(run);
             suction.Reset();
             Nozzle?.Clear(run);
+            HideStrip();
             HideTweezers(run);
             HideNeedle(run);
             carriers?.Hide(run);
@@ -581,6 +662,7 @@ namespace Blackheads.Face
             {
                 if (Presentation.LastPose.HasValue) Presentation.Hide();
                 ReleaseNeedle();
+                ReleaseStrip();
                 ReleaseTweezers();
                 ReleaseNozzle();
                 return;
@@ -621,6 +703,7 @@ namespace Blackheads.Face
             RenderNeedle(snapshot,active,selected && tool == ToolKind.VidalNeedle);
             RenderTweezers(snapshot,active,selected && tool == ToolKind.Tweezers);
             if (cloth && selected && tool == ToolKind.Tissue) Parts?.Wipe(cloth);
+            RenderStrip(snapshot);
             carriers?.Render(snapshot,active,cloth,Blade);
         }
 
@@ -813,7 +896,8 @@ namespace Blackheads.Face
             zoneLabel.text = orbit.Zone switch
             {
                 "nose" => "Нос", "left-cheek" => "Левая щека", "right-cheek" => "Правая щека",
-                "forehead" => "Лоб", "glabella" => "Межбровье", _ => orbit.Zone
+                "forehead" => "Лоб", "glabella" => "Межбровье",
+                "chin" => "Подбородок", _ => orbit.Zone
             };
 
             void Arrow(int step,string glyph)

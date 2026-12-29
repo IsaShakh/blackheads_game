@@ -28,6 +28,8 @@ Shader "Blackheads/Portrait"
         [HideInInspector] _Blade("Blade centre and load", Vector) = (0,0,0,0)
         [HideInInspector] _Across("Blade edge", Vector) = (0,0,0,0)
         [HideInInspector] _Travel("Blade tangent", Vector) = (0,0,0,0)
+        [HideInInspector] _JawLeft("Left tweezer pad",Vector) = (0,0,0,0)
+        [HideInInspector] _JawRight("Right tweezer pad",Vector) = (0,0,0,0)
         [HideInInspector] _Vacuum("Nozzle centre and lift", Vector) = (0,0,0,0)
         [HideInInspector] _VacuumAxis("Nozzle axis and rim contact", Vector) = (0,0,0,0)
         [HideInInspector] _VacuumTangent("First sample and support bits", Vector) = (0,0,0,0)
@@ -384,6 +386,14 @@ Shader "Blackheads/Portrait"
             #endif
             float3 v = GetWorldSpaceNormalizeViewDir(i.world);
             float3 key = normalize(float3(-82,105,-70)-i.world*1000);
+            UNITY_BRANCH if (layer && _JawLeft.w > .5)
+            {
+                float3 localNormal = TransformWorldToObjectNormal(n);
+                float3 localKey = TransformWorldToObjectDir(key);
+                float left = TipShade(i.rest.xyz,localNormal,_JawLeft.xyz,localKey);
+                float right = TipShade(i.rest.xyz,localNormal,_JawRight.xyz,localKey);
+                shadow = ContactShadow(max(left,right),shadow);
+            }
             float3 fill = normalize(float3(102,50,-70)-i.world*1000);
             float3 rim = normalize(float3(70,80,32)-i.world*1000);
             if ((_Part > 5.5 || VacuumActive() || _ForeheadEnabled > .5) && (_Diagnostic == 12 || _Diagnostic == 13))

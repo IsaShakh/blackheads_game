@@ -18,7 +18,8 @@ MonoBehaviour:
   - {fileID: 2800000, guid: 487217c97bed46945bd60fc58a366672, type: 3}
   - {fileID: 2800000, guid: e48727210b822cb4d99fc5e174cf6593, type: 3}
   - {fileID: 2800000, guid: e2653490c7428e44b988dabe7e3eebf7, type: 3}
-  masksVersion: 44eb8a2b90771ed566833d7afe4d3245ea8eddab32c2555cf0b319285839cf83
+  - {fileID: 2800000, guid: 38ebfee0200e5cf429894c53a8a41962, type: 3}
+  masksVersion: 39971d920437cf8a68241da55617a7b76885592213f8d3046b95aaddaac45df0
   bindings: {fileID: 4900000, guid: 74a127215e114a442a2d85eafe9ef617, type: 3}
   mode: 1
   support: {fileID: 4900000, guid: 7f9618986b34270438e7ca5849eb5a3e, type: 3}

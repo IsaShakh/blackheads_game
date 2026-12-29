@@ -54,6 +54,9 @@ namespace Blackheads.Face
         internal VacuumView Nozzle { get; private set; }
         readonly SuctionField suction = new();
         CarrierSlots carriers;
+        SkinCatalog shapeCatalog;
+        TweezersView tweezers;
+        ToolPose? jaws;
         System.Func<bool> reopen;
         ToolPose? loopContact;
         bool rimDirty;
@@ -109,6 +112,7 @@ namespace Blackheads.Face
                 // Disposing the previous F3 field restores its material switches.
                 skin.SetFloat("_Part",7);
                 hair.SetFloat("_Part",7);
+                shapeCatalog = catalog;
                 carriers = new CarrierSlots(this,catalog,sites);
                 parts.Receiver = Receive;
                 reopen = () => TryOpenTools(source,catalog,sites,limits,gap,probe);
@@ -186,6 +190,7 @@ namespace Blackheads.Face
         {
             reopen = null;
             carriers = null;
+            shapeCatalog = null;
             if (Parts == null) return;
             Parts.Receiver = null;
             Parts.Dispose();
@@ -331,7 +336,13 @@ namespace Blackheads.Face
             if (cloth) cloth.InitializeCarrier();
             driver.TissueCarrier = BindCloth;
             driver.BladeCarrier = BindTray;
-            if (Parts != null) driver.BladeProfile = Parts.BladeProfile;
+            ReleaseTweezers();
+            if (Parts != null)
+            {
+                driver.BladeProfile = Parts.BladeProfile;
+                driver.Tweezers.UseGrips(shapeCatalog.Grips,shapeCatalog.LandingRadius);
+                Parts.BindTweezers(driver.Tweezers);
+            }
             // The input owns T5. A driver-only interruption also ends the old attachment.
             ReleaseNozzle();
             Nozzle = new VacuumView(this,nozzleShader);
@@ -410,7 +421,6 @@ namespace Blackheads.Face
 
         void DisconnectTools()
         {
-            Session.GroupCommitted -= Committed;
             ReleaseNeedle();
             if (zoneLabel) zoneLabel.transform.parent.gameObject.SetActive(false);
             if (driver)
@@ -419,8 +429,93 @@ namespace Blackheads.Face
                 driver.Posed -= Present;
                 driver.Unbind();
             }
+            Session.GroupCommitted -= Committed;
             Presentation.Hide();
+            ReleaseTweezers();
             ReleaseNozzle();
+        }
+
+        void PresentTweezers(in ToolPose pose,in Snapshot current)
+        {
+            if (Parts == null) return;
+            if (pose.Tool != ToolCode.Tweezers)
+            {
+                if (jaws.HasValue || tweezers?.Visible == true) HideTweezers(current.Run);
+                return;
+            }
+            if (pose.Valid)
+            {
+                if (pose.Key is not PartKey key || key.Run != current.Run ||
+                    !Session.TryRead(key,out var part) || !part.Linked && part.Owner != Owner.Jaws ||
+                    pose.Points.Length < 4 || pose.Factors.Length < 4) return;
+                jaws = pose;
+                Parts.Grip(pose);
+                return;
+            }
+
+            // Ended emits an invalid sample even when the last carry movement
+            // and release occurred within one input batch.
+            if (jaws is ToolPose last && driver.Tweezers.ReleasePose is ToolPose released &&
+                released.Key is PartKey k && last.Key is PartKey previous && previous.Equals(k) &&
+                released.At >= last.At && released.Run == current.Run)
+            {
+                tweezers ??= new TweezersView(this,metal);
+                tweezers.Apply(carriers.Transfer(released,released.At),current);
+            }
+            jaws = null;
+            carriers.Hold(null);
+            Parts.Grip(pose);
+            tweezers?.Apply(pose,current);
+        }
+
+        void RenderTweezers(Snapshot snapshot,double active,bool selected)
+        {
+            if (!selected)
+            {
+                if (jaws.HasValue || tweezers?.Visible == true) HideTweezers(snapshot.Run);
+                return;
+            }
+            if (jaws is ToolPose grip)
+            {
+                if (grip.Key is not PartKey key || key.Run != snapshot.Run ||
+                    !Session.TryRead(key,out var state) || !state.Linked && state.Owner != Owner.Jaws)
+                {
+                    HideTweezers(snapshot.Run);
+                    return;
+                }
+                var pose = state.Linked ? grip : carriers.Transfer(grip,active);
+                carriers.Hold(pose);
+                tweezers ??= new TweezersView(this,metal);
+                tweezers.Apply(pose,snapshot);
+            }
+            if (tweezers == null) return;
+            tweezers.Render();
+            TipShadows(tweezers.Visible);
+        }
+
+        void TipShadows(bool visible)
+        {
+            if (!skin) return;
+            static Vector4 Pad(Vector3 p) => new(p.x,p.y,p.z,1);
+            skin.SetVector("_JawLeft",visible ? Pad(tweezers.Left) : Vector4.zero);
+            skin.SetVector("_JawRight",visible ? Pad(tweezers.Right) : Vector4.zero);
+        }
+
+        void HideTweezers(long run)
+        {
+            jaws = null;
+            carriers?.Hold(null);
+            Parts?.Grip(null);
+            tweezers?.Clear(run);
+            TipShadows(false);
+        }
+
+        void ReleaseTweezers()
+        {
+            Parts?.BindTweezers(null);
+            HideTweezers(Session.Current.Run);
+            tweezers?.Dispose();
+            tweezers = null;
         }
 
         public bool SelectZone(string zone)
@@ -449,6 +544,7 @@ namespace Blackheads.Face
             }
             else suction.Reset();
             PresentNeedle(pose,current);
+            PresentTweezers(pose,current);
             carriers?.Apply(pose);
         }
 
@@ -461,6 +557,7 @@ namespace Blackheads.Face
             Blade?.Clear(run);
             suction.Reset();
             Nozzle?.Clear(run);
+            HideTweezers(run);
             HideNeedle(run);
             carriers?.Hide(run);
             touching = wire.enabled = false;
@@ -476,6 +573,7 @@ namespace Blackheads.Face
             {
                 if (Presentation.LastPose.HasValue) Presentation.Hide();
                 ReleaseNeedle();
+                ReleaseTweezers();
                 ReleaseNozzle();
                 return;
             }
@@ -513,6 +611,7 @@ namespace Blackheads.Face
             suction.Render(active,pumping);
             Nozzle?.Advance(active,pumping,snapshot);
             RenderNeedle(snapshot,active,selected && tool == ToolKind.VidalNeedle);
+            RenderTweezers(snapshot,active,selected && tool == ToolKind.Tweezers);
             if (cloth && selected && tool == ToolKind.Tissue) Parts?.Wipe(cloth);
             carriers?.Render(snapshot,active,cloth,Blade);
         }
@@ -706,7 +805,7 @@ namespace Blackheads.Face
             zoneLabel.text = orbit.Zone switch
             {
                 "nose" => "Нос", "left-cheek" => "Левая щека", "right-cheek" => "Правая щека",
-                "forehead" => "Лоб", _ => orbit.Zone
+                "forehead" => "Лоб", "glabella" => "Межбровье", _ => orbit.Zone
             };
 
             void Arrow(int step,string glyph)

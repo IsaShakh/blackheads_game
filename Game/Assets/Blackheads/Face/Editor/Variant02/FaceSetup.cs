@@ -235,8 +235,9 @@ namespace Blackheads.Face.Editor
         {
             var profile = Load<CharacterProfile>("ToolsProfile.asset");
             var current = profile.CreateSession(rest,new GestureRouter());
-            Require(current.Layout.Support?.SupportHash == ToolZoneBake.SupportHash && current.Loop.InitialCount == 0,
-                "Run ToolZoneBake.Stage4 before installing the tools");
+            Require(current.Layout.Support?.SupportHash == ToolZoneBake.SupportHash && current.Loop.InitialCount == 0 &&
+                current.Zones.Count == 5 && current.Zones[4].Id == "glabella",
+                "Run ToolZoneBake.Stage5 before installing the tools");
             var shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Blackheads/Face/Nozzle.shader");
             Require(shader && !ShaderUtil.ShaderHasError(shader),"Nozzle shader missing or invalid");
             data.FindProperty("toolsProfile").objectReferenceValue = profile;

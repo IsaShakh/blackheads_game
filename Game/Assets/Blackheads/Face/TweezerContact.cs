@@ -329,10 +329,10 @@ namespace Blackheads.Face
             return new Pose(site.Position+(pose.Center-pose.Points[2]),site.Rotation);
         }
 
-        readonly List<int> contactFaces = new(), neighbourFaces = new();
+        readonly List<int> contactFaces = new(), displaced = new(), neighbourFaces = new();
         readonly List<Vector3> contactShell = new(), neighbourVertices = new();
         ReliefBlock[] contactBlocks;
-        int contactRevision = -1;
+        int contactRevision = -1, blocks;
 
         // K6 already covers all triangles of the rest collider. Index only the
         // changed patches of the visible F3 skin, once per displayed revision.
@@ -340,11 +340,25 @@ namespace Blackheads.Face
         {
             if (contactRevision == field.Revision) return;
             contactShell.Clear();
+            displaced.Clear();
             var points = field.Positions;
+            var rest = RestPoints;
             const int count = 24*3;
             contactBlocks ??= new ReliefBlock[(contactFaces.Count+count-1)/count];
-            foreach (int i in contactFaces) contactShell.Add(points[i]);
-            for (int i = 0; i < contactBlocks.Length; ++i)
+            for (int i = 0; i < contactFaces.Count; i += 3)
+            {
+                int a = contactFaces[i], b = contactFaces[i+1], c = contactFaces[i+2];
+                if (points[a].Equals(rest[a]) && points[b].Equals(rest[b]) && points[c].Equals(rest[c]))
+                    continue;
+                displaced.Add(a);
+                displaced.Add(b);
+                displaced.Add(c);
+                contactShell.Add(points[a]);
+                contactShell.Add(points[b]);
+                contactShell.Add(points[c]);
+            }
+            blocks = (contactShell.Count+count-1)/count;
+            for (int i = 0; i < blocks; ++i)
                 contactBlocks[i] = new ReliefBlock(contactShell,i*count,Math.Min(contactShell.Count,(i+1)*count));
             contactRevision = field.Revision;
         }
@@ -352,17 +366,15 @@ namespace Blackheads.Face
         bool SkinClear(in JawSweep sweep,SkinSite cover = null)
         {
             RefreshContact();
-            foreach (var block in contactBlocks)
+            for (int b = 0; b < blocks; ++b)
             {
+                var block = contactBlocks[b];
                 if (!sweep.Near(block.Center,block.Radius)) continue;
                 for (int i = block.First; i < block.End; i += 3)
                 {
                     if (!sweep.Hits(contactShell[i],contactShell[i+1],contactShell[i+2])) continue;
-                    if (contactShell[i].Equals(RestPoints[contactFaces[i]]) &&
-                        contactShell[i+1].Equals(RestPoints[contactFaces[i+1]]) &&
-                        contactShell[i+2].Equals(RestPoints[contactFaces[i+2]])) continue;
-                    if (cover == null || sweep.Hits(field.WithoutCover(contactFaces[i],cover),
-                        field.WithoutCover(contactFaces[i+1],cover),field.WithoutCover(contactFaces[i+2],cover)))
+                    if (cover == null || sweep.Hits(field.WithoutCover(displaced[i],cover),
+                        field.WithoutCover(displaced[i+1],cover),field.WithoutCover(displaced[i+2],cover)))
                         return false;
                 }
             }
@@ -460,7 +472,21 @@ namespace Blackheads.Face
             // plane. Reserve one micrometre for the numerical error of F3.
             var half = new Vector3(radius,radius,radius);
             var basePoint = to+n*(radius+.000003f);
-            var landing = new JawSweep(basePoint,basePoint,x,y,n,half);
+            // 06 lies along the landing tangent (PartFlight.Orientation).
+            // Its tall body clears the lip, but the corners of the square
+            // circumscribing T6's disk can fall inside the funnel itself.
+            var footprint = half;
+            if (part.Kind == 6)
+            {
+                footprint.x = footprint.y = 0;
+                foreach (var corner in site.Data.landing)
+                {
+                    footprint.x = Mathf.Max(footprint.x,Mathf.Abs(corner.x));
+                    footprint.y = Mathf.Max(footprint.y,Mathf.Abs(corner.y));
+                }
+                if (!(footprint.x > 0 && footprint.y > 0)) return false;
+            }
+            var landing = new JawSweep(basePoint,basePoint,x,y,n,footprint);
             var cover = part.Linked && part.Kind is 2 or 3 ? site : null;
             if (!SkinClear(landing,cover) || !NeighboursClear(key,landing)) return false;
 

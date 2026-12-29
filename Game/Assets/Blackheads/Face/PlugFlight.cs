@@ -71,14 +71,20 @@ namespace Blackheads.Face
         readonly Vector3 lift;
         internal LandingData Seat { get; }
 
-        PartFlight(SkinSite site,PartState part,double start,in LandingData seat)
+        PartFlight(SkinSite site,PartState part,double start,in LandingData seat,Pose? release = null)
         {
             this.start = start;
             Seat = seat;
-            first = First(site,part);
+            first = release ?? First(site,part);
             rest = Rest(site,part,seat);
-            lift = (site.Normal+Local(seat.Normal)).normalized * Mathf.Max(.00055f,.65f*(float)site.Data.landingRadiusM);
+            // A released grip is already above the surface. Only a part
+            // leaving the pore needs the extra clearance pulse.
+            lift = release.HasValue ? Vector3.zero : (site.Normal+Local(seat.Normal)).normalized *
+                Mathf.Max(.00055f,.65f*(float)site.Data.landingRadiusM);
         }
+
+        internal static PartFlight Scheduled(SkinSite site,PartState part,in LandingData seat,Pose release) =>
+            new(site,part,seat.At-Duration,seat,release);
 
         internal static bool TryPlan(LoopView loop,SkinSite site,PartState part,Snapshot current,double start,
             out PartFlight flight)

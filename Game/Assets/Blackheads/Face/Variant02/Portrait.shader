@@ -11,6 +11,8 @@ Shader "Blackheads/Portrait"
         _Film("Specular / coat / coat roughness / scatter",2D) = "gray" {}
         _Zones("Access / softness / oil",2D) = "black" {}
         [HideInInspector] _ForeheadMask("Forehead coverage",2D) = "black" {}
+        [HideInInspector] _VidalResponse("Dome reflection",2D) = "black" {}
+        [HideInInspector] _VidalShade("Needle shadow",2D) = "black" {}
         [HideInInspector] _ForeheadEnabled("Forehead present",Float) = 0
         _MicroHeight("Rest height",2D) = "gray" {}
         _Edges("Cheek strips",2D) = "gray" {}
@@ -43,6 +45,8 @@ Shader "Blackheads/Portrait"
         TEXTURE2D(_Surface);
         TEXTURE2D(_Zones);
         TEXTURE2D(_ForeheadMask);
+        TEXTURE2D(_VidalResponse);
+        TEXTURE2D(_VidalShade);
         TEXTURE2D(_Micro); SAMPLER(sampler_Micro);
         TEXTURE2D(_MicroHeight);
         TEXTURE2D(_Edges);
@@ -59,6 +63,7 @@ Shader "Blackheads/Portrait"
             half4 tint : TEXCOORD2;
             half4 finish : TEXCOORD3;
             float3 restNormal : TEXCOORD4;
+            float4 dome : TEXCOORD5; // Right/Down in radii, signed one-based slot, old split
             half4 color : COLOR;
         };
         struct Varyings
@@ -72,6 +77,8 @@ Shader "Blackheads/Portrait"
             half4 visibility : TEXCOORD5;
             half4 tint : TEXCOORD6;
             float4 rest : TEXCOORD7;
+            float4 dome : TEXCOORD8;
+            float4 cover : TEXCOORD9; // rest normal, signed remaining height
         };
 
         // Filter only the optical transition on the single forehead chart.
@@ -87,6 +94,25 @@ Shader "Blackheads/Portrait"
             return .6*center + .1*sides;
         }
 
+        // SkinPatch.Evaluate takes max(split + mouth, projected body, neighbours).
+        // Reconstruct the emerging body's contribution only where the split won.
+        // Same millimetre profile as SkinPatch.ProjectBody and BodyShadow (02/03).
+        float DomeShadow(float3 dome, float path)
+        {
+            bool large = dome.z < 0;
+            float2 p = dome.xy * (large ? 1.025 : .975);
+            float height = (large ? .9 : .6)*path;
+            float2 axis = float2(.45,.65)*height;
+            float t = saturate(dot(p,axis)/max(1e-8,dot(axis,axis)));
+            float full = large ? .65 : .42;
+            float contact = full*2*sqrt(saturate(path*(1-path)));
+            float h = t*height;
+            float width = .09 + 1.85*lerp(contact,path < .5 ? contact : full,t) + .38*h;
+            float2 d = (p-t*axis)/(width*float2(1,large ? .81 : .87));
+            float mask = saturate(1-dot(d,d));
+            return .74*smoothstep(0,.11,height)*mask*mask/(1+1.1*h);
+        }
+
         Varyings Vert(Input v)
         {
             Varyings o;
@@ -96,6 +122,22 @@ Shader "Blackheads/Portrait"
             // Empty ToolsV2 uses the original vertex and has no site data.
             float3 axis = _Part > 6.5 ? v.restNormal : v.normal;
             o.rest = float4(_Part > 6.5 ? v.profile.xyz : position,dot(axis,_VacuumAxis.xyz));
+            o.dome = o.cover = 0;
+            UNITY_BRANCH if (_Part > 6.5 && abs(v.dome.z) >= 1)
+            {
+                // Read before interpolation. A slot never blends with its neighbour.
+                float4 state = LOAD_TEXTURE2D(_VidalResponse,int2((int)abs(v.dome.z)-1,0));
+                if (state.z >= 1 && v.dome.w > 0)
+                {
+                    float mouth = .22*v.finish.y;
+                    if (v.finish.z <= v.dome.w + mouth + .0005)
+                        v.finish.z = max(mouth,DomeShadow(v.dome.xyz,state.z-1));
+                }
+                // Weight the coordinates too, so boundary triangles cannot
+                // interpolate from the edge of a patch back through its centre.
+                o.dome = float4(v.dome.xy,state.xy)*state.w;
+                o.cover = float4(TransformObjectToWorldDir(v.restNormal,false),sign(v.dome.z))*state.w;
+            }
             if (_Diagnostic < 0 && _Part < 5.5) v.profile = 0;
             if (_Part > 5.5)
                 SitePose(position,v.normal,v.profile,v.tangent.xyz,v.restNormal,v.finish,effect);
@@ -157,6 +199,57 @@ Shader "Blackheads/Portrait"
         float Spec(float3 n,float3 v,float3 l,float power)
         {
             return pow(saturate(dot(n,normalize(v+l))),power);
+        }
+
+        // Two angular widths for the studio disks reflected by the cover.
+        float2 CoverSpec(float3 n,float3 v,float3 l)
+        {
+            float h = saturate(dot(n,SafeNormalize(v+l)));
+            float2 spread = float2(.55,.22);
+            return saturate(.24+.76*dot(n,l))*spread/(spread+1-h*h);
+        }
+
+        float2 VidalReflection(Varyings i,float3 n,float3 v,float3 key,float3 fill,float2 visibility)
+        {
+            float height = abs(i.cover.w);
+            float4 state = i.dome/height;
+            bool large = i.cover.w < 0;
+            float x = state.x + (large ? .048 : 0);
+            float u = state.y/(large ? .89 : .94) + .035 - .62*x*x;
+            float edge = saturate(1-x*x/(.49*.49)-u*u/(.52*.52));
+
+            // T9 supplies an already eased preview. Only the reveal after B
+            // separates the two slopes. Round the centre to avoid a crease.
+            float preview = state.z, pair = state.w;
+            float offset = pair*(.12-.26*x*x);
+            float2 width = (.063 + .068*preview + .016*pair)*float2(1.55,1);
+            float2 d = (sqrt(u*u+.018*.018)-sqrt(offset*offset+.018*.018))/width;
+            float2 profile = saturate(1-d*d);
+            profile *= profile * (height*edge*edge);
+
+            float3 base = normalize(i.cover.xyz);
+            float3 up = TransformObjectToWorldDir(float3(0,1,0));
+            float3 down = SafeNormalize(dot(up,base)*base-up);
+            float3 filmNormal = normalize(lerp(n,base,.54) - down*(.55*pair*u*edge*edge));
+            float2 reflected = visibility.x*CoverSpec(filmNormal,v,key)
+                             + visibility.y*CoverSpec(filmNormal,v,fill);
+            return reflected*profile*float2(.068,.175);
+        }
+
+        float NeedleShadow(float3 rest,float shadow)
+        {
+            float4 ray = LOAD_TEXTURE2D(_VidalShade,int2(1,0));
+            float length2 = dot(ray.xyz,ray.xyz);
+            UNITY_BRANCH if (length2 > 0 && ray.w > 0)
+            {
+                float4 start = LOAD_TEXTURE2D(_VidalShade,int2(0,0));
+                float3 d = rest-start.xyz;
+                float t = saturate(dot(d,ray.xyz)/length2);
+                float penumbra = 1-smoothstep(0,ray.w,length(d-t*ray.xyz));
+                float shade = start.w*penumbra*(1-smoothstep(0,1,t));
+                if (shade > 0) shadow = ContactShadow(shade,shadow);
+            }
+            return shadow;
         }
 
         // Body-only coordinates move with the grain. Use the existing mipmapped
@@ -248,6 +341,7 @@ Shader "Blackheads/Portrait"
             float shadow;
             float3 finish;
             float3 n = ContactNormal(i,shadow,finish);
+            if (layer || _Part < .5) shadow = NeedleShadow(i.rest.xyz,shadow);
             float3 v = GetWorldSpaceNormalizeViewDir(i.world);
             float3 key = normalize(float3(-82,105,-70)-i.world*1000);
             float3 fill = normalize(float3(102,50,-70)-i.world*1000);
@@ -256,6 +350,11 @@ Shader "Blackheads/Portrait"
             {
                 float3 l = _Diagnostic == 12 ? key : normalize(float3(82,105,-70)-i.world*1000);
                 float grey = .40*(.28+.90*saturate(.15+.85*dot(n,l)))+.10*Spec(n,v,l,32);
+                UNITY_BRANCH if (abs(i.cover.w) > 0)
+                {
+                    float2 glints = VidalReflection(i,n,v,l,l,float2(1,0));
+                    grey += glints.x + glints.y;
+                }
                 return half4((grey*(1-shadow)).xxx,1);
             }
             if (_Part > 5.5 && !layer)
@@ -338,6 +437,12 @@ Shader "Blackheads/Portrait"
                 + .47*vis.g*Spec(fine,v,fill,power)+.53*vis.b*Spec(fine,v,rim,power));
             float coat = film.g*(.54+.38*zone.b)*(vis.r*Spec(fine,v,key,lerp(108,35,film.b))
                 + .54*vis.g*Spec(fine,v,fill,lerp(146,32,film.b)));
+            UNITY_BRANCH if (abs(i.cover.w) > 0)
+            {
+                float2 glints = VidalReflection(i,fine,v,key,fill,vis.rg*float2(1,.62));
+                broad += glints.x*(.52+film.r);
+                coat += glints.y*(.86+1.55*film.g);
+            }
             float3 color = (diffuse+(broad+coat)*detail)*(1-shadow);
             float3 wall = float3(.44,.135,.078)*(.75+.25*light)/(1+i.effect.y*1.32);
             // Use the interpolated radius at the mouth, so a partially

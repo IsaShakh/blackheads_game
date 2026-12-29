@@ -95,7 +95,7 @@ namespace Blackheads.Gestures
                 // late stroke can commit only in the open interval after the last hold.
                 px = Vector2.Lerp(old.Px, px, visible);
                 measured = confirmed + (at - confirmed) * visible;
-                double from = tool is ToolCode.Tissue or ToolCode.Spatula or ToolCode.Vacuum or ToolCode.Tweezers
+                double from = tool is ToolCode.Tissue or ToolCode.Spatula or ToolCode.Vacuum or ToolCode.Tweezers or ToolCode.Strip
                     ? Math.Max(confirmed, closed) : confirmed;
                 at = Math.Max(closed, from + (at - from) * visible);
                 phase = Phase.Canceled;
@@ -128,8 +128,8 @@ namespace Blackheads.Gestures
         // measured movement on that very boundary may complete its visible prefix.
         internal void CompletePrefix(int id, Vector2 px, double at, bool ui, Phase phase)
         {
-            if (phase == Phase.Ended && tool is not (ToolCode.Vacuum or ToolCode.Tweezers)) return;
-            if (Active || tool is not (ToolCode.Tissue or ToolCode.Spatula or ToolCode.Vacuum or ToolCode.Tweezers) || Pending.Count == 0) return;
+            if (phase == Phase.Ended && tool is not (ToolCode.Vacuum or ToolCode.Tweezers or ToolCode.Strip)) return;
+            if (Active || tool is not (ToolCode.Tissue or ToolCode.Spatula or ToolCode.Vacuum or ToolCode.Tweezers or ToolCode.Strip) || Pending.Count == 0) return;
             var stop = Pending[^1];
             if (stop.Phase != Phase.Canceled || stop.Clipped || stop.Contacts[0].Id != id ||
                 !ToolDriver.SameStamp(at, stop.At)) return;
@@ -169,7 +169,7 @@ namespace Blackheads.Gestures
                     {
                         // Ended can be the only measured movement. Cancelling its
                         // endpoint must not turn the preceding interval into a hold.
-                        Pending[i] = knot.Cancelled(measured:knot.Tool is ToolCode.Vacuum or ToolCode.Tweezers);
+                        Pending[i] = knot.Cancelled(measured:knot.Tool is ToolCode.Vacuum or ToolCode.Tweezers or ToolCode.Strip);
                         break;
                     }
             }

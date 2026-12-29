@@ -54,6 +54,9 @@ namespace Blackheads.Gestures
         public string ControlPointsVersion { get; }
         public IReadOnlyList<Zone> Zones { get; }
         public string ActiveZoneId { get; private set; }
+        // Material coordinates survive a camera rebind, but never a new run.
+        internal StripSheet Sheet;
+        internal int StripSequence;
         public bool IsComplete => Loop == null || Loop.IsComplete;
 
         internal CharacterSession(NoseLayout layout, GestureRouter router, Zone[] zones, string meshVersion,

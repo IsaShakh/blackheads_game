@@ -235,7 +235,7 @@ namespace Blackheads.Session
                     limitPending: before.LimitPending, bend: ClampBend(input.Bend.Value, before.Path * shape.LengthM));
                 return new MotionStep(shifted, seconds);
             }
-            var clock = new MotionClock(load, input.RampSeconds, seconds, input.RampElapsed);
+            var clock = new MotionClock(load, input.RampSeconds, seconds, input.RampElapsed,input.FallSeconds);
             double f = before.Path, neck = before.Neck, radius = before.RadiusM;
             bool full = clock.Move(ref f, 1, shape.FirstSeconds, shape.Threshold);
             if (full && before.Path < 1) radius = shape.BaseRadiusM;

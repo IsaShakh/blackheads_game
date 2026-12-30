@@ -427,6 +427,323 @@ namespace Blackheads.Tests
             Assert.That(Pose.Valid,Is.False);
             Assert.That(Session.Transitions,Is.Empty);
         }
+
+        [TestCase(30,false)]
+        [TestCase(30,true)]
+        [TestCase(60,false)]
+        public void InputAndPresentationCanRunAtDifferentRates(int hz,bool extraFrames)
+        {
+            Open();
+            for (int i=0;i<=hz/5;i++)
+            {
+                double at = (double)i/hz;
+                float r = 4-(float)i/(hz/5);
+                Both(i==0 ? Phase.Began : Phase.Moved,at,-r,r,i%2==0);
+                driver.AdvanceTo(at+.002);
+                if (extraFrames) driver.AdvanceTo(at+.018);
+            }
+            driver.AdvanceTo(.58);
+            Assert.That(Part.Path,Is.EqualTo(.5).Within(1e-6));
+            Send(8,Phase.Canceled,.831,-3);
+            driver.AdvanceTo(1);
+            Assert.That(Session.Score,Is.EqualTo(1));
+        }
+
+        [TestCase(30)]
+        [TestCase(-45)]
+        [TestCase(180)]
+        public void RotationWithoutShorteningDoesNotBecomeAChordSqueeze(float degrees)
+        {
+            Open();
+            Both(Phase.Began,0,-4,4);
+            var d = Quaternion.AngleAxis(degrees,Vector3.forward)*Vector3.right*4;
+            Send(8,Phase.Moved,12,-d.x,-d.y);
+            Send(2,Phase.Moved,12,d.x,d.y);
+            driver.AdvanceTo(13);
+            Assert.That((Part.Path,Part.Preload,Session.Score),Is.EqualTo((0d,0d,0)));
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void LossOfEitherSupportCannotFinishAnEarlierHold(int change)
+        {
+            Open();
+            Squeeze();
+            driver.AdvanceTo(.58);
+            if (change==0) surface.enabled = false;
+            if (change==1) camera.orthographicSize *= 2;
+            if (change==2) camera.transform.localPosition += Vector3.right*.04f;
+            driver.AdvanceTo(1.5);
+            Assert.That(Pose.Valid,Is.False);
+            Assert.That(Part.Path,Is.EqualTo(.5).Within(1e-6));
+            Assert.That(Session.Score,Is.Zero);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ReleasingDuringTheMeasuredMovementPreservesItsPrefix(bool cancel)
+        {
+            Open();
+            Both(Phase.Began,0,-4,4);
+            Send(8,Phase.Moved,1.16,-3);
+            Send(2,Phase.Ended,1.16,3);
+            if (cancel) Send(2,Phase.Canceled,1.16,3);
+            driver.AdvanceTo(2);
+            Assert.That(Part.Path,Is.EqualTo(.7).Within(1e-6));
+            Assert.That(Session.Score,Is.Zero);
+        }
+
+        [Test]
+        public void NoAutomaticTransferWhenShiftingOutOfTheWindow()
+        {
+            Open();
+            Squeeze();
+            driver.AdvanceTo(.42);
+            double u = Part.Path;
+            Both(Phase.Moved,.5,-3,3,false,2);
+            driver.AdvanceTo(.55);
+            Assert.That(Part.Path,Is.InRange(u,u+.08));
+            double saved = Part.Path;
+            Both(Phase.Moved,.8,-3,3);
+            driver.AdvanceTo(3);
+            Assert.That(Part.Path,Is.EqualTo(saved));
+            Assert.That(Part.Linked,Is.True);
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void BothMeasurementsSurviveAnEarlyEndInTheSameBatch(int kind)
+        {
+            Open();
+            Both(Phase.Began,0,-4,4);
+            if (kind==1) router.Handle(7,Phase.Began,At(0),1.16,true);
+            Send(2,kind==0 ? Phase.Ended : Phase.Moved,1.16,3);
+            if (kind==2) router.Handle(7,Phase.Began,At(0),1.16,true);
+            Send(8,Phase.Moved,1.16,-3);
+            driver.AdvanceTo(2);
+            Assert.That(Part.Path,Is.EqualTo(.7).Within(1e-6));
+            Assert.That(Pose.Valid,Is.False);
+            Assert.That(Session.Score,Is.Zero);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void PairStartsAtBothFinalPositionsOnTheBeganStamp(bool firstMovesLate)
+        {
+            Open();
+            Send(8,Phase.Began,0,-4);
+            if (!firstMovesLate) Send(8,Phase.Moved,.1,-3);
+            Send(2,Phase.Began,.1,4);
+            if (firstMovesLate) Send(8,Phase.Moved,.1,-3);
+            driver.AdvanceTo(8);
+            Assert.That((Part.Path,Part.Preload,Session.Score),Is.EqualTo((0d,0d,0)));
+            Assert.That(Pose.Valid,Is.True);
+            Assert.That(Pose.Factors[0],Is.Zero);
+        }
+
+        [Test]
+        public void SuccessfulReleaseImmediatelyClosesThePublishedPair()
+        {
+            Open();
+            Squeeze();
+            int wrong = 0;
+            driver.Posed += p => { if (!Part.Linked && p.Valid && p.Key.HasValue) wrong++; };
+            driver.AdvanceTo(.83);
+            Assert.That(Part.Owner,Is.EqualTo(Owner.InFlight));
+            Assert.That(wrong,Is.Zero);
+            Assert.That(Pose.Valid,Is.False);
+            Assert.That(Pose.Key,Is.Null);
+            driver.AdvanceTo(1);
+            Assert.That(driver.Fingers.LastRejection,Is.Null);
+        }
+
+        [Test]
+        public void FallingThroughTheDropThresholdUsesOnlyTheTimeAboveIt()
+        {
+            Open(Target(Shape.Drop(.2,.1,.5,.4,.25),Step(Tool.Fingers)));
+            Both(Phase.Began,0,-4,4);
+            Both(Phase.Moved,.2,-3.75f,3.75f);
+            driver.AdvanceTo(2.2);
+            double u = Part.Path;
+            Assert.That(u,Is.Positive);
+            Both(Phase.Moved,3.2,-3.875f,3.875f);
+            driver.AdvanceTo(3.2);
+            // p = .25 -> .125. Only .4s contribute a triangle of area .0125.
+            Assert.That(Part.Path-u,Is.EqualTo(.025).Within(1e-6));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AnotherGameTouchCancelsAnEndAtTheSameStamp(bool thirdFirst)
+        {
+            Open();
+            Squeeze();
+            if (thirdFirst) Send(7,Phase.Began,.83,0);
+            Send(8,Phase.Ended,.83,-3);
+            if (!thirdFirst) Send(7,Phase.Began,.83,0);
+            driver.AdvanceTo(1);
+            Assert.That((Part.Linked,Session.Score),Is.EqualTo((true,0)));
+        }
+
+        [Test]
+        public void PassiveUiDoesNotPressButCountsTowardsTheReleaseBarrier()
+        {
+            Open();
+            Squeeze();
+            router.BeginPassiveTouch(3,.3);
+            Both(Phase.Ended,.58,-3,3);
+            Squeeze(.7);
+            driver.AdvanceTo(2);
+            Assert.That(Part.Path,Is.EqualTo(.5).Within(1e-6));
+            Assert.That(zoom,Is.Zero);
+            Both(Phase.Ended,2.1,-3,3);
+            Send(3,Phase.Ended,2.2,0);
+            Squeeze(2.3);
+            driver.AdvanceTo(3);
+            Assert.That(Session.Score,Is.EqualTo(1));
+        }
+
+        [TestCase(1f)]
+        [TestCase(2f)]
+        public void ActualGainIsFrozenAndRecordedForWidePairs(float scale)
+        {
+            var result = Start(Target(Plug,Step(Tool.Fingers)));
+            Assert.That(result.Valid,Is.True,result.Reason);
+            driver.Bind(input,live,surface,camera,live.Layout.Support);
+            var log = new EpisodeLog(Session,"pair","K7","test");
+            input.Capture = log;
+            try
+            {
+                if (scale>1) driver.SetCorrection(Vector2.zero,scale);
+                float r = scale>1 ? 4 : 8;
+                var offset = scale>1 ? Vector2.zero : LoopContact.Offset(camera.pixelRect,Screen.dpi);
+                void Down(int id,Phase phase,double t,float x) => router.Handle(id,phase,At(x)-offset,t);
+                Down(8,Phase.Began,0,-r);
+                Down(2,Phase.Began,0,r);
+                driver.AdvanceTo(0);
+                Assert.That(driver.View.Gain,Is.EqualTo(4/r).Within(1e-5));
+                Down(2,Phase.Moved,.2,.75f*r);
+                Down(8,Phase.Moved,.2,-.75f*r);
+                driver.AdvanceTo(.58);
+                Assert.That(Part.Path,Is.EqualTo(.5).Within(1e-6));
+                Assert.That(driver.View.Gain,Is.EqualTo(4/r).Within(1e-5));
+            }
+            finally
+            {
+                input.Capture = null;
+                log.Dispose();
+            }
+            try
+            {
+                var lines = System.IO.File.ReadAllLines(log.FilePath);
+                Assert.That(lines.Any(s=>s.Contains("\"type\":\"correction\"") &&
+                    Mathf.Abs(JsonUtility.FromJson<Correction>(s).gain-(scale>1 ? 1 : .5f))<1e-5f),Is.True);
+            }
+            finally { System.IO.File.Delete(log.FilePath); }
+        }
+
+        [System.Serializable]
+        sealed class Correction { public float gain = 0; }
+
+        [Test]
+        public void ObliqueMovementCannotJumpASingleExcludedTexel()
+        {
+            // A 1.1 mm sweep projects to less than .1 mm in this view.
+            // Neither endpoint covers the texel near the leftmost point.
+            var mesh = surface.sharedMesh;
+            var geometry = new NoseLayout.Surface(mesh);
+            var header = new SurfaceHeader("m","z","c",geometry.Fingerprint(),"42",new[]{"nose"},new[]{0});
+            var gates = new byte[]{1,0};
+            const int size = 2000;
+            var bits = new byte[size*size/8];
+            int index = size*500+202;
+            bits[index/8] = (byte)(1<<(index%8));
+            var all = new CoveragePlane(2,2,new byte[]{15});
+            var data = SurfacePackage.Encode(header,gates,new[]{-1,-1,-1},all,all,new CoveragePlane(size,size,bits));
+            Assert.That(SurfacePackage.TryOpen(mesh,header,data,gates,out var package).Valid,Is.True);
+            var site = new Placement(4,"nose",Tip,4,.0005f,package.SupportHash,Plug);
+            var bindings = new[]{site.Binding};
+            var layout = new NoseLayout(mesh,geometry,bindings,"42",package,
+                new[]{site.Definition(limits)},new[]{site.RadiusM});
+            var zones = new[]{new CharacterSession.Zone("nose",null,new NoseLayout.Target[0],bindings)};
+            live = new CharacterSession(layout,router,zones,"m","z","c");
+            var q = Quaternion.AngleAxis(85,Vector3.right);
+            camera.transform.SetPositionAndRotation(new Vector3(-.01f,-.01f,0)+q*Vector3.back*.1f,q);
+            Bind();
+            Both(Phase.Began,0,-4,4,false,-.55f);
+            driver.AdvanceTo(0);
+            Assert.That(Pose.Valid,Is.True);
+            Both(Phase.Moved,.2,-4,4,false,.55f);
+            driver.AdvanceTo(.3);
+            Assert.That(Pose.Valid,Is.False);
+            Assert.That(Part.Path,Is.Zero);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void WideGrabKeepsItsGainWhenTheFirstEventIsAnEnd(bool early)
+        {
+            Assert.That(Start(Target(Plug,Step(Tool.Fingers))).Valid,Is.True);
+            driver.Bind(input,live,surface,camera,live.Layout.Support);
+            var offset = LoopContact.Offset(camera.pixelRect,Screen.dpi);
+            router.Handle(8,Phase.Began,At(-8)-offset,0);
+            router.Handle(2,Phase.Began,At(8)-offset,0);
+            if (!early) router.Handle(8,Phase.Moved,At(-6)-offset,1.16);
+            router.Handle(2,Phase.Ended,At(6)-offset,1.16);
+            if (early) router.Handle(8,Phase.Moved,At(-6)-offset,1.16);
+            driver.AdvanceTo(2);
+            Assert.That(Part.Path,Is.EqualTo(.7).Within(1e-6));
+        }
+
+        [Test]
+        public void ABackgroundFilamentHasOnlyTheTwoSurfaceMarks()
+        {
+            Open(new Placement(9,"nose",Tip,4,.0005f,version));
+            int drives = 0;
+            Session.Timeline.DriveRecorded += _ => drives++;
+            Squeeze();
+            driver.AdvanceTo(3);
+            Assert.That(Pose.Valid,Is.True);
+            Assert.That(Pose.Key,Is.Null);
+            Assert.That(Pose.Factors.Take(2),Is.All.EqualTo(1));
+            Assert.That((Session.Score,drives),Is.EqualTo((0,0)));
+        }
+
+        [Test]
+        public void APartialMacroShoulderKeepsAccessAcrossZones()
+        {
+            Open(Target(Macro,Step(Tool.VidalNeedle),Step(Tool.Fingers)));
+            Session.Timeline.Push(.01,new Drive(Part.Key,Tool.VidalNeedle,action:ActionKind.Confirm));
+            driver.AdvanceTo(.01);
+            Squeeze(.1);
+            driver.AdvanceTo(.65);
+            Assert.That(Part.Path,Is.EqualTo(.5).Within(1e-6));
+            Assert.That(Part.Preload,Is.Positive);
+            live.SelectZone("cheek");
+            driver.AdvanceTo(.7);
+            Assert.That(Part.Preload,Is.Zero);
+            Assert.That(Part.AccessB,Is.True);
+            live.SelectZone("nose");
+            Both(Phase.Ended,.8,-3,3);
+            Squeeze(.9,true);
+            driver.AdvanceTo(2);
+            Assert.That((Part.Owner,Session.Score),Is.EqualTo((Owner.InFlight,1)));
+        }
+
+        [Test]
+        public void ReleaseDuringPressureDecayHasAnAnalyticalTime()
+        {
+            Open();
+            Squeeze();
+            driver.AdvanceTo(.8);
+            // 30 ms of full pressure remain. A short linear decay has p(t)=1-1.25t.
+            Both(Phase.Moved,.9,-3.125f,3.125f);
+            driver.AdvanceTo(1);
+            double exit = .8+(1-System.Math.Sqrt(1-2*1.25*.03))/1.25;
+            Assert.That(Session.Transitions.Single(t=>t.Event==EventKind.Detached).At,Is.EqualTo(exit).Within(1e-8));
+        }
     }
 }
 #endif

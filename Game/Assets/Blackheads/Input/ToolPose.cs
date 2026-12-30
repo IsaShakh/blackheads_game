@@ -91,6 +91,8 @@ namespace Blackheads.Gestures
         // Factors: closure, tension, effective grip, jaw clearance in metres.
         // Strip: 39 nodes (3 rows of 13) then one tab. 9 factors: readiness,
         // then front (m), slack (m), tension and adhesion for each of the two rows.
+        // Fingers: one hover point without factors, or A, B, window centre,
+        // 24 vertices around A and 24 around B. Factors: pA, pB, bias, alignment with grip.
         public readonly Vector3[] Points;
         // Tissue uses one outline (16 points starting on Right) per stamp. The remaining
         // points correspond to these keys in K3 order. Factors: pressure, dx M, dy M, flip.

@@ -67,14 +67,16 @@ namespace Blackheads.Gestures
 
         static Drive Travel(PartKey key,double p0,double p1,double dt)
         {
-            // The common motion clock integrates a rising load including all
-            // phase thresholds. Use the segment mean on a short unloading step.
+            // Integrate both signs of pressure change on the common motion
+            // clock so a threshold or an exit may fall inside this interval.
             if (p1>p0+1e-9)
             {
                 double offset = dt*p0/(p1-p0);
                 return new Drive(key,Tool.Fingers,p:p1,c:1,rampSeconds:dt+offset,rampElapsed:offset);
             }
-            return new Drive(key,Tool.Fingers,p:(p0+p1)*.5,c:1);
+            if (p0>p1+1e-9)
+                return new Drive(key,Tool.Fingers,p:p0,c:1,fallSeconds:dt*p0/(p0-p1));
+            return new Drive(key,Tool.Fingers,p:p1,c:1);
         }
 
         public void Process(in ToolSpan span,ToolFrame output)
@@ -89,7 +91,7 @@ namespace Blackheads.Gestures
             if (span.Current.Length==1)
             {
                 key = null;
-                if (!Matches(span) || !Ray(span,0,out var hover))
+                if (!Matches(span.View,span.Character.Layout) || !Ray(span,0,out var hover))
                 {
                     Reject(span,output,"hover");
                     return;
@@ -103,6 +105,7 @@ namespace Blackheads.Gestures
             bool entering = span.Previous.Length!=2;
             if (entering)
             {
+                previous = null;
                 broken = false;
                 LastRejection = null;
                 key = null;
@@ -110,13 +113,25 @@ namespace Blackheads.Gestures
                 minimum = MinDistance;
                 left = px[0].x==px[1].x ? (px[0].y<=px[1].y ? 0 : 1) : (px[0].x<px[1].x ? 0 : 1);
             }
-            if (broken || !Matches(span))
+            if (broken || !Matches(span.View,span.Character.Layout))
             {
                 Reject(span,output,broken ? null : "view");
                 return;
             }
-            var seat = new Seat();
-            if (!Fit(span,seat))
+            bool still = !entering && previous.Pixels[0].Equals(px[0]) && previous.Pixels[1].Equals(px[1]);
+            var seat = still ? previous : new Seat();
+            if (still)
+            {
+                // Rest geometry, both rays and the view are unchanged. Only
+                // overlay controls can enter these already verified patches.
+                foreach (var patch in seat.Patches)
+                    if (!Clear(span.View,patch))
+                    {
+                        Reject(span,output,"ui");
+                        return;
+                    }
+            }
+            else if (!Fit(span,seat))
             {
                 Reject(span,output,"support");
                 return;
@@ -127,12 +142,13 @@ namespace Blackheads.Gestures
                 start = previous = seat;
                 Select(span,seat,true,out alignment);
             }
+            else if (still) alignment = aim;
             else if (key.HasValue && !Select(span,seat,false,out alignment))
             {
                 Reject(span,output,"window");
                 return;
             }
-            if (start.Distance<=minimum || seat.Distance<minimum || Vector3.Dot(start.Axis,seat.Axis)<=0)
+            if (start.Distance<=minimum || seat.Distance<minimum || Vector3.Dot(start.Axis,seat.Axis)<.0001f)
             {
                 Reject(span,output,"span");
                 return;
@@ -152,7 +168,7 @@ namespace Blackheads.Gestures
                 Math.Abs(Vector3.Dot(da,seat.Across))+Math.Abs(Vector3.Dot(db,seat.Across));
             double speed = dt>0 && slip>2e-7 ? Math.Round(slip*.5,7)/dt : 0;
             double grip = 1/(1+speed/SlipSpeed);
-            if (key is PartKey target)
+            if (!still && key is PartKey target)
             {
                 double p0 = pressure*aim*grip;
                 double p1 = load*alignment*grip;
@@ -166,6 +182,15 @@ namespace Blackheads.Gestures
             previous = seat;
             pressure = load;
             aim = alignment;
+        }
+
+        internal ToolPose Committed(in ToolPose pose,LoopSession session)
+        {
+            if (pose.Key is not PartKey target ||
+                session.TryRead(target,out var part) && part.Linked) return pose;
+            key = null;
+            broken = true;
+            return new ToolPose(pose.Run,pose.At,Tool.Fingers,null,default,default,default,null,null,0,0,false);
         }
     }
 }

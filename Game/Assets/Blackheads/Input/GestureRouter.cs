@@ -150,7 +150,7 @@ namespace Blackheads.Gestures
             if (state == State.WaitForRelease)
             {
                 // A just-ended pair may still have one finger down on this exact boundary.
-                if (overUi) Driver?.Cancel(time);
+                if (overUi || SelectedTool==ToolKind.Fingers && Mode==GestureMode.Tool) Driver?.Cancel(time);
                 return;
             }
             if (overUi || state == State.Pair || state == State.Pinch ||
@@ -214,7 +214,8 @@ namespace Blackheads.Gestures
         private void End(int id, Vector2 point, double time)
         {
             var ended = state;
-            state = held.Count == 0 ? State.Idle : State.WaitForRelease;
+            if (ended==State.Pair) Wait();
+            else state = held.Count == 0 ? State.Idle : State.WaitForRelease;
             if (ended == State.Contact && !Routed)
                 Contact?.Invoke(id, Phase.Ended, point);
 

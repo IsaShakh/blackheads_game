@@ -13,6 +13,9 @@ namespace Blackheads.Session
         public readonly PartKey Key;
         public readonly ToolCode Tool;
         public readonly double P, T, C, DistanceM, RampSeconds, RampElapsed, JawOpeningMeters;
+        // A measured unloading segment extrapolates from P to zero in FallSeconds.
+        // Its next sample replaces this drive at the physical endpoint.
+        public readonly double FallSeconds;
         public readonly ActionKind Action;
         public readonly bool Valid, CenterCrossed, EdgeReachable, FreeCorner;
         // Finite travel of 07, projected on each tangent over the same whole interval.
@@ -25,7 +28,8 @@ namespace Blackheads.Session
             double distanceM = 0, ActionKind action = ActionKind.Load, bool valid = true,
             bool centerCrossed = false, bool edgeReachable = false, double rampSeconds = 0,
             double jawOpeningMeters = 0, double intervalSeconds = 0, double distanceAfterBM = 0,
-            Vector3? bend = null, bool freeCorner = false, double rampElapsed = 0, double measuredRate = 1)
+            Vector3? bend = null, bool freeCorner = false, double rampElapsed = 0, double measuredRate = 1,
+            double fallSeconds = 0)
         {
             Key = key;
             Tool = tool;
@@ -38,12 +42,15 @@ namespace Blackheads.Session
             FreeCorner = freeCorner;
             Bend = bend;
             MeasuredRate = measuredRate;
+            FallSeconds = fallSeconds;
             Action = action;
             JawOpeningMeters = jawOpeningMeters;
             Valid = valid && jawOpeningMeters >= 0 && double.IsFinite(jawOpeningMeters) &&
                 p >= 0 && p <= 1 && t >= 0 && t <= 1 && c >= 0 && c <= 1 &&
                 distanceM >= 0 && double.IsFinite(distanceM) && rampSeconds >= 0 && double.IsFinite(rampSeconds) &&
                 rampElapsed >= 0 && rampElapsed <= rampSeconds && (rampElapsed == 0 || tool is ToolCode.Loop or ToolCode.Fingers) &&
+                (fallSeconds==0 || tool==ToolCode.Fingers && rampSeconds==0 &&
+                    fallSeconds>0 && double.IsFinite(fallSeconds)) &&
                 intervalSeconds >= 0 && double.IsFinite(intervalSeconds) &&
                 (measuredRate == 1 || tool == ToolCode.Spatula && action == ActionKind.Load &&
                     measuredRate > 0 && double.IsFinite(measuredRate)) &&
@@ -187,6 +194,19 @@ namespace Blackheads.Session
         public void ContinueLoop(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Loop);
         public void ContinueVacuum(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Vacuum);
         public void ContinueTweezers(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Tweezers);
+
+        public void BreakFingers()
+        {
+            if (stopped || flushing) return;
+            for (int i=holds.Count-1;i>=0;i--)
+            {
+                var previous = holds[i].Start.Input;
+                if (previous.Tool!=ToolCode.Fingers) continue;
+                holds.RemoveAt(i);
+                if (session.TryRead(previous.Key,out var part) && part.Linked)
+                    session.SetMotion(TargetMotion.Stop(part),ActiveSeconds);
+            }
+        }
 
         // The first measured compression starts at zero, so there may be no
         // preceding hold to continue. Only affect the still-open interval.

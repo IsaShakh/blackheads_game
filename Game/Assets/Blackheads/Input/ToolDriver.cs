@@ -51,7 +51,7 @@ namespace Blackheads.Gestures
         public ToolPose? LastPose { get; private set; }
         public Snapshot Current => loop?.Current;
         public ViewSample View => new(cameraView.worldToCameraMatrix, cameraView.projectionMatrix,
-            head.localToWorldMatrix, cameraView.pixelRect, Screen.safeArea, Screen.dpi, offset, gain);
+            head.localToWorldMatrix, cameraView.pixelRect, Screen.safeArea, Screen.dpi, offset, path?.PairGain ?? gain);
 
         internal double Now => Math.Max(through, input.ActiveTime);
         internal bool InViewport(Vector2 px) => cameraView && cameraView.pixelRect.Contains(px) && Screen.safeArea.Contains(px);
@@ -199,7 +199,13 @@ namespace Blackheads.Gestures
         internal void Revoke(int id, double at) => path.Revoke(id, at);
         internal void CompletePrefix(int id, Vector2 px, double at, bool ui, Phase phase)
         {
-            if (!Changed && !Stale(at)) path.CompletePrefix(id,px,at,ui,phase);
+            // Ended drops the active gain. A late partner on the very same
+            // boundary still belongs to the captured view and its pair gain.
+            if (Stale(at)) return;
+            if (Changed && !(path.Pending.Count>0 && path.Pending[^1].Tool==ToolCode.Fingers &&
+                Fingers!=null && orientation==Screen.orientation && offset.Equals(path.Frozen.OffsetPx) &&
+                Fingers.Matches(path.Frozen,character.Layout))) return;
+            path.CompletePrefix(id,px,at,ui,phase);
         }
         internal void Cancel(double at) => path.Cancel(at);
         internal void Drain() => AdvanceTo(Math.Max(Now, input.Router.ContactTime));
@@ -272,6 +278,14 @@ namespace Blackheads.Gestures
             if (!double.IsFinite(activeSeconds) || activeSeconds < through && !SameStamp(activeSeconds, through))
                 throw new ArgumentOutOfRangeException();
             activeSeconds = Math.Max(activeSeconds,through);
+            // A missing collider or a different projection cannot justify a
+            // stationary hold after the last confirmed sample.
+            if (held is Knot lastPair && handlers[lastPair.Tool] is FingerPairInput fingersInput &&
+                !fingersInput.Matches(lastPair.View,character.Layout))
+            {
+                loop.Timeline.BreakFingers();
+                if (path.Active) input.Router.Cancel(through);
+            }
             if (path.Active && Changed) input.Router.Cancel(activeSeconds);
 
             // Never flush between two inputs on one K3 boundary.
@@ -328,7 +342,8 @@ namespace Blackheads.Gestures
             // Allow one 30 Hz sample plus jitter on a faster display. No motion
             // or extra force is integrated during this short lookahead.
             if (queue.Count==0 && held is Knot tail && tail.Phase is Phase.Began or Phase.Moved &&
-                handlers[tail.Tool] is StripInput && Strip.Sheet?.Held==true && activeSeconds-through<.05)
+                activeSeconds-through<.05 && (handlers[tail.Tool] is StripInput && Strip.Sheet?.Held==true ||
+                handlers[tail.Tool] is FingerPairInput && tail.Points.Length==2))
             {
                 path.HoldThrough(through);
                 return;
@@ -418,6 +433,13 @@ namespace Blackheads.Gestures
         {
             if (!FingerTravel(start,end) || end.At<=start.At) return;
             int count = Fingers.Steps(start.Points,end.Points);
+            // During a turn a chord between two samples can be shorter than
+            // either measured span. Interpolate angle and separation together.
+            var before = start.Points[1]-start.Points[0];
+            var after = end.Points[1]-end.Points[0];
+            bool rotate = start.Points[0]!=end.Points[0] && start.Points[1]!=end.Points[1] &&
+                Vector2.Angle(before,after)>.01f;
+            float turn = Vector2.SignedAngle(before,after)*Mathf.Deg2Rad;
             for (int i=1;i<count;i++)
             {
                 double at = start.At+(end.At-start.At)*i/count;
@@ -431,6 +453,15 @@ namespace Blackheads.Gestures
                     contacts[j] = new TouchSample(start.Contacts[j].Id,Phase.Moved,
                         Vector2.Lerp(start.Contacts[j].Px,end.Contacts[j].Px,t),at);
                     points[j] = Vector2.Lerp(start.Points[j],end.Points[j],t);
+                }
+                if (rotate)
+                {
+                    var center = (points[0]+points[1])*.5f;
+                    var v = before.normalized;
+                    var d = (v*Mathf.Cos(turn*t)+new Vector2(-v.y,v.x)*Mathf.Sin(turn*t))*
+                        (.5f*Mathf.Lerp(before.magnitude,after.magnitude,t));
+                    points[0] = center-d;
+                    points[1] = center+d;
                 }
                 Process(new Knot(start.Tool,start.View,contacts,points,at,Phase.Moved));
                 Commit(at,false);
@@ -593,6 +624,8 @@ namespace Blackheads.Gestures
                 if (cancel && pose.Tool == ToolCode.VidalNeedle && pose.Valid) continue;
                 var published = pose.Tool == ToolCode.Loop && !probe && handlers[pose.Tool] is LoopContact contact
                     ? contact.Committed(pose, Current) : pose;
+                if (pose.Tool==ToolCode.Fingers && handlers[pose.Tool] is FingerPairInput pair)
+                    published = pair.Committed(pose,loop);
                 if (published.Tool == ToolCode.Spatula && blade != null)
                 {
                     if (!published.Valid) slideForce = 0;

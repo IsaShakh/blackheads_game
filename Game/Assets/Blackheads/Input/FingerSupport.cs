@@ -23,14 +23,15 @@ namespace Blackheads.Gestures
             internal Target A,B,Middle;
             internal Vector3 Axis,Across;
             internal double Distance;
+            internal Vector3[][] Patches;
+            internal Vector2[] Pixels;
             internal Vector3[] Points = new Vector3[3+2*ContourSize];
         }
 
-        bool Matches(in ToolSpan span) => camera && head && rest && rest.enabled &&
-            rest.sharedMesh==span.Character.Layout.RestMesh &&
-            camera.worldToCameraMatrix.Equals(span.View.View) && camera.projectionMatrix.Equals(span.View.Projection) &&
-            head.localToWorldMatrix.Equals(span.View.HeadToWorld) && camera.pixelRect.Equals(span.View.Rect) &&
-            Screen.safeArea.Equals(span.View.SafeArea) && Screen.dpi.Equals(span.View.Dpi);
+        internal bool Matches(in ViewSample view,NoseLayout layout) => camera && head && rest && rest.enabled &&
+            rest.sharedMesh==layout.RestMesh && camera.worldToCameraMatrix.Equals(view.View) &&
+            camera.projectionMatrix.Equals(view.Projection) && head.localToWorldMatrix.Equals(view.HeadToWorld) &&
+            camera.pixelRect.Equals(view.Rect) && Screen.safeArea.Equals(view.SafeArea) && Screen.dpi.Equals(view.Dpi);
 
         float Scale(Vector2 center)
         {
@@ -65,7 +66,7 @@ namespace Blackheads.Gestures
             return true;
         }
 
-        bool Patch(in ToolSpan span,in Target origin,Vector3[] contour)
+        bool Clear(in ViewSample view,Vector3[] contour)
         {
             var min = new Vector2(float.PositiveInfinity,float.PositiveInfinity);
             var max = -min;
@@ -75,11 +76,30 @@ namespace Blackheads.Gestures
                 min = Vector2.Min(min,pixel);
                 max = Vector2.Max(max,pixel);
             }
-            if (!span.View.Rect.Contains(min) || !span.View.Rect.Contains(max) ||
-                !span.View.SafeArea.Contains(min) || !span.View.SafeArea.Contains(max) ||
-                input.CoversButton(min,max)) return false;
-            var area = new Footprint(new Anchor(origin.Triangle,origin.Weights),new[]{contour},Gap);
+            return view.Rect.Contains(min) && view.Rect.Contains(max) &&
+                view.SafeArea.Contains(min) && view.SafeArea.Contains(max) && !input.CoversButton(min,max);
+        }
+
+        bool Patch(in ToolSpan span,Seat seat,int index,in Target origin,Vector3[] contour)
+        {
+            if (!Clear(span.View,contour)) return false;
+            seat.Patches[index] = contour;
+            // Swept convex hulls include the interior between samples even at
+            // grazing angles where a tiny screen motion covers a large patch.
+            var prior = previous==null ? null : new[]{previous.Patches[index]};
+            var area = new Footprint(new Anchor(origin.Triangle,origin.Weights),new[]{contour},Gap,prior);
             var result = span.Support.Check(area,camera);
+            if (prior!=null && result.Reason=="gap")
+            {
+                // Two almost coincident edges on different tangents can give
+                // K6 an ill-conditioned height plane. Check the actual end
+                // patch and the entire swept area on one tangent, at the same tolerance.
+                if (!span.Support.Check(new Footprint(area.Origin,area.ContoursM,Gap),camera).Valid) return false;
+                var plane = new Plane(origin.Normal,origin.Position);
+                var from = System.Array.ConvertAll(prior[0],plane.ClosestPointOnPlane);
+                var to = System.Array.ConvertAll(contour,plane.ClosestPointOnPlane);
+                result = span.Support.Check(new Footprint(area.Origin,new[]{to},Gap,new[]{from}),camera);
+            }
             if (!result.Valid) return false;
             foreach (var sample in result.Supports)
                 if (Vector3.Dot(origin.Normal,sample.Normal)<.7f) return false;
@@ -102,7 +122,7 @@ namespace Blackheads.Gestures
                     origin.Normal,out var hit) || Vector3.Dot(origin.Normal,hit.Normal)<.7f) return false;
                 seat.Points[offset+i] = hit.Position;
             }
-            return Patch(span,origin,contour);
+            return Patch(span,seat,offset==3 ? 0 : 1,origin,contour);
         }
 
         // Join short connected patches, checking the whole visible band even
@@ -116,7 +136,9 @@ namespace Blackheads.Gestures
             if (chord.magnitude<.004f || Vector3.Dot(a.Normal,b.Normal)<.7f) return false;
             var normal = (a.Normal+b.Normal).normalized;
             var mesh = span.Character.Layout.Support.Geometry;
-            int n = Mathf.CeilToInt(chord.magnitude/.001f);
+            int n = previous?.Patches.Length-2 ?? Mathf.Clamp(Mathf.CeilToInt(chord.magnitude/.001f),8,64);
+            seat.Patches = new Vector3[n+2][];
+            seat.Pixels = span.WorkingPx;
             var path = new Target[n+1];
             var lengths = new double[n+1];
             path[0] = a;
@@ -150,7 +172,7 @@ namespace Blackheads.Gestures
                 var prev = path[i-1];
                 var next = path[i];
                 var width = Vector3.Cross(next.Normal,seat.Axis).normalized*CrossRadius;
-                if (!Patch(span,prev,new[]{prev.Position-last,prev.Position+last,
+                if (!Patch(span,seat,i+1,prev,new[]{prev.Position-last,prev.Position+last,
                     next.Position+width,next.Position-width})) return false;
                 last = width;
             }

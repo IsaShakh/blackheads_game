@@ -502,7 +502,7 @@ namespace Blackheads.Face
                 case 3:
                 case 4:
                     bool grain = site.Kind == 4;
-                    float full = grain ? data.semiAxesM.x : site.Kind == 3 ? .00065f : .00042f;
+                    float full = grain ? data.semiAxesM.x : .5f*(float)data.mouthDiameterM;
                     aspect = grain ? data.semiAxesM.y/full : site.Kind == 3 ? .81f : .87f;
                     height = (grain ? 2 * data.semiAxesM.z : (float)data.depthM) * path * .6f;
                     contactRadius = full * 2 * Mathf.Sqrt(path*(1-path));
@@ -687,7 +687,14 @@ namespace Blackheads.Face
                 case 3:
                 {
                     bool large = site.Kind == 3;
-                    float dome = Oval(x, y, radius, large ? .89f : .94f);
+                    float cover = radius;
+                    if (data.crownRadius > 0)
+                    {
+                        float r = Mathf.Sqrt(x*x+y*y);
+                        cover = Mathf.Lerp(data.crownRadius,radius,
+                            PoreMotion.Ease(.00048f,data.crownRadius,r));
+                    }
+                    float dome = Oval(x, y, cover, large ? .89f : .94f);
                     float centre = Oval(x, y, radius * .57f, .8f);
                     // B splits just the upper cover into two arcs. It cannot
                     // lower the dome or reveal mass before actual travel.
@@ -698,7 +705,7 @@ namespace Blackheads.Face
                     surface.w = .23f * dome;
                     if (!held) return -depth * Oval(x, y, radius*.34f, .38f);
                     if (path <= 0) return exit * dome;
-                    float width = 2 * Mathf.Sqrt(path * (1 - path)) * (large ? .00065f : .00042f);
+                    float width = Mathf.Sqrt(path * (1 - path)) * (float)data.mouthDiameterM;
                     float mouth = Oval(x, y, width + .000055f, large ? .81f : .87f);
                     surface.x = mouth * .5f;
                     surface.y = mouth;

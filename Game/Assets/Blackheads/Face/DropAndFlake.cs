@@ -16,7 +16,7 @@ namespace Blackheads.Face
         WaxTemplate template;
         Vector3[] tip;
         Color[] pigment;
-        int[] faces;
+        int[] faces, compactTip, compactFaces;
         int sides, previous, count;
 
         internal DropAndFlake(WaxTemplate template)
@@ -34,7 +34,7 @@ namespace Blackheads.Face
             template = null;
             tip = null;
             pigment = null;
-            faces = null;
+            faces = compactTip = compactFaces = null;
         }
 
         internal void Build(Mesh mesh, in SkinSite site, in PartState part,float fold = 1)
@@ -42,7 +42,7 @@ namespace Blackheads.Face
             // The closed cover and the weak fill belong to SkinField.
             if (!site.Active && site.Kind != 10) return;
             if (part.Linked && part.Path == 0 && site.Kind is 2 or 3 or 4 or 5 or 9) return;
-            Generate(site,part,fold);
+            Generate(site,part,fold,site.LowDetail);
             mesh.SetVertices(points);
             if (site.Kind == 10) mesh.SetUVs(0,FlakeUV);
             mesh.SetColors(colors);
@@ -79,7 +79,79 @@ namespace Blackheads.Face
             facesToCheck.AddRange(indices);
         }
 
-        void Generate(in SkinSite site,in PartState part,float fold = 1)
+        // pores.py exports Tip as two poles and fifteen rings. FBX import
+        // can reorder vertices, so recover each ring by edge distance from
+        // the root. Keep the odd angular samples, including the landing point.
+        // Cache only indices, once per layout. T6 cuts still use the full Tip.
+        void PrepareCompactTip()
+        {
+            const int rings = 15, columns = 32;
+            if (tip.Length != 2+rings*columns) return;
+            var level = new int[tip.Length];
+            int root = 0;
+            for (int i=1;i<tip.Length;i++) if (tip[i].z < tip[root].z) root = i;
+            level[root] = 1;
+            var subset = new int[2+rings*columns/2];
+            var remap = new int[tip.Length];
+            subset[0] = root;
+            for (int row=1;row<=rings+1;row++)
+            {
+                for (int i=0;i<faces.Length;i+=3)
+                {
+                    int a = faces[i], b = faces[i+1], c = faces[i+2];
+                    if (level[a] != row && level[b] != row && level[c] != row) continue;
+                    if (level[a] == 0) level[a] = row+1;
+                    if (level[b] == 0) level[b] = row+1;
+                    if (level[c] == 0) level[c] = row+1;
+                }
+                var centre = Vector3.zero;
+                int size = 0, last = 0;
+                for (int i=0;i<tip.Length;i++)
+                {
+                    if (level[i] != row+1) continue;
+                    centre += tip[i];
+                    last = i;
+                    ++size;
+                }
+                if (row > rings && size == 1)
+                {
+                    subset[^1] = last;
+                    remap[last] = subset.Length-1;
+                    break;
+                }
+                if (size != columns || row > rings) return;
+                centre /= size;
+                uint occupied = 0;
+                for (int i=0;i<tip.Length;i++)
+                {
+                    if (level[i] != row+1) continue;
+                    var d = tip[i]-centre;
+                    float angle = Mathf.Atan2(d.y/.91f,d.x);
+                    int k = (columns+Mathf.RoundToInt(angle*columns/(2*Mathf.PI)))%columns;
+                    occupied |= 1u << k;
+                    remap[i] = 1+((row-1)*columns+k)/2;
+                    if ((k&1) != 0) subset[remap[i]] = i;
+                }
+                // With 32 samples, a repeated sector also leaves one empty.
+                // Keep the full mesh for any export with a different layout.
+                if (occupied != uint.MaxValue) return;
+            }
+
+            // Collapse neighbouring pairs in the original winding.
+            for (int i=0;i<faces.Length;i+=3)
+            {
+                int a = remap[faces[i]], b = remap[faces[i+1]], c = remap[faces[i+2]];
+                if (a != b && b != c && c != a) Triangle(a,b,c);
+            }
+            if (indices.Count == 3*rings*columns)
+            {
+                compactTip = subset;
+                compactFaces = indices.ToArray();
+            }
+            indices.Clear();
+        }
+
+        void Generate(in SkinSite site,in PartState part,float fold = 1,bool compact = false)
         {
             points.Clear();
             colors.Clear();
@@ -90,11 +162,20 @@ namespace Blackheads.Face
             switch (site.Kind)
             {
                 case 1:
-                    tip ??= DenseWax.ReadTip(template,out pigment,out faces);
-                    for (int i = 0; i < tip.Length; i++)
+                    if (tip == null)
+                    {
+                        tip = DenseWax.ReadTip(template,out pigment,out faces);
+                        PrepareCompactTip();
+                    }
+                    var selection = compact ? compactTip : null;
+                    int size = selection?.Length ?? tip.Length;
+                    for (int j = 0; j < size; j++)
+                    {
+                        int i = selection == null ? j : selection[j];
                         points.Add(PoreMotion.RetainedTip(tip[i],site.Shape,(float)part.Volume) + Vector3.forward * lip);
-                    colors.AddRange(pigment);
-                    indices.AddRange(faces);
+                        colors.Add(pigment[i]);
+                    }
+                    indices.AddRange(selection == null ? faces : compactFaces);
                     break;
                 case 2:
                 case 3:
@@ -212,7 +293,8 @@ namespace Blackheads.Face
                     float u = bottom/length+t;
                     float progress = (float)part.Volume;
                     float pull = 1-progress;
-                    float stretch = 1+(macro ? 1.10f : .52f)*pull;
+                    float give = 1+.6f*(.5f-(float)site.Shape.Hardness);
+                    float stretch = 1+(macro ? 1.10f : .52f)*pull*give;
                     float reach = Mathf.Max(0,u);
                     float roll = Mathf.Sin(7*t-1.6f);
                     float lift = reach*reach;

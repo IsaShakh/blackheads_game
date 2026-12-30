@@ -11,6 +11,7 @@ namespace Blackheads.Face
     {
         [Serializable] sealed class Profile { public Vector4[] rings = null; }
         readonly Material satin, skin, fibres;
+        readonly SkinAppearance appearance;
         readonly Pad left, right;
         readonly long run;
         ToolPose seat;
@@ -22,6 +23,7 @@ namespace Blackheads.Face
         internal FingerPairView(LoopView loop,Material hair,Shader shader,TextAsset source)
         {
             var rings = JsonUtility.FromJson<Profile>(source.text).rings;
+            appearance = loop.Appearance;
             skin = loop.Skin;
             fibres = hair;
             run = loop.Session.Current.Run;
@@ -75,9 +77,9 @@ namespace Blackheads.Face
             dirty = true;
         }
 
-        static float Follow(float value,float goal,float dt)
+        static float Follow(float value,float goal,float dt,float recovery)
         {
-            float x = goal+(value-goal)*Mathf.Exp(-dt/(goal>value ? .024f : .054f));
+            float x = goal+(value-goal)*Mathf.Exp(-dt/(goal>value ? .024f : .054f*recovery));
             return Mathf.Abs(x-goal)<.0005f ? goal : x;
         }
 
@@ -86,10 +88,15 @@ namespace Blackheads.Face
             if (current.Run != run) { Clear(run); return; }
             if (!selected || key is PartKey target && !Attached(target,current)) Release();
             if (!dirty && !active && a+b == 0 && contact == 0) return;
-            if (!dirty && active && goalA == a && goalB == b && contact == 1) return;
+            // One filtered displacement drives the skin, the moving crest and
+            // both soles. The pressures recorded by T8 remain untouched.
+            float compliance = appearance.Compliance;
+            float leftLoad = goalA*compliance, rightLoad = goalB*compliance;
+            if (!dirty && active && leftLoad == a && rightLoad == b && contact == 1) return;
             dt = Mathf.Max(dt,0);
-            a = Follow(a,goalA,dt);
-            b = Follow(b,goalB,dt);
+            float recovery = appearance.RecoveryTime;
+            a = Follow(a,leftLoad,dt,recovery);
+            b = Follow(b,rightLoad,dt,recovery);
             contact = active ? 1 : Mathf.MoveTowards(contact,0,dt/.25f);
             dirty = false;
             if (!active)

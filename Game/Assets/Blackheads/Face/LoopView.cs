@@ -172,6 +172,7 @@ namespace Blackheads.Face
                 metal.SetFloat("_Feather",1);
                 hair = new Material(fibres.sharedMaterial);
                 fibres.sharedMaterial = hair;
+                if (tools) Appearance = new SkinAppearance(skin,hair);
             }
             if (dense)
             {

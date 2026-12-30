@@ -65,6 +65,31 @@ namespace Blackheads.Face
         internal float PlacementRadius(int id) => carriers?.Radius(id) ?? 0;
         FaceOrbit orbit;
         public ToolPresentation Presentation { get; private set; }
+        public SkinAppearance Appearance { get; private set; }
+
+        void ApplySettings(SkinSettings settings)
+        {
+            // A restart can replace all scene bindings while the same driver
+            // is dispatching. Only the bound character may update these copies.
+            if (!connected || !driver || driver.Character != Character ||
+                driver.Current?.Run != Session.Current.Run) return;
+            Appearance.Apply(settings.Size, settings.Depth, settings.Hardness,
+                settings.Elasticity, settings.Oil, settings.Tone);
+        }
+
+        public void SetLowDetail(bool low)
+        {
+            if (Appearance == null || Appearance.LowDetail == low) return;
+            Appearance.LowDetail = low;
+            if (Parts == null) return;
+            Parts.SetLowDetail(low);
+            // Reuse live receivers and their latest mounts, even before the next
+            // LateUpdate. Never resend a pose or ask the driver to advance.
+            var current = Session.Current;
+            carriers.Render(current, Session.Timeline.ActiveSeconds, cloth, Blade);
+            Presentation.Restore(current);
+        }
+
         public string ProfileError { get; private set; }
         Vector2? correction;
         float gain = 1;
@@ -74,7 +99,7 @@ namespace Blackheads.Face
 
         // Explicit K7 input for a reviewed layout. The launch profile still has no targets.
         internal bool TryOpenTools(CharacterProfile source,SkinCatalog catalog,Placement[] sites,
-            ScrapeLimits limits,float gap,IPathProbe probe)
+            ScrapeLimits limits,float gap,IPathProbe probe,SkinSettings? confirmed = null)
         {
             if (!tools) return false;
             if (!source || !input.TryGetComponent<ToolDriver>(out var nextDriver))
@@ -97,7 +122,7 @@ namespace Blackheads.Face
             else
             {
                 sites = (Placement[])sites.Clone();
-                if (!PrepareSkin(source,catalog,sites,limits,gap,probe,out parts,out cameraPath)) return false;
+                if (!PrepareSkin(source,catalog,sites,limits,gap,probe,confirmed,out parts,out cameraPath)) return false;
                 next = parts.Session;
             }
 
@@ -112,10 +137,11 @@ namespace Blackheads.Face
                 // Disposing the previous F3 field restores its material switches.
                 skin.SetFloat("_Part",7);
                 hair.SetFloat("_Part",7);
-                shapeCatalog = catalog;
-                carriers = new CarrierSlots(this,catalog,sites);
+                shapeCatalog = parts.Catalog;
+                carriers = new CarrierSlots(this,shapeCatalog,sites);
                 parts.Receiver = Receive;
-                reopen = () => TryOpenTools(source,catalog,sites,limits,gap,probe);
+                if (Appearance.LowDetail) parts.SetLowDetail(true);
+                reopen = () => TryOpenTools(source,catalog,sites,limits,gap,probe,confirmed);
             }
             driver = nextDriver;
             toolsProfile = source;
@@ -143,7 +169,7 @@ namespace Blackheads.Face
         // SkinParts binds the display and vellus copies as a pair. Always build from the
         // originals, including on restart. A failed validation leaves the live pair in place.
         bool PrepareSkin(CharacterProfile source,SkinCatalog catalog,Placement[] sites,ScrapeLimits limits,
-            float gap,IPathProbe probe,out SkinParts next,out FaceOrbit cameraPath)
+            float gap,IPathProbe probe,SkinSettings? confirmed,out SkinParts next,out FaceOrbit cameraPath)
         {
             next = null;
             cameraPath = null;
@@ -165,7 +191,7 @@ namespace Blackheads.Face
                 fuzzFilter.sharedMesh = originalFuzz;
                 skin.SetFloat("_Part",skinMode);
                 hair.SetFloat("_Part",fuzzMode);
-                var result = SkinParts.TryCreate(this,catalog,source,input.Router,sites,limits,gap,probe,out next);
+                var result = SkinParts.TryCreate(this,catalog,source,input.Router,sites,limits,gap,probe,out next,confirmed);
                 if (!result.Valid) return Refuse(result.Id,result.Reason);
                 cameraPath = new FaceOrbit(this,next.Session);
                 if (cameraPath.Count == 0) return Refuse(0,"Нет видимых опор");
@@ -419,6 +445,9 @@ namespace Blackheads.Face
             // Finger timestamps from the previous clock could otherwise suppress a release.
             input.Router.Reset();
             driver.Bind(input,Character,surface,view,Layout.Support);
+            driver.SettingsApplied -= ApplySettings;
+            ApplySettings(driver.AppliedSettings);
+            driver.SettingsApplied += ApplySettings;
             if (correction.HasValue) driver.SetCorrection(correction.Value,gain);
             if (cloth) cloth.InitializeCarrier();
             driver.TissueCarrier = BindCloth;
@@ -445,6 +474,7 @@ namespace Blackheads.Face
             Session.GroupCommitted -= Committed;
             Session.GroupCommitted += Committed;
             carriers?.Observe(driver.Current,driver,Session.Timeline.ActiveSeconds);
+            if (Appearance.LowDetail) carriers?.Render(driver.Current,Session.Timeline.ActiveSeconds,cloth,Blade);
             Presentation.Restore(driver.Current);
             Presentation.View = driver.View;
             if (driver.LastPose is ToolPose pose) Present(pose);
@@ -516,6 +546,7 @@ namespace Blackheads.Face
             if (driver)
             {
                 if (driver.Vacuum) driver.Vacuum.Carrier = null;
+                driver.SettingsApplied -= ApplySettings;
                 driver.Posed -= Present;
                 driver.Unbind();
             }
@@ -677,6 +708,7 @@ namespace Blackheads.Face
             UpdateProfileControls();
             if (!driver || !driver.isActiveAndEnabled || !view || !surface)
             {
+                if (driver) driver.SettingsApplied -= ApplySettings;
                 if (Presentation.LastPose.HasValue) Presentation.Hide();
                 ReleaseNeedle();
                 ReleaseFingers();
@@ -703,10 +735,22 @@ namespace Blackheads.Face
             {
                 touching = loopContact is ToolPose pose && rim.Fit(pose);
                 wire.enabled = touching;
-                point = loopContact?.Center ?? default;
-                axis = loopContact?.Normal ?? default;
-                Pressure = touching ? loopContact.Value.Factors[2] : 0;
+                if (touching)
+                {
+                    point = loopContact.Value.Center;
+                    axis = loopContact.Value.Normal;
+                    Pressure = loopContact.Value.Factors[2] * Appearance.Compliance;
+                }
+                else if (tool != ToolKind.Loop || !selected || Appearance.Elasticity >= .5f)
+                    Pressure = 0;
                 rimDirty = false;
+                Draw();
+            }
+            if (!touching && Pressure > 0)
+            {
+                float tau = .08f * (.5f - Appearance.Elasticity);
+                Pressure = selected && tool == ToolKind.Loop && tau > 0 ? Pressure * Mathf.Exp(-seconds/tau) : 0;
+                if (Pressure < .0005f) Pressure = 0;
                 Draw();
             }
 
@@ -739,6 +783,7 @@ namespace Blackheads.Face
             static readonly int Root = Shader.PropertyToID("_VacuumRoot");
             readonly System.Collections.Generic.List<Renderer> anchored = new();
             Material face;
+            SkinAppearance appearance;
             Vector3 center, normal, tangent;
             double stamp;
             float height, desired, mask;
@@ -748,6 +793,7 @@ namespace Blackheads.Face
             {
                 stamp = loop.Session.Timeline.ActiveSeconds;
                 face = loop.skin;
+                appearance = loop.Appearance;
                 Texture2D forehead = null;
                 foreach (var zone in loop.Character.Zones)
                     if (zone.Id == "forehead") forehead = zone.Mask;
@@ -800,7 +846,7 @@ namespace Blackheads.Face
             void Integrate(double at)
             {
                 if (at <= stamp) return;
-                double tau = desired > height ? .045 : .075;
+                double tau = desired > height ? .045 * appearance.Compliance : .075 * appearance.RecoveryTime;
                 height = desired + (height-desired)*(float)System.Math.Exp((stamp-at)/tau);
                 stamp = at;
             }
@@ -819,7 +865,7 @@ namespace Blackheads.Face
                 normal = pose.Normal;
                 tangent = pose.Tangent;
                 mask = pose.Factors[5];
-                desired = .00048f * pose.Factors[1];
+                desired = .00048f * pose.Factors[1] * appearance.Compliance;
             }
 
             public void Render(double active,bool selected)

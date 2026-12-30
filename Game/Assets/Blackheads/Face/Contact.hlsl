@@ -28,6 +28,8 @@ CBUFFER_START(UnityPerMaterial)
     float _Feather, _Diagnostic, _Reference, _ForeheadEnabled;
     float4 _Tissue;  // head-local centre and soft occlusion on the display skin
     float4 _Feet[3], _Caps[3];
+    float _SkinOil, _SkinTone;
+    float2 _DomeScale; // approved radial and axial dimensions relative to F3
 CBUFFER_END
 
 TEXTURE2D(_Dense);

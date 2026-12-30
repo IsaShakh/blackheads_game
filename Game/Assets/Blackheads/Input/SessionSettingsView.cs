@@ -31,7 +31,7 @@ namespace Blackheads.Gestures
         readonly Slider[] sliders = new Slider[7];
         readonly Text[] values = new Text[7];
         SkinSettings draft;
-        bool initialized, dirty;
+        bool initialized, useRunDefaults, dirty;
         bool? useSound, useHaptics;
         string folder;
         public SkinSettings Draft => draft;
@@ -59,11 +59,13 @@ namespace Blackheads.Gestures
             if (!initialized)
             {
                 var file = SkinPreferences.Load(StorageDirectory);
-                draft = file?.Settings ?? SkinSettings.Default;
+                useRunDefaults = file == null;
+                if (file != null) draft = file.Settings;
                 useSound = !file?.Mute;
                 useHaptics = !file?.DisableHaptics;
                 initialized = true;
             }
+            if (useRunDefaults) draft = owner.AppliedSettings;
             if (useSound.HasValue) loop.SoundEnabled = useSound.Value;
             if (useHaptics.HasValue) loop.HapticsEnabled = useHaptics.Value;
             if (!open)
@@ -76,9 +78,10 @@ namespace Blackheads.Gestures
             input.FitModes(open);
         }
 
-        internal void Unbind()
+        internal void Unbind(bool replacing)
         {
-            if (dirty) Save();
+            // Applied saves the confirmed values once the replacement is connected.
+            if (dirty && !replacing) Save();
             if (shade) shade.gameObject.SetActive(false);
             if (open) open.gameObject.SetActive(false);
             if (input) input.FitModes(null);
@@ -92,6 +95,7 @@ namespace Blackheads.Gestures
         void Save()
         {
             if (loop == null) return;
+            useRunDefaults = false;
             useSound = loop.SoundEnabled;
             useHaptics = loop.HapticsEnabled;
             Saved = SkinPreferences.Save(StorageDirectory, draft, loop.SoundEnabled, loop.HapticsEnabled);

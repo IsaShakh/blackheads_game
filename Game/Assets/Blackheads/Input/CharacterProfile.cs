@@ -48,6 +48,7 @@ namespace Blackheads.Gestures
                 if (!result.Valid) return result;
                 var accepted = source.WithPlacements(validator.Active, validator.Targets, result.Proofs);
                 accepted.Template = new SessionLayout(this, source.Layout, candidates, limits, gapM, probe);
+                accepted.AppliedSettings = accepted.Template.InitialSettings;
                 current = accepted;
                 return result;
             }

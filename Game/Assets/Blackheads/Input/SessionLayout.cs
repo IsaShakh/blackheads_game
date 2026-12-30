@@ -18,6 +18,16 @@ namespace Blackheads.Gestures
         readonly bool authored;
         readonly int blackheads;
         internal bool Empty => sites.Length == 0;
+        internal SkinSettings InitialSettings
+        {
+            get
+            {
+                var settings = SkinSettings.Default;
+                // A pool supplied directly to K7 already has every optional 01 in play.
+                if (!authored && blackheads > 0) settings.Density = 1;
+                return settings;
+            }
+        }
 
         internal SessionLayout(CharacterProfile profile, NoseLayout source, Placement[] accepted,
             ScrapeLimits limits, float gap, IPathProbe probe)

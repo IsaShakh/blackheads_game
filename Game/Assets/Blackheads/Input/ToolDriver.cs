@@ -131,13 +131,8 @@ namespace Blackheads.Gestures
             try
             {
                 var previous = character;
-                result = previous.Template.Prepare(settings, restSurface, input.Router, out var next);
-                if (!result.Valid) return false;
-                if (previous != character || next.Layout.Support.SupportHash != previous.Layout.Support.SupportHash)
-                {
-                    result = new Validation(0, "profile changed");
-                    return false;
-                }
+                // Bind may reload the menu that owns the input struct.
+                var requested = settings;
                 var restart = input.GetComponent<ISessionScene>()?.RestartFor(restSurface, previous);
                 // F3's rendered test bodies (including background) have a fixed catalog.
                 // V1 supplies the playable profile after F10 can rebuild those bodies.
@@ -146,21 +141,32 @@ namespace Blackheads.Gestures
                     result = new Validation(0, "presentation owns layout");
                     return false;
                 }
-                if (restart == null) Install(next);
-                else
+                if (restart != null)
                 {
-                    // Stage 7 owns the empty layout. Its restart revalidates the profile
-                    // and camera before disconnecting any of the current views.
+                    // LoopView.TryOpenTools runs K7 for the empty stage 7 profile and
+                    // verifies the camera before disconnecting any of the current views.
                     restart();
                     if (character == null || character == previous)
                     {
                         result = new Validation(0, "scene restart refused");
                         return false;
                     }
+                    result = new Validation(Array.Empty<Route>());
                 }
-                character.AppliedSettings = settings;
-                if (settingsView) settingsView.Applied(settings);
-                SettingsApplied?.Invoke(settings);
+                else
+                {
+                    result = previous.Template.Prepare(requested, restSurface, input.Router, out var next);
+                    if (!result.Valid) return false;
+                    if (previous != character || next.Layout.Support.SupportHash != previous.Layout.Support.SupportHash)
+                    {
+                        result = new Validation(0, "profile changed");
+                        return false;
+                    }
+                    Install(next);
+                }
+                character.AppliedSettings = requested;
+                if (settingsView) settingsView.Applied(requested);
+                SettingsApplied?.Invoke(requested);
                 return true;
             }
             finally { starting = false; }
@@ -834,7 +840,7 @@ namespace Blackheads.Gestures
 
         void Disconnect()
         {
-            if (settingsView) settingsView.Unbind();
+            if (settingsView) settingsView.Unbind(starting);
             settingsView = null;
             restSurface = null;
             input.ClearPresses();

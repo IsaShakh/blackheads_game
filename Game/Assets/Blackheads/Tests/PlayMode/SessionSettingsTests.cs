@@ -370,27 +370,43 @@ namespace Blackheads.Tests
             }
         }
 
-        [Test]
-        public void CosmeticChangesKeepAnchorsAndAllTools()
+        [TestCase("Tone")]
+        [TestCase("Oil")]
+        [TestCase("Elasticity")]
+        public void CosmeticChangesKeepAnchorsAndAllTools(string cosmetic)
         {
             Bind(Target(Plug, Step(ToolCode.Loop)), Second(4));
-            var s = Full;
-            foreach (var cosmetic in new[] {"Tone","Oil","Elasticity"})
+            var s = driver.AppliedSettings;
+            Assert.That(driver.Forecast(s), Is.EqualTo(live.Layout.Count));
+            Assert.That(View.Draft, Is.EqualTo(s));
+            if (cosmetic=="Tone") s.Tone = 1;
+            if (cosmetic=="Oil") s.Oil = 0;
+            if (cosmetic=="Elasticity") s.Elasticity = .65f;
+            Assert.That(driver.TryStart(s, out var result), Is.True, result.Reason);
+            Assert.That(driver.Character.Layout.Count, Is.EqualTo(live.Layout.Count));
+            for (int i=0; i<live.Layout.Count; i++)
             {
-                s = Full;
-                if (cosmetic=="Tone") s.Tone = 1;
-                if (cosmetic=="Oil") s.Oil = 0;
-                if (cosmetic=="Elasticity") s.Elasticity = .65f;
-                Assert.That(driver.TryStart(s, out var result), Is.True, result.Reason);
-                for (int i=0; i<live.Layout.Count; i++)
-                {
-                    var p = live.Layout[i];
-                    var other = driver.Character.Layout[i];
-                    Assert.That((p.Id,p.Position,p.Normal), Is.EqualTo((other.Id,other.Position,other.Normal)));
-                }
-                foreach (ToolKind tool in Enum.GetValues(typeof(ToolKind)))
-                    Assert.That(Control(tool + " Tool").IsInteractable(), Is.True);
+                var p = live.Layout[i];
+                var other = driver.Character.Layout[i];
+                Assert.That((p.Id,p.Position,p.Normal), Is.EqualTo((other.Id,other.Position,other.Normal)));
             }
+            foreach (ToolKind tool in Enum.GetValues(typeof(ToolKind)))
+                Assert.That(Control(tool + " Tool").IsInteractable(), Is.True);
+        }
+
+        [Test]
+        public void FirstMenuUsesTheCurrentPoolAfterTheEmptyLaunch()
+        {
+            Bind();
+            Assert.That(View.Draft, Is.EqualTo(SkinSettings.Default));
+            driver.Unbind();
+            Bind(Target(Plug, Step(ToolCode.Loop)), Second(4));
+            Control("Session Settings").onClick.Invoke();
+            Assert.That(Slider("Density").value, Is.EqualTo(1));
+            Control("Advanced").onClick.Invoke();
+            Slider("Oil").value = 0;
+            Control("Start Session").onClick.Invoke();
+            Assert.That(driver.Current.RemainingCount, Is.EqualTo(2));
         }
 
         [TestCase(2)]
@@ -511,9 +527,11 @@ namespace Blackheads.Tests
             yield return null;
             Assert.That(driver.Current.Run, Is.EqualTo(old));
             int applied = 0;
+            var requested = settings.Draft;
             driver.SettingsApplied += _ => ++applied;
             yield return TapButton(4, "Start Session");
             Assert.That(applied, Is.EqualTo(1));
+            Assert.That(driver.AppliedSettings, Is.EqualTo(requested));
             Assert.That(driver.Current.Run, Is.Not.EqualTo(old));
             Assert.That(driver.Current, Is.SameAs(face.Session.Current));
             Assert.That(driver.Character, Is.SameAs(face.Character));

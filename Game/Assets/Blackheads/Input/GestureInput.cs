@@ -19,6 +19,7 @@ namespace Blackheads.Gestures
         private readonly Dictionary<int, Button> buttonPresses = new();
         private readonly Dictionary<Button, ToolKind> toolChoices = new();
         private GestureRouter router;
+        private RectTransform settingsButton;
         private readonly Vector3[] corners = new Vector3[4];
         private bool paused, unfocused;
         private double origin, suspension;
@@ -119,7 +120,8 @@ namespace Blackheads.Gestures
             if (phase == Phase.Began)
             {
                 if (button && button.IsInteractable() &&
-                    (diagnostics || button == cameraButton || button == toolButton || toolChoices.ContainsKey(button)))
+                    (diagnostics || button is SessionSettingsView.Choice || button == cameraButton ||
+                     button == toolButton || toolChoices.ContainsKey(button)))
                     buttonPresses[id] = button;
                 if (diagnostics) Router.BeginPassiveTouch(id, time);
                 else Router.Handle(id, phase, point, time, overUi: target != null);
@@ -134,6 +136,7 @@ namespace Blackheads.Gestures
                 return;
             if (pressed == cameraButton) Router.SetMode(GestureMode.Camera, time);
             else if (pressed == toolButton) Router.SetMode(GestureMode.Tool, time);
+            else if (pressed is SessionSettingsView.Choice) pressed.onClick.Invoke();
             else if (toolChoices.TryGetValue(pressed, out var tool)) Router.SelectTool(tool, time);
             else pressed.GetComponentInParent<LoopDiagnostics>().Toggle();
         }
@@ -245,6 +248,7 @@ namespace Blackheads.Gestures
 
         private void FitPalette()
         {
+            if (settingsButton) FitModes(settingsButton);
             float width = Mathf.Min(358, safeAreaPanel.rect.width - 12) / 4;
             foreach (var entry in toolChoices)
             {
@@ -257,6 +261,23 @@ namespace Blackheads.Gestures
                 label.resizeTextMaxSize = 17;
                 label.horizontalOverflow = HorizontalWrapMode.Overflow;
             }
+        }
+
+        internal void FitModes(RectTransform settings)
+        {
+            settingsButton = settings;
+            float width = settings ? Mathf.Min(358, safeAreaPanel.rect.width - 12) / 3 : 166;
+            void Place(Button button, float column)
+            {
+                var rect = (RectTransform)button.transform;
+                rect.sizeDelta = new Vector2(width - 8, 52);
+                rect.anchoredPosition = new Vector2(column * width, 46);
+            }
+            Place(cameraButton, settings ? -1 : -.5f);
+            Place(toolButton, settings ? 0 : .5f);
+            if (!settings) return;
+            settings.sizeDelta = new Vector2(width - 8, 52);
+            settings.anchoredPosition = new Vector2(width, 46);
         }
 
         // Only scenes that support multiple tools opt in. Keep the prefab's two mode buttons.

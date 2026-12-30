@@ -10,6 +10,7 @@ namespace Blackheads.Session
         public readonly double DepthMeters, Hardness, MouthDiameterMeters;
         public readonly bool CanScrapeFromRest, CanRelease;
         public readonly double Delay, FirstSeconds, SecondDelay, SecondSeconds;
+        readonly double minDelay, maxDelay, minShoulderDelay, maxShoulderDelay;
         public readonly double Threshold, TailThreshold, Split, BridgeShare, BodyWidthM;
         public readonly Vector3 GrainAxesM;
         public readonly Vector2 ApertureM;
@@ -28,9 +29,14 @@ namespace Blackheads.Session
         private Shape(byte kind, double delay, double first, double threshold = 0, double second = 0,
             double secondDelay = 0, double split = 1, double depth = 0, double hardness = 0,
             double tailThreshold = 0, double bridgeShare = 0, double width = 0,
-            bool canRelease = false, Vector3 axes = default, Vector2 aperture = default)
+            bool canRelease = false, Vector3 axes = default, Vector2 aperture = default,
+            double minDelay = 0, double maxDelay = 0, double minShoulderDelay = 0, double maxShoulderDelay = 0)
             : this()
         {
+            this.minDelay = minDelay;
+            this.maxDelay = maxDelay;
+            this.minShoulderDelay = minShoulderDelay;
+            this.maxShoulderDelay = maxShoulderDelay;
             Kind = kind;
             Delay = Positive(delay, nameof(delay));
             FirstSeconds = Positive(first, nameof(first));
@@ -68,7 +74,7 @@ namespace Blackheads.Session
         public static Shape Closed(double depthMeters, double hardness, double travelSpeed,
             double minDelay, double maxDelay) =>
             new Shape(2, DelayAt(hardness, minDelay, maxDelay), depthMeters / Positive(travelSpeed, nameof(travelSpeed)),
-                depth: depthMeters, hardness: hardness);
+                depth: depthMeters, hardness: hardness, minDelay: minDelay, maxDelay: maxDelay);
 
         public static Shape Macro(double depthMeters, double hardness, double travelSpeed,
             double minDelay, double maxDelay, double shoulder, double slowdown,
@@ -79,7 +85,23 @@ namespace Blackheads.Session
             double first = total * shoulder / (shoulder + slowdown * (1 - shoulder));
             return new Shape(3, DelayAt(hardness, minDelay, maxDelay), first,
                 second: total - first, secondDelay: DelayAt(hardness, minShoulderDelay, maxShoulderDelay),
-                split: shoulder, depth: depthMeters, hardness: hardness);
+                split: shoulder, depth: depthMeters, hardness: hardness, minDelay: minDelay, maxDelay: maxDelay,
+                minShoulderDelay: minShoulderDelay, maxShoulderDelay: maxShoulderDelay);
+        }
+
+        // Keep the calibrated travel speed and the two independent delay ranges of 03.
+        // Direct blade eligibility belongs to the new layout, never to the template.
+        public Shape WithPlugProperties(double sizeScale, double depthScale, double hardness)
+        {
+            if (Kind == 1)
+                return new Shape(DepthMeters * depthScale, hardness, false, MouthDiameterMeters * sizeScale);
+            if (Kind is not (2 or 3)) return this;
+            return new Shape(Kind, DelayAt(hardness, minDelay, maxDelay), FirstSeconds * depthScale,
+                second: SecondSeconds * depthScale,
+                secondDelay: Kind == 3 ? DelayAt(hardness, minShoulderDelay, maxShoulderDelay) : 0,
+                split: Split, depth: DepthMeters * depthScale, hardness: hardness,
+                minDelay: minDelay, maxDelay: maxDelay, minShoulderDelay: minShoulderDelay,
+                maxShoulderDelay: maxShoulderDelay);
         }
 
         public static Shape Grain(bool canRelease, Vector3 semiAxesM, Vector2 apertureRadiiM,

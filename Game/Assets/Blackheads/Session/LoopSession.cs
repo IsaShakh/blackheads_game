@@ -15,7 +15,7 @@ namespace Blackheads.Session
         private readonly SessionTarget[] targets;
         private readonly bool toolsProfile;
         private readonly List<SessionEvent> journal = new();
-        private readonly FeedbackWindow feedback = new();
+        private FeedbackWindow feedback = new();
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private readonly List<(double At, Action Invoke)> pending = new();
         private readonly Dictionary<PartKey, LandingData> pendingLandings = new();
@@ -177,6 +177,23 @@ namespace Blackheads.Session
 
         public (int InitialCount, int Score, int LooseCount, int CollectedCount) GetZoneCounts(string origin) =>
             Ledger.ZoneCounts(origin);
+
+        // The F8 launch scene holds this empty session in its camera, feedback and
+        // presentation. Keep those bindings together, but give it a fresh run and clock.
+        public void RestartEmptyTools()
+        {
+            if (!toolsProfile || targets.Length != 0 || notifying || draining)
+                throw new InvalidOperationException("Expected an idle, empty ToolsV2 profile.");
+            timeline?.Stop();
+            StopAudio();
+            DiscardPending();
+            timeline = null;
+            ledger = new PartLedger(targets);
+            feedback = new FeedbackWindow { Seconds = WindowSeconds };
+            journal.Clear();
+            journal.Add(new SessionEvent(SessionEventKind.Restarted, 0, 0));
+            clock.Restart();
+        }
 
         public LoopSession CreateRestarted()
         {

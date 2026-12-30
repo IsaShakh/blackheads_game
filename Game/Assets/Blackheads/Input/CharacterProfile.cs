@@ -46,7 +46,9 @@ namespace Blackheads.Gestures
                 var validator = new RouteValidator(surface, source, limits, gapM);
                 var result = validator.Validate(candidates, probe);
                 if (!result.Valid) return result;
-                current = source.WithPlacements(validator.Active, validator.Targets, result.Proofs);
+                var accepted = source.WithPlacements(validator.Active, validator.Targets, result.Proofs);
+                accepted.Template = new SessionLayout(this, source.Layout, candidates, limits, gapM, probe);
+                current = accepted;
                 return result;
             }
             catch (InvalidDataException error)

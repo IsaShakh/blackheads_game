@@ -324,6 +324,16 @@ namespace Blackheads.Face
             needleSession = null;
         }
 
+        [SerializeField] Shader fingerShader;
+        [SerializeField] TextAsset fingerRings;
+        internal FingerPairView Fingers { get; private set; }
+
+        void ReleaseFingers()
+        {
+            Fingers?.Dispose();
+            Fingers = null;
+        }
+
         // T7 can publish several poses in one input batch. Keep only the last
         // accepted sheet. The mesh and its passengers are resolved together.
         [SerializeField] Shader stripShader;
@@ -429,6 +439,7 @@ namespace Blackheads.Face
             suction.Bind(this);
             BindNeedle();
             ReleaseStrip();
+            ReleaseFingers();
             driver.Posed -= Present;
             driver.Posed += Present;
             Session.GroupCommitted -= Committed;
@@ -510,6 +521,7 @@ namespace Blackheads.Face
             }
             Session.GroupCommitted -= Committed;
             Presentation.Hide();
+            ReleaseFingers();
             ReleaseStrip();
             ReleaseTweezers();
             ReleaseNozzle();
@@ -634,6 +646,9 @@ namespace Blackheads.Face
             PresentNeedle(pose,current);
             PresentTweezers(pose,current);
             PresentStrip(pose,current);
+            if (pose.Tool == ToolCode.Fingers && pose.Valid)
+                Fingers ??= new FingerPairView(this,hair,fingerShader,fingerRings);
+            Fingers?.Apply(pose,current);
             carriers?.Apply(pose);
         }
 
@@ -648,6 +663,7 @@ namespace Blackheads.Face
             Nozzle?.Clear(run);
             HideStrip();
             HideTweezers(run);
+            Fingers?.Clear(run);
             HideNeedle(run);
             carriers?.Hide(run);
             touching = wire.enabled = false;
@@ -663,6 +679,7 @@ namespace Blackheads.Face
             {
                 if (Presentation.LastPose.HasValue) Presentation.Hide();
                 ReleaseNeedle();
+                ReleaseFingers();
                 ReleaseStrip();
                 ReleaseTweezers();
                 ReleaseNozzle();
@@ -705,6 +722,7 @@ namespace Blackheads.Face
             RenderTweezers(snapshot,active,selected && tool == ToolKind.Tweezers);
             if (cloth && selected && tool == ToolKind.Tissue) Parts?.Wipe(cloth);
             RenderStrip(snapshot);
+            Fingers?.Render(seconds,snapshot,selected && tool == ToolKind.Fingers);
             carriers?.Render(snapshot,active,cloth,Blade);
         }
 
@@ -898,7 +916,7 @@ namespace Blackheads.Face
             {
                 "nose" => "Нос", "left-cheek" => "Левая щека", "right-cheek" => "Правая щека",
                 "forehead" => "Лоб", "glabella" => "Межбровье",
-                "chin" => "Подбородок", _ => orbit.Zone
+                "chin" => "Подбородок", "jaw" => orbit.RightJaw ? "Челюсть справа" : "Челюсть слева", _ => orbit.Zone
             };
 
             void Arrow(int step,string glyph)
@@ -912,7 +930,12 @@ namespace Blackheads.Face
                 arrow.raycastTarget = true;
                 var button = arrow.gameObject.AddComponent<Button>();
                 button.targetGraphic = arrow;
-                button.onClick.AddListener(() => SelectZone(orbit.Neighbour(step)));
+                button.onClick.AddListener(() =>
+                {
+                    if (!tools || orbit == null || !orbit.Step(step)) return;
+                    input.Router.SetMode(GestureMode.Camera);
+                    ShowZones();
+                });
             }
         }
 

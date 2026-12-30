@@ -237,8 +237,8 @@ namespace Blackheads.Face.Editor
             var current = profile.CreateSession(rest,new GestureRouter());
             Require(current.Layout.Support?.SupportHash == ToolZoneBake.SupportHash && current.Loop.InitialCount == 0 &&
                 current.Zones.Select(z => z.Id).SequenceEqual(new[] { "nose", "left-cheek", "right-cheek",
-                    "forehead", "glabella", "chin" }) && current.Zones.Sum(z => z.ControlPoints.Count) == 51,
-                "Run ToolZoneBake.Stage6 before installing the tools");
+                    "forehead", "glabella", "chin", "jaw" }) && current.Zones.Sum(z => z.ControlPoints.Count) == 61,
+                "Run ToolZoneBake.Stage7 before installing the tools");
             var shader = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Blackheads/Face/Nozzle.shader");
             Require(shader && !ShaderUtil.ShaderHasError(shader),"Nozzle shader missing or invalid");
             data.FindProperty("toolsProfile").objectReferenceValue = profile;
@@ -249,6 +249,10 @@ namespace Blackheads.Face.Editor
             var strip = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Blackheads/Face/Strip.shader");
             Require(strip && !ShaderUtil.ShaderHasError(strip),"Strip shader missing or invalid");
             data.FindProperty("stripShader").objectReferenceValue = strip;
+            var pads = AssetDatabase.LoadAssetAtPath<Shader>("Assets/Blackheads/Face/FingerPads.shader");
+            Require(pads && !ShaderUtil.ShaderHasError(pads),"Finger shader missing or invalid");
+            data.FindProperty("fingerShader").objectReferenceValue = pads;
+            data.FindProperty("fingerRings").objectReferenceValue = Load<TextAsset>("FingerPads.json");
         }
 
         internal static void MakeToolsProfile(MeshCollider rest)

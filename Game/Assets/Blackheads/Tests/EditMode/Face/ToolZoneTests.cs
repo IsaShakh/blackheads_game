@@ -16,8 +16,8 @@ namespace Blackheads.Tests
 
         const int Triangles = 208652;
         const string Tools = Root+"Tools/";
-        const int ZoneCount = 6;
-        static readonly string[] Names = { "nose","left-cheek","right-cheek","forehead","glabella","chin","Zones","Exclude" };
+        const int ZoneCount = 7;
+        static readonly string[] Names = { "nose","left-cheek","right-cheek","forehead","glabella","chin","jaw","Zones","Exclude" };
 
         [Test]
         public void StagePreservesOwners()
@@ -31,7 +31,7 @@ namespace Blackheads.Tests
                 var profile = AssetDatabase.LoadAssetAtPath<CharacterProfile>(Root+"ToolsProfile.asset");
                 var live = profile.CreateSession(surface,new GestureRouter());
                 Assert.That(live.Zones.Select(z => z.Id),
-                    Is.EqualTo(new[]{"nose","left-cheek","right-cheek","forehead","glabella","chin"}));
+                    Is.EqualTo(new[]{"nose","left-cheek","right-cheek","forehead","glabella","chin","jaw"}));
                 Assert.Zero(live.Loop.InitialCount);
                 Assert.IsNotEmpty(live.Zones[3].ControlPoints);
                 for (int i=0;i<ZoneCount;i++)
@@ -55,12 +55,13 @@ namespace Blackheads.Tests
                 var gates = File.ReadAllBytes(Tools+"Eligibility.bytes");
                 var prior = File.ReadAllBytes(Root+"Eligibility.bytes");
                 var header = new SurfaceHeader(live.MeshVersion,live.MasksVersion,live.ControlPointsVersion,
-                    geometry.Fingerprint(),"",Names.Take(ZoneCount).ToArray(),new[]{0,1,2,3,4,5});
+                    geometry.Fingerprint(),"",Names.Take(ZoneCount).ToArray(),new[]{0,1,2,3,4,5,6});
                 Assert.IsTrue(SurfacePackage.TryOpen(surface.sharedMesh,header,data,gates,out var opened).Valid);
                 Assert.AreEqual(live.Layout.Support.SupportHash,opened.SupportHash);
                 Assert.IsFalse(SurfacePackage.TryOpen(surface.sharedMesh,header,data,prior,out _).Valid);
                 Assert.IsFalse(SurfacePackage.TryOpen(surface.sharedMesh,header,
                     File.ReadAllBytes(Root+"Support.bytes"),prior,out _).Valid);
+                var stage6 = (byte[])gates.Clone();
                 var stage5 = (byte[])gates.Clone();
                 int ownerChanges = 0, unsafeAccepted = 0, forehead = 0, glabella = 0, chin = 0;
                 for (int t = 0; t < Triangles; ++t)
@@ -69,6 +70,11 @@ namespace Blackheads.Tests
                     if (prior[t] != 0 && (owner != prior[t] || reason != prior[Triangles+t])) ownerChanges++;
                     if (owner == 4) forehead++;
                     if (owner == 5) glabella++;
+                    if (owner == 7)
+                    {
+                        stage5[t] = stage6[t] = 0;
+                        stage5[Triangles+t] = stage6[Triangles+t] = 1;
+                    }
                     if (owner == 6)
                     {
                         // Only the old out-of-scope (0,1) triangles may be opened.
@@ -81,6 +87,9 @@ namespace Blackheads.Tests
                         unsafeAccepted++;
                 }
                 using var sha = SHA256.Create();
+                Assert.AreEqual("fd397c632863d5b38708b5800ddecfffc7c116fee610f8dea295371b8d0b9f3b",
+                    System.BitConverter.ToString(sha.ComputeHash(stage6)).Replace("-","").ToLowerInvariant());
+                Assert.AreEqual(3478,gates.Take(Triangles).Count(i => i == 7));
                 Assert.AreEqual("fd5c972be4198c901d7596afe2ba51bd7991c88577bc00f4915f157f0d482e34",
                     System.BitConverter.ToString(sha.ComputeHash(stage5)).Replace("-","").ToLowerInvariant());
                 var stage4 = (byte[])stage5.Clone();
@@ -95,13 +104,14 @@ namespace Blackheads.Tests
                 Assert.AreEqual(2836,forehead);
                 Assert.AreEqual(499,glabella);
                 Assert.AreEqual(809,chin);
-                Assert.AreEqual("ebb55b284695236ed7650c010077436cea77669787333aaffc93bdc527e2dc41",live.MasksVersion);
-                Assert.AreEqual("3ef82e2c0ccbacc75eef0089164ab3e235a1f476e42d5264b7b326c85db48d5e",live.ControlPointsVersion);
-                Assert.AreEqual("152c36e3968e8361df3938754af84a49f2117aba3ba2fcd2842365d6b608ec9a",opened.SupportHash);
+                Assert.AreEqual("2e2d0f3966da06717e934e6c33c3d21c544c5481446d7870d287637f046df968",live.MasksVersion);
+                Assert.AreEqual("a33e7ffdb2f8edae4f3fd9514abff88df5728fbc0b5f6cd7d144d0592b483b2c",live.ControlPointsVersion);
+                Assert.AreEqual("a2cd8a9ea516e567523f7745ff4c45dc6e67e669e09152de00c1a2b15ba2fdd6",opened.SupportHash);
                 CollectionAssert.AreEqual(Enumerable.Range(25,7),live.Zones[3].ControlPoints.Select(p => p.Id));
                 CollectionAssert.AreEqual(Enumerable.Range(32,10),live.Zones[4].ControlPoints.Select(p => p.Id));
                 CollectionAssert.AreEqual(Enumerable.Range(42,10),live.Zones[5].ControlPoints.Select(p => p.Id));
-                Assert.AreEqual(51,live.Zones.Sum(z => z.ControlPoints.Count));
+                CollectionAssert.AreEqual(Enumerable.Range(52,10),live.Zones[6].ControlPoints.Select(p => p.Id));
+                Assert.AreEqual(61,live.Zones.Sum(z => z.ControlPoints.Count));
                 Assert.AreEqual(22,original.Layout.Count);
                 for (int i = 0; i < original.Layout.Count; i++)
                 {
@@ -111,13 +121,14 @@ namespace Blackheads.Tests
                 }
                 foreach (var p in live.Zones.Skip(3).SelectMany(z => z.ControlPoints))
                 {
-                    int owner = p.Id < 30 ? 4 : p.Id is >= 32 and <= 35 ? 5 : p.Id is >= 42 and <= 44 ? 6 : 0;
+                    int owner = p.Id < 30 ? 4 : p.Id is >= 32 and <= 35 ? 5 : p.Id is >= 42 and <= 44 ? 6 :
+                        p.Id is >= 52 and <= 54 or >= 57 and <= 59 ? 7 : 0;
                     Assert.AreEqual(owner,gates[p.Triangle]);
                     Assert.AreEqual(owner != 0 ? 0 : p.Id < 32 ? 2 : 1,gates[Triangles+p.Triangle]);
                     Assert.That(p.Weights.x+p.Weights.y+p.Weights.z,Is.EqualTo(1).Within(1e-6));
                     Assert.GreaterOrEqual(Mathf.Min(p.Weights.x,p.Weights.y,p.Weights.z),0);
                 }
-                CheckCoverage(data,gates,surface.sharedMesh,header,stage5,ref unsafeAccepted);
+                CheckCoverage(data,gates,surface.sharedMesh,header,stage5,stage6,ref unsafeAccepted);
                 TestContext.WriteLine($"Forehead {forehead}, glabella {glabella}, chin {chin}, " +
                     $"changed {ownerChanges}, unsafe {unsafeAccepted}, {3*Triangles} probes per plane");
                 Assert.That((ownerChanges,unsafeAccepted), Is.EqualTo((0,0)));
@@ -313,7 +324,7 @@ namespace Blackheads.Tests
 
         // Decode the planes independently from the baker and compare all near-corner
         // samples, including split UVs. The material sampler never grants access.
-        static void CheckCoverage(byte[] data,byte[] gates,Mesh mesh,SurfaceHeader header,byte[] stage5,
+        static void CheckCoverage(byte[] data,byte[] gates,Mesh mesh,SurfaceHeader header,byte[] stage5,byte[] stage6,
             ref int unsafeAccepted)
         {
             using var reader = new BinaryReader(new MemoryStream(data));
@@ -340,6 +351,7 @@ namespace Blackheads.Tests
             }
             var covered = new byte[4096*4096/8];
             var previous = new CoveragePlane[7];
+            var chin = new CoveragePlane[8];
             for (int i=0;i<Names.Length;i++)
             {
                 string path = Tools+Names[i]+".png";
@@ -353,6 +365,12 @@ namespace Blackheads.Tests
                 int w = reader.ReadInt32(), h = reader.ReadInt32();
                 var bits = reader.ReadBytes(reader.ReadInt32());
                 Assert.AreEqual((4096,4096,covered.Length),(w,h,bits.Length),path);
+                if (i<6) chin[i] = new CoveragePlane(w,h,bits);
+                if (i==6)
+                {
+                    chin[6] = new CoveragePlane(w,h,(byte[])covered.Clone());
+                    chin[7] = new CoveragePlane(w,h,covered.Select(b => (byte)(255-b)).ToArray());
+                }
                 if (i<5) previous[i] = new CoveragePlane(w,h,bits);
                 if (i==5)
                 {
@@ -391,6 +409,13 @@ namespace Blackheads.Tests
             var oldData = SurfacePackage.Encode(oldHeader,stage5,twins,previous);
             Assert.IsTrue(SurfacePackage.TryOpen(mesh,oldHeader,oldData,stage5,out var oldPackage).Valid);
             Assert.AreEqual("aed0adee6eee6ebe503027ebe5863ae8bf2bc452c73c3698428daeefcdc49377",oldPackage.SupportHash);
+            var chinHeader = new SurfaceHeader(header.MeshVersion,
+                "ebb55b284695236ed7650c010077436cea77669787333aaffc93bdc527e2dc41",
+                "3ef82e2c0ccbacc75eef0089164ab3e235a1f476e42d5264b7b326c85db48d5e",
+                header.UnityMeshSha256,"",Names.Take(6).ToArray(),new[]{0,1,2,3,4,5});
+            var chinData = SurfacePackage.Encode(chinHeader,stage6,twins,chin);
+            Assert.IsTrue(SurfacePackage.TryOpen(mesh,chinHeader,chinData,stage6,out var chinPackage).Valid);
+            Assert.AreEqual("152c36e3968e8361df3938754af84a49f2117aba3ba2fcd2842365d6b608ec9a",chinPackage.SupportHash);
         }
 
         [Test]
@@ -405,7 +430,8 @@ namespace Blackheads.Tests
                 AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
                 Assert.Throws<InvalidDataException>(() => ToolZoneBake.Build(4,folder+"/"));
                 Assert.Throws<InvalidDataException>(() => ToolZoneBake.Build(5,folder+"/"));
-                ToolZoneBake.Build(6,folder+"/");
+                Assert.Throws<InvalidDataException>(() => ToolZoneBake.Build(6,folder+"/"));
+                ToolZoneBake.Build(7,folder+"/");
                 foreach (string file in new[]{"Bindings.json","Support.bytes"})
                     Assert.IsTrue(File.ReadAllBytes(Tools+file).SequenceEqual(File.ReadAllBytes(folder+"/"+file)),file);
             }

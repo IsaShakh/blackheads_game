@@ -9,7 +9,7 @@ namespace Blackheads.Face
     internal static class ContactSurface
     {
         public static Mesh Create(Mesh source, PoreMotion[] pores, byte[] visibility, string meshHash,
-            bool dense = false, bool local = false, bool portrait = false)
+            bool dense = false, bool local = false, bool portrait = false, bool tools = false)
         {
             if (visibility.Length != meshHash.Length + source.vertexCount * 4 ||
                 System.Text.Encoding.ASCII.GetString(visibility, 0, meshHash.Length) != meshHash)
@@ -120,7 +120,10 @@ namespace Blackheads.Face
                     int slot = Nearest(mid,out float nearest);
                     // Resolve the steep Hermite wall through its outer lip even
                     // at 7.6 mm. Use the same pore refinement in both face modes.
-                    if (portrait && nearest < .00068f*.00068f)
+                    // Keep the falloff continuous through the old 0.68 mm
+                    // boundary. A hard jump to the coarser opening limit
+                    // could bisect alternate edges of a 06 lip indefinitely.
+                    if (portrait && slot >= 0)
                     {
                         float lip = minimum+Mathf.Max(0,Mathf.Sqrt(nearest)-.00051f)*.40f;
                         if (sq > lip*lip) return sq;
@@ -133,6 +136,14 @@ namespace Blackheads.Face
                         float outside = Mathf.Max(Mathf.Abs(mid.x) - .063f,
                             Mathf.Max(Mathf.Abs(mid.y - .005f) - .023f, mid.z - .037f));
                         float contact = .00048f + Mathf.Max(0, outside) * .65f;
+                        // The original face strip ends above the jaw. Keep the
+                        // two 1 mm crest flanks resolved even on a bare profile.
+                        if (tools)
+                        {
+                            float jaw = Mathf.Max(Mathf.Abs(Mathf.Abs(mid.x)-.032f)-.014f,
+                                Mathf.Max(Mathf.Abs(mid.y+.038f)-.014f,mid.z-.026f));
+                            contact = Mathf.Min(contact,.00032f+Mathf.Max(0,jaw)*.65f);
+                        }
                         float opening = slot < 0 ? float.PositiveInfinity :
                             .000115f + Mathf.Max(0, Mathf.Sqrt(nearest) - .00042f) * .55f;
                         float length = Mathf.Min(contact, opening);

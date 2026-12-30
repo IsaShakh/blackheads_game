@@ -28,6 +28,12 @@ Shader "Blackheads/Portrait"
         [HideInInspector] _Blade("Blade centre and load", Vector) = (0,0,0,0)
         [HideInInspector] _Across("Blade edge", Vector) = (0,0,0,0)
         [HideInInspector] _Travel("Blade tangent", Vector) = (0,0,0,0)
+        [HideInInspector] _PadA("Finger A",Vector) = (0,0,0,0)
+        [HideInInspector] _PadB("Finger B",Vector) = (0,0,0,0)
+        [HideInInspector] _PadMid("Finger Mid",Vector) = (0,0,0,0)
+        [HideInInspector] _PadAxis("Finger Axis",Vector) = (0,0,0,0)
+        [HideInInspector] _PadNormal("Finger Normal",Vector) = (0,0,0,0)
+        [HideInInspector] _PadLight("Finger Light",Vector) = (0,0,0,0)
         [HideInInspector] _StripCenter("Sheet centre and contact",Vector) = (0,0,0,0)
         [HideInInspector] _StripAxis("Sheet longitudinal axis",Vector) = (0,0,0,0)
         [HideInInspector] _StripNormal("Sheet normal",Vector) = (0,0,0,0)
@@ -374,6 +380,15 @@ Shader "Blackheads/Portrait"
                 n = normalize(n + tilt - dot(n,tilt)*n);
                 shadow = ContactShadow(shade,shadow);
             }
+            else if (_PadLight.w > .5 && (_Part < .5 || _Part > 6.5))
+            {
+                float3 tilt;
+                float shade;
+                FingerPressure(i.rest.xyz,tilt,shade);
+                tilt = TransformObjectToWorldDir(tilt,false);
+                n = normalize(n + tilt - dot(n,tilt)*n);
+                shadow = ContactShadow(shade,shadow);
+            }
             else if (_StripCenter.w > .5 && (_Part < .5 || _Part > 6.5))
             {
                 float3 tilt;
@@ -533,6 +548,17 @@ Shader "Blackheads/Portrait"
                 coat += glints.y*(.86+1.55*film.g);
             }
             #endif
+            if (_PadLight.w > .5)
+            {
+                float3 d = (i.rest.xyz-_PadMid.xyz)*1000;
+                float2 q = float2(dot(d,_PadAxis.xyz),dot(d,cross(_PadNormal.xyz,_PadAxis.xyz)));
+                float ridge = saturate(1-dot(q/float2(1.7,3.8),q/float2(1.7,3.8)));
+                float relief = saturate(3*_PadMid.w)*ridge*(1-smoothstep(2,4,abs(dot(d,_PadNormal.xyz))));
+                // Warm the compressed shoulders and lift the highlight on the crest.
+                float slope = dot(n,TransformObjectToWorldDir(_PadAxis.xyz));
+                diffuse *= 1 + relief*(float3(.12,.03,.01)-.42*slope);
+                coat += .12*relief*pow(saturate(1-abs(slope+.21)),6);
+            }
             float3 color = (diffuse+(broad+coat)*detail)*(1-shadow);
             #if defined(_VIDAL_LIGHT)
             UNITY_BRANCH if (abs(i.wound.z) > .001)

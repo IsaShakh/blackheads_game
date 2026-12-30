@@ -796,6 +796,36 @@ namespace Blackheads.Tests
             Assert.Zero(Now.Score);
         }
 
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void EarlierToolsOnJaw(int side)
+        {
+            Zone = "jaw";
+            foreach (var tool in new[]{ ToolKind.Loop,ToolKind.Tissue,ToolKind.Spatula,
+                ToolKind.Vacuum,ToolKind.VidalNeedle,ToolKind.Tweezers })
+            {
+                int x = side*32;
+                // Test the footprint on clean skin for sweeping tools. Merely
+                // crossing the loose tip with a blade can already collect it.
+                if (tool is ToolKind.Spatula or ToolKind.Tissue) Open(x,-38);
+                else Open(x,-38,Site(4,x,-38,tool==ToolKind.VidalNeedle ? 2 : 1));
+                router.SelectTool(tool);
+                Touch(Phase.Began,.01,Pixel(center));
+                Touch(Phase.Moved,.03,Pixel(center+along*.0001f));
+                var pose = driver.LastPose.Value;
+                Assert.AreEqual(tool.ToString(),pose.Tool.ToString());
+                // A flush plug has no exposed side for the tweezers.
+                Assert.AreEqual(tool!=ToolKind.Tweezers,pose.Valid,tool.ToString());
+                Touch(Phase.Canceled,.04,Pixel(center));
+                Assert.Zero(Now.Score,tool.ToString());
+                Assert.IsEmpty(Now.Mounts);
+            }
+        }
+
+        [TestCase("jaw",32,-39,true)]
+        [TestCase("jaw",-32,-39,true)]
+        [TestCase("jaw",32,-38,false)]
+        [TestCase("jaw",-32,-38,false)]
         [TestCase("chin",0,-60,false)]
         [TestCase("chin",0,-53,false)]
         [TestCase("nose",0,17,false)]

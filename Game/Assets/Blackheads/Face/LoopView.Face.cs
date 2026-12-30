@@ -146,7 +146,8 @@ namespace Blackheads.Face
             public string First => zones[0].id;
             public string Zone => zones[index].id;
             public float Radius { get; private set; } = Distance;
-            public string Neighbour(int step) => zones[(index+step+Count)%Count].id;
+            public bool RightJaw => Zone == "jaw" && zones[index].center.Position.x < 0;
+            public bool Step(int step) => SelectIndex((index+step+Count)%Count,false);
 
             public FaceOrbit(LoopView owner, CharacterSession character)
             {
@@ -179,6 +180,14 @@ namespace Blackheads.Face
                             available.Add(p);
                         }
                         if (available.Count == 0) continue;
+                        if (zone.Id == "jaw")
+                        {
+                            // One owner in K6, two camera stops. The average of the
+                            // two disjoint islands would put the camera on the lips.
+                            foreach (var p in available)
+                                if (p.Id is 52 or 57) zones.Add((zone.Id,p));
+                            continue;
+                        }
                         var middle = sum / available.Count;
                         var best = available[0];
                         foreach (var p in available)
@@ -201,13 +210,18 @@ namespace Blackheads.Face
 
             // The tab travels 24 mm before release. Leave room for the
             // finger to keep pulling while one row waits at a target.
-            float Wide => Mathf.Max(CloseWidth,Mathf.Min(Mathf.Min(Zone == "chin" ? .046f : .028f,bounds.size.x),
+            float Wide => Mathf.Max(CloseWidth,Mathf.Min(Mathf.Min(Zone is "chin" or "jaw" ? .046f : .028f,bounds.size.x),
                 (bounds.size.y+.018f)*camera.aspect));
 
             public bool Select(string id,bool initial=false)
             {
                 int next = zones.FindIndex(z => z.id == id);
-                if (next < 0) return false;
+                return next >= 0 && SelectIndex(next,initial);
+            }
+
+            bool SelectIndex(int next,bool initial)
+            {
+                string id = zones[next].id;
                 if (!initial && id == character.ActiveZoneId) owner.input.Router.Reset();
                 character.SelectZone(id);
                 index = next;
@@ -218,7 +232,7 @@ namespace Blackheads.Face
 
             public void Resume(FaceOrbit old)
             {
-                index = zones.FindIndex(z => z.id == old.Zone);
+                index = zones.FindIndex(z => z.id == old.Zone && (z.id != "jaw" || (z.center.Position.x < 0) == old.RightJaw));
                 if (index < 0) { Select(First,true); return; }
                 character.SelectZone(Zone);
                 normal = old.normal;

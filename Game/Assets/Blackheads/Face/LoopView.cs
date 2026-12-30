@@ -204,7 +204,7 @@ namespace Blackheads.Face
             else InitializeControls();
             for (int i = 0; i < pores.Length; i++) slots.Add(pores[i].Target.Id,i);
             display = ContactSurface.Create(surface.sharedMesh, pores, studio.bytes,
-                useFace ? variantHash : face.MeshHash, dense, useFace && !reference, useFace);
+                useFace ? variantHash : face.MeshHash, dense, useFace && !reference, useFace, tools);
             surface.GetComponent<MeshRenderer>().enabled = false;
             AddMesh(display, skin);
             // The shader owns motion. No CPU writes to this copy after construction.

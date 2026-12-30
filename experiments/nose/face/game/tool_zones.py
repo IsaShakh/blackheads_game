@@ -1,10 +1,10 @@
 """Publish tool masks from the approved rest mesh. Never regenerate the v1 assets.
 
-python -B experiments/nose/face/game/tool_zones.py --stage 6
+python -B experiments/nose/face/game/tool_zones.py --stage 7
 python -B experiments/nose/face/game/tool_zones.py --stage 5 --output Game/Assets/Stage5
 python -B experiments/nose/face/game/tool_zones.py --stage 4 --output Game/Assets/Stage4
 Use game/requirements.txt and Blender 5.2.6 (BLENDER may point to blender.exe).
-Finish with Blackheads.Face.Editor.ToolZoneBake.Stage6 or Build(5, "Assets/Stage5/").
+Finish with Blackheads.Face.Editor.ToolZoneBake.Stage7 or Build(5, "Assets/Stage5/").
 """
 
 import argparse
@@ -46,6 +46,14 @@ controls = {
         ("ChinUnder", 0, -68, False),
         ("ChinLimitL", 16, -57, False), ("ChinLimitR", -16, -57, False),
     ],
+    "jaw": [
+        ("Jaw" + side + label, sign*x, z, valid)
+        for side, sign in [("L", 1), ("R", -1)]
+        for label, x, z, valid in [
+            ("", 32, -38, True), ("Inner", 28, -40, True), ("Outer", 36, -36, True),
+            ("Turn", 32, -55, False), ("Limit", 48, -32, False),
+        ]
+    ],
 }
 
 
@@ -78,6 +86,7 @@ def extract(path):
         ("forehead", [-55, -22, 43], [55, 33, 100]),
         ("glabella", [-22, -22, 20], [22, 33, 67]),
         ("chin", [-28, -22, -78], [28, 33, -33]),
+        ("jaw", [-64, -22, -72], [64, 48, -10]),
     ]:
         samples, radius = [], 0
         for obj in scene.objects:
@@ -99,7 +108,7 @@ def extract(path):
                 w = np.linspace(0, 1, k + 1, dtype="f")
                 samples.append((a[keep, None] + w[None, :, None] * (b - a)[keep, None]).reshape(-1, 3))
         # No coarse hair crosses Face02's chin envelope. An empty tree returns +inf.
-        assert samples or zone == "chin"
+        assert samples or zone in ("chin", "jaw")
         mesh[zone + "_hair"] = np.concatenate(samples) if samples else np.empty((0, 3))
         mesh[zone + "_radius"] = radius
     np.savez(path, **mesh)
@@ -154,13 +163,19 @@ def extend(mesh, scene, owner, reason, zone, code):
         # Face02 brow heads start at |x| ~10 mm. Stay above the steep radix
         # and below the published BrowLimit (z=56). Erode the full envelope below.
         region = (x / 10)**4 + ((z - 44) / 11)**4 < 1
-    else:
+    elif zone == "chin":
         # In the sagittal section the crease is at -46 mm and the lower
         # slope reaches cos = .7 near -65 mm. Only the central bulge belongs here.
         region = (x / 18)**4 + ((z + 55.5) / 9.5)**4 < 1
-    candidate = region & (y < 16) & (n[:, 1] < -.7) & (owner == 0) & (reason == 1)
+    else:
+        # Follow the ascending border. Stop before the normal turns down towards the neck.
+        dx = np.abs(x) - 32
+        region = (dx / 16)**4 + ((z + 38 - .44*dx) / 13)**4 < 1
+        region &= (n[:, 2] > -.50) & (n[:, 0]*np.sign(x) > .25)
+    facing = (y < 32) & (n[:, 1] < -.5) if zone == "jaw" else (y < 16) & (n[:, 1] < -.7)
+    candidate = region & facing & (owner == 0) & (reason == 1)
     for i in np.flatnonzero(candidate):
-        candidate[i] = visible(scene, i, tri[i], n[i], vertical=zone == "chin")
+        candidate[i] = visible(scene, i, tri[i], n[i], vertical=zone in ("chin", "jaw"))
 
     # The distance to the nearest obstacle is 1-Lipschitz. Subtract the entire
     # triangle radius, including on the far side of the projected tool contour.
@@ -184,7 +199,7 @@ def extend(mesh, scene, owner, reason, zone, code):
     assert (neighbours >= 0).all()
     graph = sparse.csr_matrix((np.ones(neighbours.size), (np.repeat(safe, 3), neighbours.ravel())),
                               shape=(len(t), len(t)))
-    assert sparse.csgraph.connected_components(graph[safe, :][:, safe], return_labels=False) == 1
+    assert sparse.csgraph.connected_components(graph[safe, :][:, safe], return_labels=False) == (2 if zone == "jaw" else 1)
     # A new seam here would need checking on both islands before publishing.
     corners_uv = np.column_stack((t[safe].ravel(), mesh["uv"][safe].reshape(-1, 2)))
     assert len(np.unique(corners_uv, axis=0)) == len(np.unique(t[safe]))
@@ -230,8 +245,8 @@ def write_maps(uv, previous, owner, stage):
 
 
 def build_zones(stage: int, destination=output) -> None:
-    if stage not in (4, 5, 6):
-        raise ValueError("Expected stage 4 (forehead), 5 (glabella) or 6 (chin)")
+    if stage not in (4, 5, 6, 7):
+        raise ValueError("Expected stage 4 (forehead), 5 (glabella), 6 (chin) or 7 (jaw)")
     if destination.resolve() in (variant, root / "export", root / "maps"):
         raise ValueError("Refusing to overwrite v1")
     if any((destination / (name + ".png")).exists() for name in list(controls)[stage-3:]):
@@ -273,6 +288,8 @@ def build_zones(stage: int, destination=output) -> None:
             assert hashlib.sha256(anchors).hexdigest() == "74a4392785471a3960f27b90fc8c0806729bb24e429bde4a3adb643a169a6689"
         if code == 5:
             assert hashlib.sha256(anchors).hexdigest() == "e2cbe0b2a5aa077319b01a8943ca8a83b44cc18ea907475bd8c306c9408d5e05"
+        if code == 6:
+            assert hashlib.sha256(anchors).hexdigest() == "92630e33ea93e23b0f416918bcd634eda2a2736f50621dc6b2a52c25654541ce"
         if code == stage:
             break
     files = write_maps(mesh["uv"], previous, owner, stage)
@@ -299,7 +316,7 @@ else:
 
     if __name__ == "__main__":
         parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument("--stage", type=int, required=True, choices=[4, 5, 6])
+        parser.add_argument("--stage", type=int, required=True, choices=[4, 5, 6, 7])
         parser.add_argument("--output", type=Path, default=output)
         args = parser.parse_args()
         build_zones(args.stage, args.output)

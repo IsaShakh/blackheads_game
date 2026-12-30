@@ -274,6 +274,7 @@ MonoBehaviour:
   denseMaterial: {fileID: 2100000, guid: 501ebe36f9d720b4d919cdc1752bfd84, type: 2}
   combined: 0
   nozzleShader: {fileID: 4800000, guid: 9d7a43166ee0eaf4dbcebc8574a40560, type: 3}
+  stripShader: {fileID: 4800000, guid: 756e2ba744384e31baf8db45045d08ed, type: 3}
 --- !u!64 &76883004
 MeshCollider:
   m_ObjectHideFlags: 0

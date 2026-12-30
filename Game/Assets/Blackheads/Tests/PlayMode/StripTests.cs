@@ -441,7 +441,7 @@ namespace Blackheads.Tests
             Physics.SyncTransforms();
             live = profile.CreateSession(surface,router);
             Assert.That(live.Layout.Support.SupportHash,
-                Is.EqualTo("aed0adee6eee6ebe503027ebe5863ae8bf2bc452c73c3698428daeefcdc49377"));
+                Is.EqualTo("152c36e3968e8361df3938754af84a49f2117aba3ba2fcd2842365d6b608ec9a"));
             var site = live.Zones.Single(z=>z.Id==zone).ControlPoints.Single(p=>p.Id==landmark);
             Assert.That(live.SelectZone(selected), Is.True);
             camera.aspect = .5625f;

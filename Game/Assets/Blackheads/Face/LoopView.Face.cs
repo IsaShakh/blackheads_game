@@ -199,7 +199,9 @@ namespace Blackheads.Face
                 return support.Check(area,view).Valid;
             }
 
-            float Wide => Mathf.Max(CloseWidth,Mathf.Min(Mathf.Min(.028f,bounds.size.x),
+            // The tab travels 24 mm before release. Leave room for the
+            // finger to keep pulling while one row waits at a target.
+            float Wide => Mathf.Max(CloseWidth,Mathf.Min(Mathf.Min(Zone == "chin" ? .046f : .028f,bounds.size.x),
                 (bounds.size.y+.018f)*camera.aspect));
 
             public bool Select(string id,bool initial=false)

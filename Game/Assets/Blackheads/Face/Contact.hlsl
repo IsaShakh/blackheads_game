@@ -15,6 +15,8 @@ CBUFFER_START(UnityPerMaterial)
     float4 _VacuumTangent; // xyz sample zero, w exact 24-bit support mask
     float4 _VacuumRoot; // rigid 01/09 body, head-local rest anchor + enabled
     float4 _JawLeft, _JawRight; // inner pad centres, local metres; w marks visible steel
+    float4 _StripCenter, _StripAxis, _StripNormal;
+    float4 _StripRows; // longitudinal front (m) and tension for each row
     float4 _Tray[9]; // contact ellipses of the first layer, in tray mm
     float4 _Shapes[3]; // opening, recovery, depth (mm), radius (mm)
     float4 _PoreNormals[3]; // normal, Blender phase
@@ -170,6 +172,42 @@ float VacuumPressure(float3 p, float facing, out float3 tilt, out float shade)
     return gate*depression;
 }
 
+// Head-local metres in, tangent-plane millimetres below. The row fronts
+// come from T7. No movement, timing or contact decisions are made here.
+float StripPressure(float3 rest, out float3 tilt, out float shade)
+{
+    tilt = 0;
+    shade = 0;
+    float3 d = 1000*(rest-_StripCenter.xyz);
+    float3 across = cross(_StripNormal.xyz,_StripAxis.xyz);
+    float u = dot(d,_StripAxis.xyz)+6;
+    float v = dot(d,across);
+    float depth = abs(dot(d,_StripNormal.xyz));
+    if (depth > 3 || abs(v) > 3.5 || u < -2.5 || u > 26) return 0;
+    float side = saturate(.5+.25*v);
+    float2 state = lerp(_StripRows.xz,_StripRows.yw,side);
+    float front = 1000*state.x;
+    float s = u-front;
+    float edge = 1-smoothstep(1.82,2.1,abs(v));
+    float mask = edge*(1-smoothstep(2.4,3,depth));
+    float width = .34;
+    float lift = .025*state.y*Bell((s+.21)/width);
+    float seat = .012*smoothstep(-.18,.18,s)*(1-smoothstep(11.84,12,u));
+    float grad = 2*lift*(s+.21)/(width*width);
+    float skew = (_StripRows.y-_StripRows.x)*250;
+    tilt = mask*grad*(_StripAxis.xyz-skew*across);
+
+    // One shadow, widest at the free end. Fade the stationary contact
+    // towards the far edge and feather the silhouette across both rows.
+    float fold = smoothstep(0,.65,front);
+    float rim = .42*fold*Bell((s+.48)/.25);
+    float spread = .23+.46*saturate(s/5);
+    float loose = smoothstep(-spread,spread,s)*(1-smoothstep(front+1,front+2.35,s));
+    float penumbra = (1-smoothstep(1.89,2+spread,abs(v-.19)))*loose;
+    shade = (1-smoothstep(2.4,3,depth))*max(edge*rim,.23*fold*penumbra);
+    return mask*(seat-lift);
+}
+
 float PressureAt(float3 p, float3 n, out float3 tilt, out float shade, bool skin = false)
 {
     float pressure;
@@ -178,6 +216,11 @@ float PressureAt(float3 p, float3 n, out float3 tilt, out float shade, bool skin
         pressure = VacuumPressure(p,dot(n,_VacuumAxis.xyz),tilt,shade);
         // Portrait resolves the narrow ring per pixel. Keep only the actual
         // displacement here, leaving the local pore relief and shadow intact.
+        if (skin) { tilt = 0; shade = 0; }
+    }
+    else if (_StripCenter.w > .5)
+    {
+        pressure = StripPressure(p,tilt,shade);
         if (skin) { tilt = 0; shade = 0; }
     }
     else if (_Across.w > .5) pressure = BladePressure(p,n,tilt,shade);

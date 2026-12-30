@@ -22,6 +22,7 @@ namespace Blackheads.Tests
             var input = tools.GetComponentsInChildren<GestureInput>(true).Single();
             Assert.That(input.gameObject, Is.EqualTo(tools));
             Assert.That(input.GetComponent<SessionSettingsView>(), Is.Not.Null);
+            Assert.That(input.GetComponent<ISessionScene>(), Is.Not.Null);
             var system = tools.GetComponentsInChildren<EventSystem>(true).Single();
             Assert.That(system.GetComponent<InputSystemUIInputModule>(), Is.Not.Null);
             Assert.That(tools.GetComponentsInChildren<GraphicRaycaster>(true), Has.Length.EqualTo(1));

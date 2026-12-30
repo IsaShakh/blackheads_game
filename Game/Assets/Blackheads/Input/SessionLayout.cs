@@ -17,6 +17,7 @@ namespace Blackheads.Gestures
         readonly IPathProbe probe;
         readonly bool authored;
         readonly int blackheads;
+        internal bool Empty => sites.Length == 0;
 
         internal SessionLayout(CharacterProfile profile, NoseLayout source, Placement[] accepted,
             ScrapeLimits limits, float gap, IPathProbe probe)
@@ -38,6 +39,17 @@ namespace Blackheads.Gestures
         static float Radius(Placement site, float scale) =>
             site.Kind is 1 or 2 or 3 ? site.RadiusM * scale : site.RadiusM;
 
+        bool Fits(int i, List<int> selected, float scale)
+        {
+            foreach (int j in selected)
+            {
+                if (sites[i].Site == sites[j].Site) continue; // K7 already checked the shared wall.
+                if (!RouteValidator.Fits(positions[i], Radius(sites[i],scale),
+                    positions[j], Radius(sites[j],scale), gap)) return false;
+            }
+            return true;
+        }
+
         // Reserve background and required non-01 geometry first. Only the optional
         // blackhead samples can lose a seat before the list of required IDs is frozen.
         List<int> Select(SkinSettings s, out int count)
@@ -48,6 +60,13 @@ namespace Blackheads.Gestures
             for (int i = 0; i < sites.Length; ++i)
             {
                 if (sites[i].Kind == 1 && !authored) continue;
+                if (!Fits(i, selected, scale))
+                {
+                    // Report the first conflicting mandatory site, never drop it.
+                    selected.Add(i);
+                    count = -1;
+                    return selected;
+                }
                 selected.Add(i);
                 if (sites[i].Active) ++count;
             }
@@ -55,17 +74,7 @@ namespace Blackheads.Gestures
             int wanted = Mathf.FloorToInt(s.Density * blackheads + .5f);
             for (int i = 0; i < sites.Length && wanted > 0; ++i)
             {
-                if (sites[i].Kind != 1) continue;
-                bool fits = true;
-                foreach (int j in selected)
-                {
-                    if (sites[i].Site == sites[j].Site) continue; // K7 already checked the shared wall.
-                    if (RouteValidator.Fits(positions[i], Radius(sites[i],scale),
-                        positions[j], Radius(sites[j],scale), gap)) continue;
-                    fits = false;
-                    break;
-                }
-                if (!fits) continue;
+                if (sites[i].Kind != 1 || !Fits(i, selected, scale)) continue;
                 selected.Add(i);
                 ++count;
                 --wanted;
@@ -98,7 +107,8 @@ namespace Blackheads.Gestures
         {
             next = null;
             if (!profile) return new Validation(0,"missing profile");
-            var indices = Select(s, out _);
+            var indices = Select(s, out int count);
+            if (count < 0) return new Validation(sites[indices[^1]].Id, "clearance");
             var candidates = new Placement[indices.Count];
             for (int i = 0; i < indices.Count; ++i) candidates[i] = Apply(sites[indices[i]], s);
             var result = profile.TryStart(rest, router, candidates, limits, gap, probe, ref next);

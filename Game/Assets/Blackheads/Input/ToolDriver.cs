@@ -8,6 +8,12 @@ using Knot = Blackheads.Gestures.ToolPath.Knot;
 
 namespace Blackheads.Gestures
 {
+    // Only the scene owner can rebuild all presentation objects holding the old Run.
+    public interface ISessionScene
+    {
+        Action RestartFor(MeshCollider surface, CharacterSession current);
+    }
+
     // One owner for all ToolsV2 contacts. The prefab stays dormant in DiagnosticV1.
     [DisallowMultipleComponent]
     public sealed class ToolDriver : MonoBehaviour
@@ -53,7 +59,7 @@ namespace Blackheads.Gestures
         public event Action<ToolPose> Posed;
         public event Action<SkinSettings> SettingsApplied;
         public CharacterSession Character => character;
-        public SkinSettings AppliedSettings { get; private set; } = SkinSettings.Default;
+        public SkinSettings AppliedSettings => character?.AppliedSettings ?? SkinSettings.Default;
         public ToolPose? LastPose { get; private set; }
         public Snapshot Current => loop?.Current;
         public ViewSample View => new(cameraView.worldToCameraMatrix, cameraView.projectionMatrix,
@@ -132,15 +138,27 @@ namespace Blackheads.Gestures
                     result = new Validation(0, "profile changed");
                     return false;
                 }
-                // F3's rendered test bodies have their own scene-owned catalog. V1 will
-                // supply the playable profile after F10 can rebuild those bodies.
-                if (BladeProfile != null && (previous.Layout.Count != 0 || next.Layout.Count != 0))
+                var restart = input.GetComponent<ISessionScene>()?.RestartFor(restSurface, previous);
+                // F3's rendered test bodies (including background) have a fixed catalog.
+                // V1 supplies the playable profile after F10 can rebuild those bodies.
+                if (BladeProfile != null || restart != null && !previous.Template.Empty)
                 {
                     result = new Validation(0, "presentation owns layout");
                     return false;
                 }
-                Install(next);
-                AppliedSettings = settings;
+                if (restart == null) Install(next);
+                else
+                {
+                    // Stage 7 owns the empty layout. Its restart revalidates the profile
+                    // and camera before disconnecting any of the current views.
+                    restart();
+                    if (character == null || character == previous)
+                    {
+                        result = new Validation(0, "scene restart refused");
+                        return false;
+                    }
+                }
+                character.AppliedSettings = settings;
                 if (settingsView) settingsView.Applied(settings);
                 SettingsApplied?.Invoke(settings);
                 return true;
@@ -153,7 +171,6 @@ namespace Blackheads.Gestures
             var source = input;
             var rest = restSurface;
             var camera = cameraView;
-            var previous = character;
             var pose = Posed;
             var tissueMount = TissueCarrier;
             var tray = BladeCarrier;
@@ -166,13 +183,6 @@ namespace Blackheads.Gestures
             source.Router.Reset();
             Unbind();
             if (diagnostics) diagnostics.EndEpisode();
-            if (previous.Layout.Count == 0 && next.Layout.Count == 0)
-            {
-                previous.Loop.RestartEmptyTools();
-                previous.Sheet = null;
-                previous.StripSequence = 0;
-                next = previous;
-            }
             Bind(source, next, rest, camera, next.Layout.Support);
             if (correction.fixedCorrection) SetCorrection(correction.offset, correction.gain);
             Posed = pose;

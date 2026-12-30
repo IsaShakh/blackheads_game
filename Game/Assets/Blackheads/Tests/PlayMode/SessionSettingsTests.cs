@@ -18,6 +18,26 @@ using UnityEngine.UI;
 
 namespace Blackheads.Tests
 {
+    // All PlayMode fixtures that load Tools must be independent of the player's preferences.
+    [SetUpFixture]
+    public sealed class PlayModePreferences
+    {
+        [OneTimeSetUp]
+        public void SetUp()
+        {
+            SessionSettingsView.EditorStorageDirectory =
+                Path.Combine(Application.temporaryCachePath, Guid.NewGuid().ToString("N"));
+        }
+
+        [OneTimeTearDown]
+        public void TearDown()
+        {
+            var folder = SessionSettingsView.EditorStorageDirectory;
+            SessionSettingsView.EditorStorageDirectory = null;
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
+    }
+
     public sealed class SessionSettingsTests : RouteFixture
     {
         GestureInput input;
@@ -296,6 +316,42 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void MandatoryPlugsThatNoLongerFitCannotBeOfferedAsPlayable()
+        {
+            Placement Dome(int id, Anchor a) => new(id,"nose",a,id,.0005f,version,Closed,
+                new Route(id,Step(ToolCode.VidalNeedle,at:a), Step(ToolCode.Fingers,at:a)));
+            Bind(Dome(4, Tip), Dome(7, Second(1.31f).Anchor));
+            var before = driver.Current;
+            var settings = Full;
+            Assert.That(driver.Forecast(settings), Is.EqualTo(2));
+            settings.Size = 1;
+            Assert.That(driver.Forecast(settings), Is.LessThan(0));
+            Control("Session Settings").onClick.Invoke();
+            Control("Advanced").onClick.Invoke();
+            Slider("Size").value = 1;
+            Assert.That(Control("Start Session").IsInteractable(), Is.False);
+            Assert.That(driver.TryStart(settings, out var error), Is.False);
+            Assert.That(error.Reason, Is.EqualTo("clearance"));
+            Assert.That(driver.Current, Is.SameAs(before));
+        }
+
+        [Test]
+        public void AppliedSettingsBelongToTheirRun()
+        {
+            Bind();
+            Assert.That(driver.TryStart(Full, out _), Is.True);
+            Assert.That(driver.AppliedSettings, Is.EqualTo(Full));
+            var accepted = driver.Character;
+            driver.Unbind();
+            driver.Bind(input, accepted, surface, camera, accepted.Layout.Support);
+            Assert.That(driver.AppliedSettings, Is.EqualTo(Full));
+            driver.Unbind();
+            Bind();
+            Assert.That(driver.AppliedSettings, Is.EqualTo(SkinSettings.Default));
+            Assert.That(View.Draft, Is.EqualTo(Full));
+        }
+
+        [Test]
         public void CountsAreBoundedByCapacityAndRestartUsesOriginalShapes()
         {
             Bind(Target(Plug, Step(ToolCode.Loop)), Second(1.31f));
@@ -376,6 +432,17 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void SceneOwnedBackgroundCannotBeDetachedFromItsCatalog()
+        {
+            Bind(new Placement(12, "nose", Other, 2, 0, version));
+            var before = driver.Current;
+            driver.BladeProfile = (_, _, _) => default;
+            Assert.That(driver.TryStart(Full, out var error), Is.False);
+            Assert.That(error.Reason, Is.EqualTo("presentation owns layout"));
+            Assert.That(driver.Current, Is.SameAs(before));
+        }
+
+        [Test]
         public void StaleSurfaceAndUnknownVersionKeepExistingSession()
         {
             Bind();
@@ -451,6 +518,22 @@ namespace Blackheads.Tests
             Assert.That(driver.Current, Is.SameAs(face.Session.Current));
             Assert.That(driver.Character, Is.SameAs(face.Character));
             Assert.That(face.Session.InitialCount, Is.Zero);
+            var router = driver.GetComponent<GestureInput>().Router;
+            router.SelectTool(ToolKind.Vacuum);
+            router.SetMode(GestureMode.Tool);
+            face.SetCorrection(Vector2.zero, 1);
+            var tip = face.Character.Zones[0].ControlPoints.Single(p => p.Id == 2);
+            var px = face.Camera.WorldToScreenPoint(face.transform.TransformPoint(tip.Position));
+            double at = driver.Current.At + 1;
+            router.Handle(11, Phase.Began, px, at);
+            driver.AdvanceTo(at + .2);
+            yield return null;
+            Assert.That(driver.LastPose?.Valid, Is.True);
+            Assert.That(face.GetComponentsInChildren<MeshRenderer>().Any(r => r.enabled &&
+                r.sharedMaterial && r.sharedMaterial.shader.name == "Blackheads/Nozzle"), Is.True,
+                "The empty launch profile needs a nozzle bound to the new run");
+            router.Handle(11, Phase.Ended, px, at + .3);
+            driver.AdvanceTo(at + .4);
             Assert.That(face.SelectZone("jaw"), Is.True);
             yield return TapButton(5, "Fingers Tool");
             Assert.That(driver.GetComponent<GestureInput>().Router.SelectedTool, Is.EqualTo(ToolKind.Fingers));

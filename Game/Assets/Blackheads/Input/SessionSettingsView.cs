@@ -26,6 +26,7 @@ namespace Blackheads.Gestures
         ToolDriver driver;
         LoopSession loop;
         RectTransform open, shade, card, details, footer;
+        Choice start;
         Text forecast, advanced, sound, haptics, status;
         readonly Slider[] sliders = new Slider[7];
         readonly Text[] values = new Text[7];
@@ -35,9 +36,18 @@ namespace Blackheads.Gestures
         string folder;
         public SkinSettings Draft => draft;
         public bool Saved { get; private set; } = true;
+#if UNITY_EDITOR
+        public static string EditorStorageDirectory { get; set; }
+#endif
         public string StorageDirectory
         {
-            get => folder ?? Application.persistentDataPath;
+            get
+            {
+#if UNITY_EDITOR
+                if (folder == null && EditorStorageDirectory != null) return EditorStorageDirectory;
+#endif
+                return folder ?? Application.persistentDataPath;
+            }
             set { folder = value; initialized = false; }
         }
 
@@ -123,7 +133,9 @@ namespace Blackheads.Gestures
         void Refresh()
         {
             status.text = Saved ? "" : "Не удалось сохранить выбор на устройстве";
-            forecast.text = $"Целей на лице · {driver.Forecast(draft)}";
+            int count = driver.Forecast(draft);
+            start.interactable = count >= 0;
+            forecast.text = count >= 0 ? $"Целей на лице · {count}" : "Недостаточно места · уменьшите размер";
             for (int i = 0; i < sliders.Length; ++i)
                 values[i].text = $"{Mathf.RoundToInt(sliders[i].value * 100)}%";
         }
@@ -212,7 +224,8 @@ namespace Blackheads.Gestures
             status = Label(footer, "", 0, 65, 328, 14);
             status.color = new Color32(255, 202, 125, 255);
             Action(footer, "Back", "Назад", -110, 108, 106, Close);
-            Action(footer, "Start Session", "Начать сеанс", 57, 108, 212, StartSession).image.color = Teal;
+            start = Action(footer, "Start Session", "Начать сеанс", 57, 108, 212, StartSession);
+            start.image.color = Teal;
         }
 
         void Field(RectTransform parent, int i, string name, string title, float y)

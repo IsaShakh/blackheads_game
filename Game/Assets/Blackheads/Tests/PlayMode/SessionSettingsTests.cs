@@ -231,6 +231,28 @@ namespace Blackheads.Tests
             Assert.That(View.Saved, Is.False);
         }
 
+        [TestCase("Back")]
+        [TestCase("Start Session")]
+        public void FailedSaveIsVisibleOutsideMenuUntilRetry(string exit)
+        {
+            Directory.CreateDirectory(FileName + ".tmp");
+            Bind();
+            var before = driver.Current.Run;
+            var button = Control("Session Settings");
+            button.onClick.Invoke();
+            Slider("Density").value = .375f;
+            Control(exit).onClick.Invoke();
+            Assert.That(driver.Current.Run != before, Is.EqualTo(exit == "Start Session"));
+            var label = button.GetComponentInChildren<Text>();
+            Assert.That(label.isActiveAndEnabled, Is.True);
+            Assert.That(label.text, Does.Contain("Не сохранено"));
+            Directory.Delete(FileName + ".tmp");
+            button.onClick.Invoke();
+            Control("Back").onClick.Invoke();
+            Assert.That(label.text, Is.EqualTo("Настройки"));
+            Assert.That(JsonUtility.FromJson<SkinSettings>(File.ReadAllText(FileName)).Density, Is.EqualTo(.375f));
+        }
+
         [TestCase(float.NaN)]
         [TestCase(float.PositiveInfinity)]
         [TestCase(float.NegativeInfinity)]

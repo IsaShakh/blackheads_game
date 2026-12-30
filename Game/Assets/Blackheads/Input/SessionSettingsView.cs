@@ -14,6 +14,7 @@ namespace Blackheads.Gestures
         static readonly Color Slate = new Color32(45, 64, 83, 255);
         static readonly Color Teal = new Color32(22, 124, 120, 255);
         static readonly Color Mint = new Color32(115, 237, 211, 255);
+        static readonly Color Amber = new Color32(255, 202, 125, 255);
 
         // GestureInput verifies down/up ownership and cancellation in device order.
         // Ignore the UI module's second click, including a canceled touch.
@@ -27,7 +28,7 @@ namespace Blackheads.Gestures
         LoopSession loop;
         RectTransform open, shade, card, details, footer;
         Choice start;
-        Text forecast, advanced, sound, haptics, status;
+        Text openLabel, forecast, advanced, sound, haptics, status;
         readonly Slider[] sliders = new Slider[7];
         readonly Text[] values = new Text[7];
         SkinSettings draft;
@@ -73,6 +74,12 @@ namespace Blackheads.Gestures
                 var button = Action(input.SafeAreaPanel, "Session Settings", "Настройки", 0, 0, 110, Open);
                 open = (RectTransform)button.transform;
                 open.anchorMin = open.anchorMax = new Vector2(.5f, 0);
+                openLabel = button.GetComponentInChildren<Text>();
+                openLabel.rectTransform.anchorMin = Vector2.zero;
+                openLabel.rectTransform.anchorMax = Vector2.one;
+                openLabel.rectTransform.sizeDelta = new Vector2(-4, -4);
+                openLabel.resizeTextForBestFit = true;
+                openLabel.resizeTextMaxSize = 16;
             }
             open.gameObject.SetActive(true);
             input.FitModes(open);
@@ -100,6 +107,11 @@ namespace Blackheads.Gestures
             useHaptics = loop.HapticsEnabled;
             Saved = SkinPreferences.Save(StorageDirectory, draft, loop.SoundEnabled, loop.HapticsEnabled);
             dirty = !Saved;
+            if (openLabel)
+            {
+                openLabel.text = Saved ? "Настройки" : "Настройки\nНе сохранено";
+                openLabel.color = Saved ? Color.white : Amber;
+            }
             if (status) status.text = Saved ? "" : "Не удалось сохранить выбор на устройстве";
         }
 
@@ -226,7 +238,7 @@ namespace Blackheads.Gestures
                 Save();
             }).GetComponentInChildren<Text>();
             status = Label(footer, "", 0, 65, 328, 14);
-            status.color = new Color32(255, 202, 125, 255);
+            status.color = Amber;
             Action(footer, "Back", "Назад", -110, 108, 106, Close);
             start = Action(footer, "Start Session", "Начать сеанс", 57, 108, 212, StartSession);
             start.image.color = Teal;

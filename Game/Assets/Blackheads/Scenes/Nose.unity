@@ -274,6 +274,8 @@ MonoBehaviour:
   denseMaterial: {fileID: 2100000, guid: 501ebe36f9d720b4d919cdc1752bfd84, type: 2}
   combined: 0
   nozzleShader: {fileID: 4800000, guid: 9d7a43166ee0eaf4dbcebc8574a40560, type: 3}
+  fingerShader: {fileID: 4800000, guid: 94ad7e39d48ce8644895a561f7c2d1ed, type: 3}
+  fingerRings: {fileID: 4900000, guid: 2ca5bb813b5a10f4eb6deb6b26ca6ea7, type: 3}
   stripShader: {fileID: 4800000, guid: 756e2ba744384e31baf8db45045d08ed, type: 3}
 --- !u!64 &76883004
 MeshCollider:

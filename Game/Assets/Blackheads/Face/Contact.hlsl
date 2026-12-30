@@ -15,6 +15,9 @@ CBUFFER_START(UnityPerMaterial)
     float4 _VacuumTangent; // xyz sample zero, w exact 24-bit support mask
     float4 _VacuumRoot; // rigid 01/09 body, head-local rest anchor + enabled
     float4 _JawLeft, _JawRight; // inner pad centres, local metres; w marks visible steel
+    float4 _PadA, _PadB; // centres in m, w = visual compression
+    float4 _PadMid, _PadAxis, _PadNormal; // w = crest height, shift and half-width in mm
+    float4 _PadLight; // two shadow weights and active flag
     float4 _StripCenter, _StripAxis, _StripNormal;
     float4 _StripRows; // longitudinal front (m) and tension for each row
     float4 _Tray[9]; // contact ellipses of the first layer, in tray mm
@@ -208,6 +211,42 @@ float StripPressure(float3 rest, out float3 tilt, out float shade)
     return mask*(seat-lift);
 }
 
+// Elliptical compact support with a zero slope on the boundary. The
+// gradient of signed pressure tilts the normal of the displaced surface.
+float FingerBell(float2 xy, float2 radii, float strength, inout float2 slope)
+{
+    float2 g = xy/(radii*radii);
+    float k = saturate(1-dot(xy,g));
+    slope -= 4*strength*k*g;
+    return strength*k*k;
+}
+
+float FingerPressure(float3 rest, out float3 tilt, out float shade)
+{
+    float3 d = (rest-_PadMid.xyz)*1000;
+    float3 x = _PadAxis.xyz;
+    float3 y = cross(_PadNormal.xyz,x);
+    float2 mid = float2(dot(d,x),dot(d,y));
+    float3 da = (rest-_PadA.xyz)*1000;
+    float3 db = (rest-_PadB.xyz)*1000;
+    float2 a = float2(dot(da,x),dot(da,y));
+    float2 b = float2(dot(db,x),dot(db,y));
+    float2 slope = 0;
+    float2 size = float2(1.55,1.27), expand = float2(.65,.51);
+    float pressure = FingerBell(a,size+expand*_PadA.w,.39*_PadA.w,slope);
+    pressure += FingerBell(b,size+expand*_PadB.w,.39*_PadB.w,slope);
+    pressure += FingerBell(mid-float2(_PadAxis.w,0),float2(_PadNormal.w,2.7),-_PadMid.w,slope);
+    float front = 1-smoothstep(2,4,abs(dot(d,_PadNormal.xyz)));
+    tilt = front*(x*slope.x+y*slope.y);
+    // Warm contact core and wider penumbra, independently on each side.
+    a /= float2(2.48,2.52);
+    b /= float2(2.48,2.52);
+    float2 r = float2(dot(a,a),dot(b,b));
+    float2 shadow = (.53*exp2(-.99*r)+.24*(1-smoothstep(.36,1.25,r)))*_PadLight.xy;
+    shade = front*(1-(1-shadow.x)*(1-shadow.y));
+    return front*pressure;
+}
+
 float PressureAt(float3 p, float3 n, out float3 tilt, out float shade, bool skin = false)
 {
     float pressure;
@@ -216,6 +255,11 @@ float PressureAt(float3 p, float3 n, out float3 tilt, out float shade, bool skin
         pressure = VacuumPressure(p,dot(n,_VacuumAxis.xyz),tilt,shade);
         // Portrait resolves the narrow ring per pixel. Keep only the actual
         // displacement here, leaving the local pore relief and shadow intact.
+        if (skin) { tilt = 0; shade = 0; }
+    }
+    else if (_PadLight.w > .5)
+    {
+        pressure = FingerPressure(p,tilt,shade);
         if (skin) { tilt = 0; shade = 0; }
     }
     else if (_StripCenter.w > .5)

@@ -21,13 +21,16 @@ namespace Blackheads.Face.Editor
         const string Stage4Support = "343746bdd4dbf772dab61fa7981ff2bdb45d651f77d3720f04fad50d34637ead";
         const string Stage5Source = "e2cbe0b2a5aa077319b01a8943ca8a83b44cc18ea907475bd8c306c9408d5e05";
         const string Stage5Support = "aed0adee6eee6ebe503027ebe5863ae8bf2bc452c73c3698428daeefcdc49377";
-        const string SourceHash = "92630e33ea93e23b0f416918bcd634eda2a2736f50621dc6b2a52c25654541ce";
-        internal const string SupportHash = "152c36e3968e8361df3938754af84a49f2117aba3ba2fcd2842365d6b608ec9a";
-        static readonly string[] Ids = { "nose", "left-cheek", "right-cheek", "forehead", "glabella", "chin" };
+        const string Stage6Source = "92630e33ea93e23b0f416918bcd634eda2a2736f50621dc6b2a52c25654541ce";
+        const string Stage6Support = "152c36e3968e8361df3938754af84a49f2117aba3ba2fcd2842365d6b608ec9a";
+        const string SourceHash = "fa7b1cb2dc2653b5a486135b9193c2d9fe9678374c70c83a47ce91ec19c038de";
+        internal const string SupportHash = "a2cd8a9ea516e567523f7745ff4c45dc6e67e669e09152de00c1a2b15ba2fdd6";
+        static readonly string[] Ids = { "nose", "left-cheek", "right-cheek", "forehead", "glabella", "chin", "jaw" };
 
         public static void Stage4() => Build(4);
         public static void Stage5() => Build(5);
         public static void Stage6() => Build(6);
+        public static void Stage7() => Build(7);
 
         public static void Build(int stage) => Bake(stage, Folder, true);
 
@@ -53,7 +56,8 @@ namespace Blackheads.Face.Editor
             {
                 4 => (Stage4Source, Stage4Support),
                 5 => (Stage5Source, Stage5Support),
-                6 => (SourceHash, SupportHash),
+                6 => (Stage6Source, Stage6Support),
+                7 => (SourceHash, SupportHash),
                 _ => throw new ArgumentOutOfRangeException(nameof(stage))
             };
             var ids = Ids.Take(stage).ToArray();
@@ -100,7 +104,16 @@ namespace Blackheads.Face.Editor
                 Require(package.SupportHash == expectedSupport,
                     $"Stale stage {stage} gates, masks or support");
                 for (int i = 3; i < stage; i++)
-                    CheckSweeps(rest, package, table.zones[i].controlPoints, gates, ids[i]);
+                {
+                    var points = table.zones[i].controlPoints;
+                    // The jaw has two disconnected islands. Never sweep across the mouth.
+                    if (ids[i] == "jaw")
+                    {
+                        CheckSweeps(rest, package, points.Take(5).ToArray(), gates, "jaw L");
+                        CheckSweeps(rest, package, points.Skip(5).ToArray(), gates, "jaw R");
+                    }
+                    else CheckSweeps(rest, package, points, gates, ids[i]);
+                }
 
                 Write(folder + "Bindings.json", Encoding.UTF8.GetBytes(json));
                 Write(folder + "Support.bytes", support);

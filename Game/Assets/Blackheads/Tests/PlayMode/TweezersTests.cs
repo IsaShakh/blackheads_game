@@ -455,7 +455,7 @@ namespace Blackheads.Tests
             camera.orthographicSize = .014f/camera.aspect;
             camera.transform.SetPositionAndRotation(t.Position+n*.116f,Quaternion.LookRotation(-n,Vector3.up));
             var hash = source.Layout.Support.SupportHash;
-            Assert.That(hash, Is.EqualTo("152c36e3968e8361df3938754af84a49f2117aba3ba2fcd2842365d6b608ec9a"));
+            Assert.That(hash, Is.EqualTo("a2cd8a9ea516e567523f7745ff4c45dc6e67e669e09152de00c1a2b15ba2fdd6"));
             var a = new Anchor(t.Triangle,t.Weights);
             var dx = camera.transform.right*.0004f;
             var dy = camera.transform.up*.0004f;

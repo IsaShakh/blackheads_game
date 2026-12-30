@@ -33,7 +33,7 @@ namespace Blackheads.Face.Editor
         {
             if (!assetPath.StartsWith(Root, StringComparison.Ordinal)) return;
             string name = Path.GetFileNameWithoutExtension(assetPath);
-            bool mask = name is "nose" or "left-cheek" or "right-cheek" or "forehead" or "glabella" or "chin" or "Exclude";
+            bool mask = name is "nose" or "left-cheek" or "right-cheek" or "forehead" or "glabella" or "chin" or "jaw" or "Exclude";
             // Tools/Zones retains the soft G and B channels, but its R channel is a binary gate.
             bool point = mask || assetPath == Root + "Tools/Zones.png";
             bool height = name is "MicroHeight" or "Central" or "Macro" or "Edges";

@@ -277,7 +277,7 @@ namespace Blackheads.Face
                 if (site.Kind == 7)
                     markers.Add(new PoreMotion(site.Target,template,site.Position+site.Right*(float)site.Data.spanM));
             }
-            return ContactSurface.Create(surface.sharedMesh,markers.ToArray(),studio.bytes,variantHash,true,true,true);
+            return ContactSurface.Create(surface.sharedMesh,markers.ToArray(),studio.bytes,variantHash,true,true,true,true);
         }
 
         internal SkinField BindField(Mesh copy, SkinSite[] sites) =>
@@ -465,7 +465,8 @@ namespace Blackheads.Face
         }
 
         static readonly string[] Contact = { "_Contact","_Axis","_Blade","_Across","_Travel",
-            "_StripCenter","_StripAxis","_StripNormal","_StripRows" };
+            "_StripCenter","_StripAxis","_StripNormal","_StripRows",
+            "_PadA","_PadB","_PadMid","_PadAxis","_PadNormal","_PadLight" };
 
         // K7 starts in the untouched pose. Capture the raised F3 triangles once, before
         // exposing this layout to T9. Access changes only light. A shrinking cover stays

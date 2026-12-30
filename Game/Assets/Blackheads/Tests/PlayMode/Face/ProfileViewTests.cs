@@ -68,16 +68,17 @@ namespace Blackheads.Tests
             Assert.IsEmpty(input.GetComponentsInChildren<SpatulaInput>());
             Assert.AreEqual(1,input.GetComponentsInChildren<VacuumInput>().Length);
             Assert.AreSame(session.Current,driver.Current);
-            Assert.AreEqual("152c36e3968e8361df3938754af84a49f2117aba3ba2fcd2842365d6b608ec9a",
+            Assert.AreEqual("a2cd8a9ea516e567523f7745ff4c45dc6e67e669e09152de00c1a2b15ba2fdd6",
                 loop.Character.Layout.Support.SupportHash);
             var zones = loop.Character.Zones;
-            CollectionAssert.AreEqual(new[] { "nose", "left-cheek", "right-cheek", "forehead", "glabella", "chin" },
+            CollectionAssert.AreEqual(new[] { "nose", "left-cheek", "right-cheek", "forehead", "glabella", "chin", "jaw" },
                 zones.Select(z => z.Id));
             CollectionAssert.AreEqual(new[] {
                 1,2,3,4,5,12,13,14,21,23, 6,7,8,9,10,11,22, 15,16,17,18,19,20,24,
-                25,26,27,28,29,30,31, 32,33,34,35,36,37,38,39,40,41, 42,43,44,45,46,47,48,49,50,51
+                25,26,27,28,29,30,31, 32,33,34,35,36,37,38,39,40,41, 42,43,44,45,46,47,48,49,50,51,
+                52,53,54,55,56,57,58,59,60,61
             },zones.SelectMany(z => z.ControlPoints).Select(p => p.Id));
-            Assert.AreEqual(51,zones.Sum(z => z.ControlPoints.Count));
+            Assert.AreEqual(61,zones.Sum(z => z.ControlPoints.Count));
             // The synthetic extension below starts from the original three planes.
             // Keep its exact checks independent of the current production stage.
             Assert.IsTrue(loop.TryOpenTools(OriginalTools()),loop.ProfileError);
@@ -444,6 +445,26 @@ namespace Blackheads.Tests
             Assert.AreEqual(driver.Current.Run,loop.Presentation.LastPose.Value.Run);
             Send(2,Phase.Ended,Center);
             driver.AdvanceTo(time);
+        }
+
+        [Test]
+        public void JawStopsFollowBothIslandsInBothDirections()
+        {
+            var zones = input.GetComponentInChildren<LoopDiagnostics>().transform.parent.Find("Face Zones");
+            Assert.IsTrue(loop.SelectZone("chin"));
+            void Step(string button,int point)
+            {
+                zones.Find(button).GetComponent<Button>().onClick.Invoke();
+                for (int i=0;i<60;i++) loop.Tick(1f/30);
+                Assert.AreEqual("jaw",loop.Character.ActiveZoneId);
+                var p = loop.transform.TransformPoint(loop.Control(point).Position);
+                var uv = loop.Camera.WorldToViewportPoint(p);
+                Assert.That(uv.x,Is.EqualTo(.5f).Within(.01f));
+                Assert.That(uv.y,Is.EqualTo(.5f).Within(.01f));
+            }
+            Step("Next Zone",52);
+            Step("Next Zone",57);
+            Step("Previous Zone",52);
         }
 
         [Test]

@@ -47,6 +47,8 @@ namespace Blackheads.Gestures
         private readonly HashSet<int> needleRoutes = new();
 
         internal GestureRouter Router => router;
+        internal SessionLayout Template { get; set; }
+        public SkinSettings AppliedSettings { get; internal set; } = SkinSettings.Default;
         public LoopSession Loop { get; }
         public NoseLayout Layout { get; }
         public string MeshVersion { get; }

@@ -167,13 +167,18 @@ namespace Blackheads.Gestures
                         !site.Anchor.Equals(other.Site.Anchor)) return "duplicate site or wall";
                     continue;
                 }
-                if (site.RadiusM == 0 || other.Site.RadiusM == 0) continue;
-                // Chord distance is a conservative lower bound on the rest-surface separation.
-                float min = site.RadiusM + other.Site.RadiusM + gapM;
-                if ((target.Position - other.Position).sqrMagnitude < min*min) return "clearance";
+                if (!Fits(target.Position, site.RadiusM, other.Position, other.Site.RadiusM, gapM)) return "clearance";
             }
             sites.Add((site, target.Position));
             return null;
+        }
+
+        // Same conservative rest-surface bound for the pre-start forecast and the proof.
+        internal static bool Fits(Vector3 a, float radiusA, Vector3 b, float radiusB, float gapM)
+        {
+            if (radiusA == 0 || radiusB == 0) return true;
+            float min = radiusA + radiusB + gapM;
+            return (a - b).sqrMagnitude >= min * min;
         }
 
         // Try removing each still-linked group first. A successful prefix must have a way out

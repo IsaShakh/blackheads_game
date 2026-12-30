@@ -11,6 +11,8 @@ GameObject:
   - component: {fileID: 6960781956880683297}
   - component: {fileID: 5569484862912437216}
   - component: {fileID: 5569484862912437217}
+  - component: {fileID: 5569484862912437218}
+  - component: {fileID: 5569484862912437219}
   m_Layer: 0
   m_Name: Tools
   m_TagString: Untagged
@@ -62,6 +64,30 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1e602033da9647178f89cae3c9ea2258, type: 3}
   m_Name:
   m_EditorClassIdentifier: Blackheads.Input::Blackheads.Gestures.ToolDriver
+--- !u!114 &5569484862912437218
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 622593647622318417}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 979216f60b8145299ea973ba0308f8a6, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Blackheads.Input::Blackheads.Gestures.SessionSettingsView
+--- !u!114 &5569484862912437219
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 622593647622318417}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 2c16d52237f54be7a7be15db9aff2da5, type: 3}
+  m_Name:
+  m_EditorClassIdentifier: Blackheads.SceneInput::Blackheads.Gestures.ToolsScene
 --- !u!1 &2004502110303944268
 GameObject:
   m_ObjectHideFlags: 0

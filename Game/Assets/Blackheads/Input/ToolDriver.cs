@@ -8,6 +8,12 @@ using Knot = Blackheads.Gestures.ToolPath.Knot;
 
 namespace Blackheads.Gestures
 {
+    // Only the scene owner can rebuild all presentation objects holding the old Run.
+    public interface ISessionScene
+    {
+        Action RestartFor(MeshCollider surface, CharacterSession current);
+    }
+
     // One owner for all ToolsV2 contacts. The prefab stays dormant in DiagnosticV1.
     [DisallowMultipleComponent]
     public sealed class ToolDriver : MonoBehaviour
@@ -17,6 +23,9 @@ namespace Blackheads.Gestures
         readonly List<ToolPose> poses = new();
         GestureInput input;
         CharacterSession character;
+        MeshCollider restSurface;
+        SessionSettingsView settingsView;
+        bool starting;
         Camera cameraView;
         Transform head;
         SupportQuery support;
@@ -48,6 +57,9 @@ namespace Blackheads.Gestures
         public delegate bool BindCarrier(PartKey key, Vector2 sheetM, out Mount mount);
         public BindCarrier TissueCarrier { get; set; }
         public event Action<ToolPose> Posed;
+        public event Action<SkinSettings> SettingsApplied;
+        public CharacterSession Character => character;
+        public SkinSettings AppliedSettings => character?.AppliedSettings ?? SkinSettings.Default;
         public ToolPose? LastPose { get; private set; }
         public Snapshot Current => loop?.Current;
         public ViewSample View => new(cameraView.worldToCameraMatrix, cameraView.projectionMatrix,
@@ -78,6 +90,7 @@ namespace Blackheads.Gestures
                 rest.sharedMesh != package.Rest) throw new ArgumentException("Expected one matching ToolsV2 run.");
             Connect(input, character.Loop, rest.transform, camera);
             this.character = character;
+            restSurface = rest;
             support = new SupportQuery(rest, package);
             SetHandler(ToolCode.Loop, new LoopContact(input, rest, camera));
             tissue = new TissueStroke(loop, rest, camera, input, support, package.Geometry);
@@ -95,7 +108,98 @@ namespace Blackheads.Gestures
             SetHandler(ToolCode.VidalNeedle,new VidalNeedleInput(input,rest,camera,this));
             loop.AudioStopped += SilenceBlade;
             loop.AudioStopped += SilenceTissue;
+            settingsView = input.GetComponent<SessionSettingsView>();
+            if (settingsView) settingsView.Bind(this, input, character.Loop);
             RecordZone(character.ActiveZoneId);
+        }
+
+        public int Forecast(in SkinSettings settings) =>
+            settings.Valid ? character?.Template?.Forecast(settings) ?? 0 : 0;
+
+        public bool TryStart(in SkinSettings settings, out Validation result)
+        {
+            result = new Validation(0, "settings");
+            if (!settings.Valid) return false;
+            if (starting || advancing || disconnecting || character?.Template == null ||
+                !input || !restSurface || !restSurface.enabled || !cameraView ||
+                !restSurface.sharedMesh || restSurface.sharedMesh != character.Layout.RestMesh)
+            {
+                result = new Validation(0, "profile unavailable");
+                return false;
+            }
+            starting = true;
+            try
+            {
+                var previous = character;
+                // Bind may reload the menu that owns the input struct.
+                var requested = settings;
+                var restart = input.GetComponent<ISessionScene>()?.RestartFor(restSurface, previous);
+                // F3's rendered test bodies (including background) have a fixed catalog.
+                // V1 supplies the playable profile after F10 can rebuild those bodies.
+                if (BladeProfile != null || restart != null && !previous.Template.Empty)
+                {
+                    result = new Validation(0, "presentation owns layout");
+                    return false;
+                }
+                if (restart != null)
+                {
+                    // LoopView.TryOpenTools runs K7 for the empty stage 7 profile and
+                    // verifies the camera before disconnecting any of the current views.
+                    restart();
+                    if (character == null || character == previous)
+                    {
+                        result = new Validation(0, "scene restart refused");
+                        return false;
+                    }
+                    result = new Validation(Array.Empty<Route>());
+                }
+                else
+                {
+                    result = previous.Template.Prepare(requested, restSurface, input.Router, out var next);
+                    if (!result.Valid) return false;
+                    if (previous != character || next.Layout.Support.SupportHash != previous.Layout.Support.SupportHash)
+                    {
+                        result = new Validation(0, "profile changed");
+                        return false;
+                    }
+                    Install(next);
+                }
+                character.AppliedSettings = requested;
+                if (settingsView) settingsView.Applied(requested);
+                SettingsApplied?.Invoke(requested);
+                return true;
+            }
+            finally { starting = false; }
+        }
+
+        void Install(CharacterSession next)
+        {
+            var source = input;
+            var rest = restSurface;
+            var camera = cameraView;
+            var pose = Posed;
+            var tissueMount = TissueCarrier;
+            var tray = BladeCarrier;
+            var reservoir = Vacuum.Carrier;
+            var clear = NeedleClear;
+            var correction = (fixedCorrection, offset, gain);
+            var sound = loop.SoundEnabled;
+            var haptics = loop.HapticsEnabled;
+            var diagnostics = source.GetComponentInChildren<LoopDiagnostics>(true);
+            source.Router.Reset();
+            Unbind();
+            if (diagnostics) diagnostics.EndEpisode();
+            Bind(source, next, rest, camera, next.Layout.Support);
+            if (correction.fixedCorrection) SetCorrection(correction.offset, correction.gain);
+            Posed = pose;
+            TissueCarrier = tissueMount;
+            BladeCarrier = tray;
+            Vacuum.Carrier = reservoir;
+            NeedleClear = clear;
+            loop.SoundEnabled = sound;
+            loop.HapticsEnabled = haptics;
+            if (diagnostics) diagnostics.Bind(loop);
+            if (source.TryGetComponent<LoopFeedback>(out var feedback)) feedback.Bind(loop);
         }
 
         internal void BindProbe(GestureInput source, LoopSession session, Transform surface,
@@ -736,6 +840,9 @@ namespace Blackheads.Gestures
 
         void Disconnect()
         {
+            if (settingsView) settingsView.Unbind(starting);
+            settingsView = null;
+            restSurface = null;
             input.ClearPresses();
             if (Routes(input.Router.SelectedTool)) input.Router.Cancel(Now);
             bool stopping = path.Pending.Exists(k => k.Phase == Phase.Canceled);
@@ -775,6 +882,8 @@ namespace Blackheads.Gestures
             TissueCarrier = null;
             Posed = null;
             LastPose = null;
+            held = null;
+            loads.Clear();
             travelStart = null;
             path = null;
             input = null;

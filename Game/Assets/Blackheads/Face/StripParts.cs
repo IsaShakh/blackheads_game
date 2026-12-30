@@ -34,6 +34,9 @@ namespace Blackheads.Face
 
         internal bool Intact(PartKey key) => !splits.Contains(new PartKey(key.Run,key.Id,0));
 
+        static float TipHeight(SkinSite site,PartState part) =>
+            (float)(site.Data.heightM + site.Shape.DepthMeters*part.Volume);
+
         internal void PrepareStrip(in ToolPose pose,StripSheet sheet)
         {
             stripRelief.Clear();
@@ -56,7 +59,7 @@ namespace Blackheads.Face
                 if (weight <= 0) continue;
                 // The last attached section and first released section hold
                 // the same small pocket open. It goes away with the fold.
-                float height = part.Kind == 1 ? Mathf.Min(.00020f,.000033f+.001f*(float)part.Volume)
+                float height = part.Kind == 1 ? Mathf.Min(.00020f,TipHeight(site,part))
                     : part.Kind == 8 ? .00020f : .00017f;
                 stripRelief.Add((point,height*weight));
             }
@@ -145,7 +148,7 @@ namespace Blackheads.Face
                 weight = Mathf.Clamp01(travel/(float)site.Shape.Groups[part.Key.Part].DepthM);
             if (part.Kind == 10)
                 weight = Mathf.InverseLerp((float)site.Shape.InitialFree,1,weight);
-            float height = part.Kind == 1 ? .000033f+.001f*(float)part.Volume
+            float height = part.Kind == 1 ? TipHeight(site,part)
                 : part.Kind == 8 ? .00050f+.001f*weight : .00017f;
             float bend = fold*PoreMotion.Ease(0,.58f,weight);
             var dim = Vector3.one;

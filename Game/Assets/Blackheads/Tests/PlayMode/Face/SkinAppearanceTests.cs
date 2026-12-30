@@ -248,7 +248,7 @@ namespace Blackheads.Tests
             return part.Linked;
         }
 
-        Placement Place(NoseLayout.Target target, int kind=1, int id=4, float radius=0)
+        Placement Place(NoseLayout.Target target, int kind=1, int id=4, float radius=0, bool strip=false)
         {
             var anchor = new Anchor(target.Triangle,target.Weights);
             var u = Vector3.Cross(target.Normal,Vector3.up).normalized*.0004f;
@@ -263,9 +263,10 @@ namespace Blackheads.Tests
                     new RouteStep(kind == 3 ? ToolCode.Fingers : ToolCode.Loop,0,3,proof,kind == 3 ? opposed : area,area)),
                 8 => new Route(id,new RouteStep(ToolCode.Strip,0,3,proof,area),
                     new RouteStep(ToolCode.Strip,1,3,proof,area)),
+                1 when strip => new Route(id,new RouteStep(ToolCode.Strip,0,3,proof,area)),
                 _ => new Route(id,new RouteStep(ToolCode.Vacuum,0,3,proof,area))
             };
-            string zone = kind switch {8 => "forehead", 2 or 3 => "left-cheek", _ => "nose"};
+            string zone = kind switch {1 when strip => "chin", 8 => "forehead", 2 or 3 => "left-cheek", _ => "nose"};
             return new Placement(id,zone,anchor,id,radius>0 ? radius : (float)catalog[kind].radiusM,
                 loop.Layout.Support.SupportHash,catalog.Profile(kind),route);
         }
@@ -497,6 +498,105 @@ namespace Blackheads.Tests
                 CollectionAssert.AreEqual(pixels,texture.GetPixels());
                 Assert.AreEqual(1,loop.Session.Transitions.Count(t => t.Event==EventKind.AccessConfirmed));
                 Assert.Zero(Now.Score);
+            }
+        }
+
+        [Test]
+        public void LaterRunWinsWhenAnEarlierSubscriberRestartsTheScene()
+        {
+            void Restart(SkinSettings _) => loop.RestartSession();
+            driver.SettingsApplied += Restart;
+            try
+            {
+                var s = SkinSettings.Default;
+                s.Tone = 1;
+                Assert.IsTrue(driver.TryStart(s,out var result),result.Reason);
+                Assert.AreEqual(SkinSettings.Default,driver.AppliedSettings);
+                CheckAppearance(driver.AppliedSettings);
+            }
+            finally { driver.SettingsApplied -= Restart; }
+        }
+
+        [TestCase(0f)]
+        [TestCase(1f)]
+        public void StripCompressesTheConfirmedTipToTheSameClearance(float depth)
+        {
+            var site = Place(OnFace(new Vector3(-.0045f,-.056f,0),Vector3.back,4),strip:true);
+            var s = SkinSettings.Default;
+            s.Depth = depth;
+            var accepted = Prepare(new[]{site},s);
+            Assert.IsTrue(loop.TryOpenTools(profile,catalog,accepted,Limits,.0002f,this,s),loop.ProfileError);
+            loop.SetCorrection(Vector2.zero,1);
+            Assert.IsTrue(loop.SelectZone("chin"));
+            var center = OnFace(new Vector3(0,-.057f,0),Vector3.back,7).Position;
+            loop.Navigate(center+Vector3.right*.0035f,.046f,true);
+            for (int i=0;i<60;i++) loop.Tick(1f/30);
+            Select(ToolKind.Strip);
+            var along = loop.transform.InverseTransformVector(loop.Camera.transform.right);
+            router.Handle(1,Phase.Began,Pixel(center),.01);
+            Show(.01);
+            router.Handle(1,Phase.Ended,Pixel(center+along*.001f),.1);
+            Show(1);
+            Assert.AreEqual(1,driver.Strip.Sheet.Ready);
+            Assert.Zero(Now.Parts.Single().Volume);
+            var body = loop.Parts.Bodies.Single();
+            foreach (bool low in new[] {false,true,false})
+            {
+                loop.SetLowDetail(low);
+                Assert.AreEqual(.000016f,body.Mesh.bounds.max.z*body.Renderer.transform.localScale.z,.000001f);
+            }
+        }
+
+        [Test]
+        public void WideShoulderKeepsItsTweezerGapOnLowDetail()
+        {
+            var site = Place(OnFace(new Vector3(.028f,.008f,0),Vector3.back,4),3);
+            var s = SkinSettings.Default;
+            s.Size = 1;
+            var accepted = Prepare(new[]{site},s);
+            Assert.IsTrue(loop.TryOpenTools(profile,catalog,accepted,Limits,.0002f,this,s),loop.ProfileError);
+            Assert.IsTrue(loop.SelectZone("left-cheek"));
+            loop.Navigate(Site.Position,.008f,true);
+            for (int i=0;i<60;i++) loop.Tick(1f/30);
+            var key = Now.Parts.Single().Key;
+            var clock = loop.Session.Timeline;
+            clock.Push(.01,new Drive(key,ToolCode.VidalNeedle,action:ActionKind.Confirm));
+            clock.Push(.1,new Drive(key,ToolCode.Fingers,p:1));
+            clock.Push(1.225,new Drive(key,ToolCode.Fingers,action:ActionKind.Release));
+            Show(1.3);
+            var current = Now;
+            var part = current.Parts.Single();
+            var shape = loop.Session.ShapeFor(4);
+            Assert.IsTrue(part.Linked && part.AccessB);
+            Assert.AreEqual(.875,part.Path,1e-6);
+            var high = driver.Tweezers.Profile(part,shape);
+            Assert.Greater(Vector3.Distance(high.Left,high.Right),.0016f);
+            // Test the visibility boundary as well as the cut. The low polygon
+            // silhouette must not expose a tip behind this same shoulder.
+            bool[] VisibleTips()
+            {
+                var samples = new bool[2*81];
+                var mid = (high.Left+high.Right)*.5f;
+                for (int i=0;i<samples.Length;i++)
+                {
+                    var p = i<81 ? high.Left : high.Right;
+                    p += (p-mid).normalized*((i%81-40)*.000005f);
+                    samples[i] = driver.Tweezers.PadClear(key,Site.Position+Site.Rotation*p);
+                }
+                return samples;
+            }
+            var visible = VisibleTips();
+            CollectionAssert.Contains(visible,true);
+            CollectionAssert.Contains(visible,false);
+            foreach (bool low in new[] {true,false})
+            {
+                loop.SetLowDetail(low);
+                var actual = driver.Tweezers.Profile(part,shape);
+                Assert.AreEqual(Vector3.Distance(high.Left,high.Right),
+                    Vector3.Distance(actual.Left,actual.Right),1e-9f);
+                Assert.AreEqual(high,actual);
+                CollectionAssert.AreEqual(visible,VisibleTips());
+                Assert.AreSame(current,Now);
             }
         }
 

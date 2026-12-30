@@ -379,6 +379,8 @@ namespace Blackheads.Face
             internal readonly MeshRenderer Renderer;
             internal PartState State;
             internal Vector3[] WrappedGrid;
+            internal SkinSite Site;
+            internal float Fold;
 
             internal Body(LoopView view, Material material, string label)
             {
@@ -1194,6 +1196,8 @@ namespace Blackheads.Face
         {
             body.State = part;
             body.WrappedGrid = null;
+            body.Site = site;
+            body.Fold = 1;
             var mesh = body.Mesh;
             mesh.Clear();
             if (site.Kind is 7 or 8)
@@ -1208,6 +1212,7 @@ namespace Blackheads.Face
                 foreach (var seat in Session.Loop.ScheduledLandings)
                     if (seat.Key.Equals(part.Key))
                         fold = PartFlight.RemainingFold(seat,Session.Loop.Timeline.ActiveSeconds);
+                body.Fold = fold;
                 masses.Build(mesh,site,part,fold);
             }
             else masses.Build(mesh,site,part);

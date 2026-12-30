@@ -72,7 +72,7 @@ namespace Blackheads.Face
             // A restart can replace all scene bindings while the same driver
             // is dispatching. Only the bound character may update these copies.
             if (!connected || !driver || driver.Character != Character ||
-                driver.Current?.Run != Session.Current.Run) return;
+                driver.Current?.Run != Session.Current.Run || !settings.Equals(driver.AppliedSettings)) return;
             Appearance.Apply(settings.Size, settings.Depth, settings.Hardness,
                 settings.Elasticity, settings.Oil, settings.Tone);
         }

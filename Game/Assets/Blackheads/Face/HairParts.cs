@@ -19,11 +19,21 @@ namespace Blackheads.Face
         internal static void Build(Mesh mesh, in SkinSite site, in PartState part,
             bool splitBefore, bool splitAfter, float seamTravelM = -1f)
         {
-            Prepare(site,part,splitBefore,splitAfter,seamTravelM);
+            Prepare(site,part,splitBefore,splitAfter,seamTravelM,site.LowDetail);
             mesh.SetVertices(vertices);
             mesh.SetNormals(normals);
             mesh.SetColors(colors);
             mesh.SetTriangles(indices, 0);
+        }
+
+        internal static void Occluder(SkinSite site,PartState part,bool before,bool after,float seam,
+            List<Vector3> points,List<int> faces)
+        {
+            Prepare(site,part,before,after,seam,false);
+            points.Clear();
+            points.AddRange(vertices);
+            faces.Clear();
+            faces.AddRange(indices);
         }
 
         internal static bool TweezerSection(SkinSite site,PartState part,Vector3 centre,
@@ -32,10 +42,10 @@ namespace Blackheads.Face
             left = right = default;
             if (site.Kind == 7)
             {
-                Prepare(site,part,false,false,-1);
+                Prepare(site,part,false,false,-1,false);
                 return JawSlice.Cut(vertices,indices,curve[Segments/2],true,out left,out right);
             }
-            int sides = site.LowDetail ? 6 : 8;
+            const int sides = 8;
             var group = site.Shape.Groups[part.Key.Part];
             if (group.Indices.Count < 2) return false;
             int index = group.Indices[1];
@@ -64,13 +74,13 @@ namespace Blackheads.Face
             return Tau * (float)(start + group.Share * (i + .5) / group.Indices.Count);
         }
 
-        static void Prepare(in SkinSite site,in PartState part,bool splitBefore,bool splitAfter,float seamTravelM)
+        static void Prepare(in SkinSite site,in PartState part,bool splitBefore,bool splitAfter,float seamTravelM,bool compact)
         {
             vertices.Clear();
             normals.Clear();
             colors.Clear();
             indices.Clear();
-            int sides = site.LowDetail ? 6 : 8;
+            int sides = compact ? 6 : 8;
             float radius = (float)site.Data.strandRadiusM;
             if (site.Kind == 7)
             {
@@ -98,7 +108,7 @@ namespace Blackheads.Face
                 bool pair = site.Shape.Groups.Count == 2 && (splitBefore || splitAfter);
                 BundleSheath((float)start, (float)(start + group.Share), outer, (float)group.DepthM,
                     travel, seamTravelM < 0 || pair ? travel : seamTravelM,
-                    splitBefore || pair, splitAfter || pair, site.LowDetail, site.Shape);
+                    splitBefore || pair, splitAfter || pair, compact, site.Shape);
             }
         }
 

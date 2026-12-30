@@ -51,7 +51,7 @@ namespace Blackheads.Face
         }
 
         // The driver can preview several new sections before Restore uploads the
-        // next mesh. Use the same vertices and triangles, without touching a renderer.
+        // next mesh. Always cut the full profile, independent of display quality.
         internal bool TweezerSection(SkinSite site,PartState part,Vector3 centre,
             out Vector3 left,out Vector3 right)
         {
@@ -70,9 +70,9 @@ namespace Blackheads.Face
 
         // Rendering can lag the committed input by several samples. Refresh
         // the occluding material in the scratch buffer without moving its mesh.
-        internal void Occluder(SkinSite site,PartState part,List<Vector3> vertices,List<int> facesToCheck)
+        internal void Occluder(SkinSite site,PartState part,List<Vector3> vertices,List<int> facesToCheck,float fold = 1)
         {
-            Generate(site,part);
+            Generate(site,part,fold);
             vertices.Clear();
             vertices.AddRange(points);
             facesToCheck.Clear();
@@ -157,7 +157,7 @@ namespace Blackheads.Face
             colors.Clear();
             indices.Clear();
             count = 0;
-            sides = site.LowDetail ? 16 : 32;
+            sides = compact ? 16 : 32;
             float lip = part.Linked ? SkinRelief.ExitM(site,part) : 0;
             switch (site.Kind)
             {
@@ -180,19 +180,19 @@ namespace Blackheads.Face
                 case 2:
                 case 3:
                 case 4:
-                    Ovoid(site,part,lip);
+                    Ovoid(site,part,lip,compact);
                     break;
                 case 5:
-                    Drop(site,part,lip);
+                    Drop(site,part,lip,compact);
                     break;
                 case 6:
                     Funnel(site,part,lip);
                     break;
                 case 9:
-                    Filament(site,part,lip);
+                    Filament(site,part,lip,compact);
                     break;
                 case 10:
-                    Flake(site,part,fold);
+                    Flake(site,part,fold,compact);
                     break;
                 default: return;
             }
@@ -263,7 +263,7 @@ namespace Blackheads.Face
             mesh.RecalculateNormals();
         }
 
-        void Ovoid(SkinSite site, in PartState part, float lip)
+        void Ovoid(SkinSite site, in PartState part, float lip, bool compact)
         {
             bool rigid = site.Kind == 4;
             bool macro = site.Kind == 3;
@@ -275,7 +275,7 @@ namespace Blackheads.Face
             double x = macro ? .5 - Math.Sin(Math.Asin(1 - 2*part.Volume)/3) : part.Path;
             float bottom = rigid ? (float)MassMotion.GrainCenterM(part,site.Shape) - grain.Z :
                 (float)((x - 1) * length);
-            int rows = site.LowDetail ? 12 : 24;
+            int rows = compact ? 12 : 24;
             for (int i = 0; i <= rows; ++i)
             {
                 float t = .5f * (1 - Mathf.Cos(i * Mathf.PI / rows));
@@ -404,7 +404,7 @@ namespace Blackheads.Face
         // converting the session's double-precision neck to render vertices.
         const float MinimumNeckM = .000001f;
 
-        void Drop(SkinSite site, in PartState part, float lip)
+        void Drop(SkinSite site, in PartState part, float lip, bool compact)
         {
             var fractions = MassMotion.DropFractions(part,site.Shape);
             double volume = site.Data.volumeM3;
@@ -422,7 +422,7 @@ namespace Blackheads.Face
             }
             // r²(t) = (a² + (4R² − 3a²)t)(1−t). The integral over height
             // 2R gives exactly 4πR³/3 outside the cylindrical bridge.
-            int rows = site.LowDetail ? 12 : 24;
+            int rows = compact ? 12 : 24;
             for (int i = 1; i <= rows; ++i)
             {
                 float t = .5f * (1 - Mathf.Cos(i * Mathf.PI / rows));
@@ -453,7 +453,7 @@ namespace Blackheads.Face
             return .5f*(lo+hi);
         }
 
-        void Filament(SkinSite site, in PartState part, float lip)
+        void Filament(SkinSite site, in PartState part, float lip, bool compact)
         {
             var shape = site.Shape;
             float length = (float)(shape.LengthM * part.Path);
@@ -481,7 +481,7 @@ namespace Blackheads.Face
             var creamy = new Color(.67f,.5f,.29f,.42f);
             var pale = new Color(.86f,.72f,.49f,.69f);
             if (a > 0) Section(start,default,default,creamy,true);
-            int rows = site.LowDetail ? 8 : 16;
+            int rows = compact ? 8 : 16;
             for (int i = 0; i <= 2*rows; ++i)
             {
                 // Half-length frustum and paraboloid, with denser rings at
@@ -510,7 +510,7 @@ namespace Blackheads.Face
         static readonly float[] FlakeAcross = { -1, -.85f, -.5f, -.25f, 0, .25f, .5f, .85f, 1 };
         readonly List<Vector2> FlakeUV = new(882);
 
-        void Flake(SkinSite site, in PartState part,float fold)
+        void Flake(SkinSite site, in PartState part,float fold, bool compact)
         {
             var data = site.Data;
             float length = (float)data.lengthM;
@@ -521,7 +521,7 @@ namespace Blackheads.Face
                 part.Owner is Owner.Jaws or Owner.Strip ? 1 : part.Owner == Owner.InFlight ? fold : 0;
             float angle = ArcAngle(length*f, (float)data.heightM*raised);
             float phase = (site.Site & 15) * (Mathf.PI / 8);
-            int steps = site.LowDetail ? 1 : 2;
+            int steps = compact ? 1 : 2;
             int rows = (FlakeMargins.Length-1) * steps;
             int stride = 2 * FlakeAcross.Length;
             FlakeUV.Clear();

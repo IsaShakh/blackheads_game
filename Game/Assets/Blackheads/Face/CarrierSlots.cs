@@ -30,7 +30,7 @@ namespace Blackheads.Face
         double detachedAt;
         ToolPose? grip;
         TweezersInput source;
-        bool surfaceChanged;
+        bool surfaceChanged, lowDetail;
 
         internal CarrierSlots(LoopView loop,SkinCatalog catalog,Placement[] placements)
         {
@@ -187,7 +187,10 @@ namespace Blackheads.Face
             tissue = cloth;
             blade = tray;
             AdvanceSurface(time);
-            bool changed = surfaceChanged || !ReferenceEquals(current,confirmed);
+            // A stationary, landed body also needs its projected shadow
+            // replaced when the displayed triangles change under the same key.
+            bool changed = surfaceChanged || lowDetail != skin.LowDetail || !ReferenceEquals(current,confirmed);
+            lowDetail = skin.LowDetail;
             surfaceChanged = false;
             if (changed) shade?.Reset();
             if (!ReferenceEquals(current,confirmed))

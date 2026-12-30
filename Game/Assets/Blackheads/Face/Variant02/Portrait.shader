@@ -5,6 +5,9 @@ Shader "Blackheads/Portrait"
         [HideInInspector] _PartSrcBlend("Source blend", Float) = 1
         [HideInInspector] _PartDstBlend("Destination blend", Float) = 0
         [HideInInspector] _PartZWrite("Depth write", Float) = 1
+        [HideInInspector] _SkinOil("Skin oil",Range(0,1)) = .5
+        [HideInInspector] _SkinTone("Skin tone",Range(0,1)) = .5
+        [HideInInspector] _DomeScale("Dome width and travel",Vector) = (1,1,0,0)
         _Albedo("Pigment",2D) = "white" {}
         [Normal] _Normal("Sculpt",2D) = "bump" {}
         _Surface("AO / roughness / curvature",2D) = "white" {}
@@ -120,11 +123,11 @@ Shader "Blackheads/Portrait"
         float DomeShadow(float3 dome, float path)
         {
             bool large = dome.z < 0;
-            float2 p = dome.xy * (large ? 1.025 : .975);
-            float height = (large ? .9 : .6)*path;
+            float2 p = dome.xy * (large ? 1.025 : .975) * _DomeScale.x;
+            float height = (large ? .9 : .6)*path*_DomeScale.y;
             float2 axis = float2(.45,.65)*height;
             float t = saturate(dot(p,axis)/max(1e-8,dot(axis,axis)));
-            float full = large ? .65 : .42;
+            float full = (large ? .65 : .42)*_DomeScale.x;
             float contact = full*2*sqrt(saturate(path*(1-path)));
             float h = t*height;
             float width = .09 + 1.85*lerp(contact,path < .5 ? contact : full,t) + .38*h;
@@ -165,11 +168,15 @@ Shader "Blackheads/Portrait"
                 float2 invSq = float2(9,3.8);
                 float side = saturate(1-dot(flank*flank,invSq));
                 float pressure = injury.z*(large ? .111 : .069);
+                // Strike depth is fixed by T9. Convert the derivative from
+                // normalised dome coordinates back to physical millimetres.
                 position -= v.restNormal*.001*(depth*h*h+pressure*side*side);
                 float3 right = SafeNormalize(cross(v.restNormal,abs(v.restNormal.y)>.999 ? float3(0,0,1) : float3(0,1,0)));
                 float3 radial = d.x*right+d.y*cross(v.restNormal,right);
                 float3 gradient = right*(sign(d.x)*flank.x*invSq.x)+cross(v.restNormal,right)*(d.y*invSq.y);
-                v.normal = normalize(v.normal-radial*(4*h*depth/(width*width))-gradient*(4*pressure*side));
+                float invWidth = rcp(_DomeScale.x);
+                v.normal = normalize(v.normal-radial*(4*h*depth*invWidth/(width*width))
+                    -gradient*(4*pressure*side*invWidth));
                 if (state.z >= 1 && v.dome.w > 0)
                 {
                     float mouth = .22*v.finish.y;
@@ -481,8 +488,19 @@ Shader "Blackheads/Portrait"
             float3 s = SAMPLE_TEXTURE2D(_Surface,sampler_Albedo,uv).rgb;
             float4 film = SAMPLE_TEXTURE2D(_Film,sampler_Albedo,uv);
             float3 zone = SAMPLE_TEXTURE2D(_Zones,sampler_Albedo,uv).rgb;
-            // Preserve the baked attenuation in the pores. Rougher valleys
-            // break the narrow reflection more strongly than the broad one.
+            // Work in linear pigment before local flushing, residue and light.
+            // The lighter end has less headroom, especially in the red channel.
+            float tone = 2*_SkinTone-1;
+            albedo *= 1-min(tone,0)*float3(.14,.23,.30)-max(tone,0)*float3(.40,.47,.50);
+
+            // The soft oil map follows the rest UV, including across tool zones.
+            // Retain the attenuation in pits and the wider lobe on the cheeks.
+            float oil = (2*_SkinOil-1)*(.77+.23*zone.b);
+            s.g = saturate(s.g-.135*oil);
+            film.b = saturate(film.b-.12*oil);
+            film.r *= 1+.32*oil;
+            film.g *= 1+.85*oil;
+
             // Bring out the baked relief on the curved chin, with no
             // discontinuity at the edge of the discrete eligibility mask.
             float2 chin = (i.rest.xy*1000+float2(0,56))/float2(15,8);
@@ -579,7 +597,8 @@ Shader "Blackheads/Portrait"
                 float well = 1-smoothstep(.31,1.02,slit);
                 color = lerp(color,float3(.34,.086,.049),rim*.70*open);
                 color = lerp(color,float3(.080,.017,.009),well*.96*open);
-                float contact = length(d-float2(.04,.18)*i.wound.w);
+                // The wet bead has a physical radius independent of plug size.
+                float contact = length(d*_DomeScale.x-float2(.04,.18)*i.wound.w);
                 color *= 1-.52*(1-smoothstep(.72,1.48,contact/max(.0001,i.wound.w)))*saturate(i.wound.w*30);
             }
             #endif
@@ -589,6 +608,12 @@ Shader "Blackheads/Portrait"
             float opening = i.effect.x*(1-smoothstep(.89,1.08,i.effect.z));
             float depth = smoothstep(0,.32,i.effect.y)*(1-smoothstep(.91,1.01,i.effect.z));
             if (!layer) color = lerp(color,wall,max(opening,depth));
+            // Roll bright skin highlights towards white without clipping one
+            // channel or changing hue. Original exposure at neutral settings.
+            float gain = saturate(max(-tone,0)+max(2*_SkinOil-1,0));
+            float peak = max(max(color.r,color.g),color.b);
+            float high = max(peak-.90,0);
+            color *= 1-gain*high*high/((.90+high)*(.10+high));
             if (_Diagnostic==1) color = fine*.5+.5;
             if (_Diagnostic==2) color = s.rrr;
             if (_Diagnostic==3) color = vis.rgb;

@@ -135,7 +135,10 @@ namespace Blackheads.Face
             float depth = (float)shape.DepthMeters;
             float t = 1 + point.z / length;
             float bend = Mathf.Clamp01(t);
-            float lean = .31f * bend * bend * q;
+            // A softer stem yields earlier. Both ends of the motion stay on
+            // the calibrated rest and landing profiles, even for extreme plugs.
+            float give = 1 + .6f*(.5f-(float)shape.Hardness)*(1-q);
+            float lean = .31f * bend * bend * q * give;
             return new Vector3(point.x * scale - depth * t * lean,
                 (point.y - .001f * lean) * scale, depth * (point.z / length + q));
         }
@@ -151,7 +154,7 @@ namespace Blackheads.Face
             switch (site.Kind)
             {
                 // Outer +Y of the released Tip (RetainedTip, q=1) is 0.21434 mm.
-                case 1: return new Vector3(0,.000215f,half);
+                case 1: return new Vector3(0,.000215f*(radius/.0004f),half);
                 case 2: return new Vector3(0,-.87f*radius,half);
                 case 3: return new Vector3(0,-.81f*radius,half);
                 case 4: return new Vector3(0,-data.semiAxesM.y,half);

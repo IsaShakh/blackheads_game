@@ -31,6 +31,9 @@ namespace Blackheads.Face
     [Serializable] internal sealed class ShapeData
     {
         public int kind;
+        // T9 approaches within 0.4 mm of the summit. Keep its calibrated
+        // curvature there even when a wider mouth expands the outer flank.
+        internal float crownRadius;
         public double radiusM, heightM, wallDepthM, depthM, mouthDiameterM, volumeM3, exitM, landingRadiusM;
         public Vector3 axis;
         public Vector3[] landing;
@@ -47,6 +50,47 @@ namespace Blackheads.Face
         public double visibleM, seamSlackM;
         public Group[] groups;
         public double portionRadiusM, baseRatio, initialFree, resistance, releaseSeconds, widthM, thicknessM;
+
+        // The F3 export is shared by every run. Only the metric tables for
+        // a resized plug need copies. Sections stay at their original K4 travel.
+        internal ShapeData ForPlug(double width,double depth)
+        {
+            var row = (ShapeData)MemberwiseClone();
+            row.radiusM *= width;
+            row.mouthDiameterM *= width;
+            if (kind == 1)
+            {
+                row.heightM *= depth;
+                row.wallDepthM *= depth;
+            }
+            else if (width > 1) row.crownRadius = (float)radiusM;
+            row.depthM *= depth;
+            row.exitM *= depth;
+            row.volumeM3 *= width*width*depth;
+            row.sections = Array.ConvertAll(sections,s => new Section {
+                u = s.u, radiusM = s.radiusM*width, heightM = s.heightM*depth,
+                clearanceM = s.clearanceM*depth
+            });
+            row.grips = Array.ConvertAll(grips,g =>
+            {
+                // In skin_shapes.py the grip centre is measured above a
+                // collapsing dome. Only its exposed length scales with depth.
+                double u = g.u;
+                double lip = kind == 2 ? heightM*(1-u*u*(3-2*u)) :
+                    kind == 3 ? heightM*Math.Pow(1-u,.65) : 0;
+                var center = g.center*(float)width;
+                center.z = (float)(lip+(g.center.z-lip)*depth);
+                return new Grip { part = g.part, u = u, center = center,
+                    widthM = g.widthM*width, axis = g.axis };
+            });
+            // The 01 footprint also covers its bent axis. For 02/03 the
+            // exported long axis follows travel and the other follows radius.
+            float across = (float)(kind == 1 ? Math.Max(depth,width) : width);
+            row.landing = Array.ConvertAll(landing,p => new Vector3(p.x*(float)depth,p.y*across,p.z));
+            row.landingRadiusM = 0;
+            foreach (var p in row.landing) row.landingRadiusM = Math.Max(row.landingRadiusM,p.magnitude);
+            return row;
+        }
 
         bool ClosedFunnel()
         {
@@ -135,6 +179,48 @@ namespace Blackheads.Face
                         grip.center.magnitude < .05f && Mathf.Abs(grip.axis.sqrMagnitude-1) < .001f))
                         throw new InvalidDataException($"Invalid grip {k}.");
             }
+        }
+
+        internal Vector4 DomeScale { get; private set; } = new(1,1,0,0);
+
+        SkinCatalog(SkinCatalog source)
+        {
+            data = (ShapeData[])source.data.Clone();
+            profiles = (Shape[])source.profiles.Clone();
+        }
+
+        // Confirm that the accepted dimensions belong to this export and
+        // this settings version. Never multiply an already scaled Placement.
+        internal SkinCatalog ForRun(Placement[] sites,SkinSettings settings)
+        {
+            if (!settings.Valid) throw new InvalidDataException("Invalid T10 settings.");
+            SkinCatalog result = this;
+            float size = .75f+.5f*settings.Size;
+            foreach (var s in sites)
+            {
+                if (!s.Active || s.Kind is not (1 or 2 or 3)) continue;
+                var row = this[s.Kind];
+                double hardness = settings.Hardness <= .5f ? row.hardness*(2*settings.Hardness) :
+                    row.hardness+(1-row.hardness)*(2*settings.Hardness-1);
+                var expected = Profile(s.Kind).WithPlugProperties(size,.5+settings.Depth,hardness);
+                bool fits = s.Kind == 1 ? s.RadiusM+1e-9 >= .5*expected.MouthDiameterMeters :
+                    Mathf.Abs(s.RadiusM-(float)row.radiusM*size) <= 1e-9f;
+                if (!fits || s.Shape.DepthMeters != expected.DepthMeters ||
+                    s.Shape.MouthDiameterMeters != expected.MouthDiameterMeters ||
+                    s.Shape.Hardness != expected.Hardness)
+                    throw new InvalidDataException($"Placement {s.Id} does not match the confirmed plug.");
+                if ((size == 1 && settings.Depth == .5f) || result[s.Kind] != row) continue;
+                if (result == this) result = new SkinCatalog(this);
+                // Closed plugs have no Shape mouth. Their approved radius is
+                // the K7 footprint. For 01 it can include a separate margin.
+                double width = s.Kind == 1 ? s.Shape.MouthDiameterMeters/row.mouthDiameterM :
+                    s.RadiusM/(float)row.radiusM;
+                double depth = s.Shape.DepthMeters/row.depthM;
+                result.data[s.Kind-1] = row.ForPlug(width,depth);
+                result.profiles[s.Kind-1] = expected;
+                if (s.Kind != 1) result.DomeScale = new Vector4((float)width,(float)depth,0,0);
+            }
+            return result;
         }
 
         // K7 proves the submitted route. It cannot certify that this export describes
@@ -293,6 +379,8 @@ namespace Blackheads.Face
             internal readonly MeshRenderer Renderer;
             internal PartState State;
             internal Vector3[] WrappedGrid;
+            internal SkinSite Site;
+            internal float Fold;
 
             internal Body(LoopView view, Material material, string label)
             {
@@ -348,6 +436,7 @@ namespace Blackheads.Face
         bool dirty = true, disposed;
 
         public CharacterSession Session { get; private set; }
+        internal SkinCatalog Catalog => catalog;
         internal IEnumerable<Body> Bodies => bodies.Values;
         internal Mesh Surface { get; }
         internal Vector3[] RestPoints => field.RestPoints;
@@ -365,12 +454,14 @@ namespace Blackheads.Face
         public Func<PartState,Snapshot,Pose?> Receiver { get; set; }
 
         public static Validation TryCreate(LoopView loop,SkinCatalog catalog,CharacterProfile source,GestureRouter router,
-            Placement[] sites,ScrapeLimits limits,float gap,IPathProbe probe,out SkinParts skin)
+            Placement[] sites,ScrapeLimits limits,float gap,IPathProbe probe,out SkinParts skin,
+            SkinSettings? confirmed = null)
         {
             skin = null;
             CharacterSession next = null;
             var result = source.TryStart(loop.Rest,router,sites,limits,gap,probe,ref next);
             if (!result.Valid) return result;
+            if (confirmed is SkinSettings applied) catalog = catalog.ForRun(sites,applied);
             var geometry = new NoseLayout.Surface(loop.Rest.sharedMesh);
             var layout = new SkinSite[sites.Length];
             for (int i = 0; i < sites.Length; ++i)
@@ -443,8 +534,11 @@ namespace Blackheads.Face
             return catalog.Sample(part.Kind,Math.Clamp(u,0,1),site.Rotation);
         }
 
+        internal bool LowDetail { get; private set; }
+
         public void SetLowDetail(bool low)
         {
+            LowDetail = low;
             foreach (var s in sites)
             {
                 dirty |= s.LowDetail != low;
@@ -990,7 +1084,10 @@ namespace Blackheads.Face
             if (upload) response.Apply(false,false);
             // A replacement layout is validated while the previous one is still bound.
             if ((loop.Parts == null || loop.Parts == this) && loop.Skin.GetTexture(Response) != response)
+            {
                 loop.Skin.SetTexture(Response,response);
+                loop.Skin.SetVector("_DomeScale",catalog.DomeScale);
+            }
         }
 
         // Access alone changes the local shader response. Rebuilding F3 here would
@@ -1099,6 +1196,8 @@ namespace Blackheads.Face
         {
             body.State = part;
             body.WrappedGrid = null;
+            body.Site = site;
+            body.Fold = 1;
             var mesh = body.Mesh;
             mesh.Clear();
             if (site.Kind is 7 or 8)
@@ -1113,6 +1212,7 @@ namespace Blackheads.Face
                 foreach (var seat in Session.Loop.ScheduledLandings)
                     if (seat.Key.Equals(part.Key))
                         fold = PartFlight.RemainingFold(seat,Session.Loop.Timeline.ActiveSeconds);
+                body.Fold = fold;
                 masses.Build(mesh,site,part,fold);
             }
             else masses.Build(mesh,site,part);
@@ -1210,7 +1310,10 @@ namespace Blackheads.Face
             if (response)
             {
                 if (loop && loop.Skin && loop.Skin.GetTexture(Response) == response)
+                {
                     loop.Skin.SetTexture(Response,null);
+                    loop.Skin.SetVector("_DomeScale",new Vector4(1,1,0,0));
+                }
                 LoopView.Free(response);
             }
             masses.Dispose();

@@ -314,9 +314,16 @@ namespace Blackheads.Face
         void Stretch(Body body,SkinSite site)
         {
             if (pinched is not PartKey key || !key.Equals(body.State.Key)) return;
+            body.Mesh.GetTriangles(neighbourFaces,0);
+            StretchSection(site,vertices);
+            body.Mesh.SetVertices(vertices);
+            body.Mesh.RecalculateNormals();
+        }
+
+        void StretchSection(SkinSite site,List<Vector3> vertices)
+        {
             float span = sectionHeight-.00012f;
             if (pinchFaces.Length < vertices.Count) pinchFaces = new byte[vertices.Count];
-            body.Mesh.GetTriangles(neighbourFaces,0);
             JawSlice.Mark(vertices,neighbourFaces,pinchCentre,pinchFaces);
             for (int i = 0; i < vertices.Count; i++)
             {
@@ -329,8 +336,6 @@ namespace Blackheads.Face
                 }
                 vertices[i] = Vector3.Lerp(p,JawSlice.Fit(p,pinchCentre,pinchHalf,closure,pinchFaces[i]),compression);
             }
-            body.Mesh.SetVertices(vertices);
-            body.Mesh.RecalculateNormals();
         }
 
         internal Pose HeldPose(PartState part,ToolPose pose)
@@ -395,16 +400,40 @@ namespace Blackheads.Face
             return true;
         }
 
+        // A coarser outline can expose the far pad even with the correct jaw
+        // width. Probe the full section in scratch space only for nearby bodies.
+        // Blood beads and material already wrapped onto a sheet have their own mesh.
+        void ContactTriangles(Body body)
+        {
+            var site = body.Site;
+            if (site == null || !site.LowDetail || body.WrappedGrid != null)
+            {
+                body.Mesh.GetVertices(neighbourVertices);
+                body.Mesh.GetTriangles(neighbourFaces,0);
+                return;
+            }
+            var part = body.State;
+            var key = part.Key;
+            if (site.Kind is 7 or 8)
+                HairParts.Occluder(site,part,splits.Contains(new PartKey(key.Run,key.Id,key.Part-1)),
+                    splits.Contains(key),seamTravel.TryGetValue(key.Id,out float seam) ? seam : -1f,
+                    neighbourVertices,neighbourFaces);
+            else
+                masses.Occluder(site,part,neighbourVertices,neighbourFaces,body.Fold);
+            if (pinched is PartKey held && held.Equals(key)) StretchSection(site,neighbourVertices);
+        }
+
         bool Outside(Body body,in JawSweep sweep)
         {
             if (body == null || !body.Renderer.enabled || body.Mesh.vertexCount == 0) return true;
             var tr = body.Renderer.transform;
             var matrix = Matrix4x4.TRS(tr.localPosition,tr.localRotation,tr.localScale);
             var bounds = body.Mesh.bounds;
+            // Allow one extra extent for vertices omitted by the display mesh.
+            float radius = Vector3.Scale(bounds.extents,tr.localScale).magnitude;
             if (!sweep.Near(matrix.MultiplyPoint3x4(bounds.center),
-                Vector3.Scale(bounds.extents,tr.localScale).magnitude)) return true;
-            body.Mesh.GetVertices(neighbourVertices);
-            body.Mesh.GetTriangles(neighbourFaces,0);
+                body.Site?.LowDetail == true ? 2*radius : radius)) return true;
+            ContactTriangles(body);
             for (int i = 0; i < neighbourVertices.Count; i++)
                 neighbourVertices[i] = matrix.MultiplyPoint3x4(neighbourVertices[i]);
             for (int i = 0; i < neighbourFaces.Count; i += 3)
@@ -430,7 +459,7 @@ namespace Blackheads.Face
         // NeighboursClear deliberately excludes this key. Its own cap can still
         // hide the entire far tip. Probe the exposed outer edge, not the inner
         // contact plane that is supposed to touch the body. Sight uses the
-        // current camera and the triangles from the last displayed F3 mesh.
+        // current camera and the full F3 outline at the last displayed pose.
         bool VisibleEdge(Body body,SkinSite site,PartState part,Vector3 centre,Vector3 side,Vector3 n,bool folded)
         {
             if (body == null || !body.Renderer.enabled || body.Mesh.vertexCount == 0) return false;
@@ -438,11 +467,7 @@ namespace Blackheads.Face
             var matrix = Matrix4x4.TRS(t.localPosition,t.localRotation,t.localScale);
             if (part.Kind is not (7 or 8) && part.Path != body.State.Path)
                 masses.Occluder(site,part,neighbourVertices,neighbourFaces);
-            else
-            {
-                body.Mesh.GetVertices(neighbourVertices);
-                body.Mesh.GetTriangles(neighbourFaces,0);
-            }
+            else ContactTriangles(body);
             for (int i = 0; i < neighbourVertices.Count; ++i)
                 neighbourVertices[i] = matrix.MultiplyPoint3x4(neighbourVertices[i]);
             bool Seen(Vector3 point)

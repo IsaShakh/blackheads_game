@@ -16,7 +16,7 @@ namespace Blackheads.Face
         WaxTemplate template;
         Vector3[] tip;
         Color[] pigment;
-        int[] faces;
+        int[] faces, compactTip, compactFaces;
         int sides, previous, count;
 
         internal DropAndFlake(WaxTemplate template)
@@ -34,7 +34,7 @@ namespace Blackheads.Face
             template = null;
             tip = null;
             pigment = null;
-            faces = null;
+            faces = compactTip = compactFaces = null;
         }
 
         internal void Build(Mesh mesh, in SkinSite site, in PartState part,float fold = 1)
@@ -42,7 +42,7 @@ namespace Blackheads.Face
             // The closed cover and the weak fill belong to SkinField.
             if (!site.Active && site.Kind != 10) return;
             if (part.Linked && part.Path == 0 && site.Kind is 2 or 3 or 4 or 5 or 9) return;
-            Generate(site,part,fold);
+            Generate(site,part,fold,site.LowDetail);
             mesh.SetVertices(points);
             if (site.Kind == 10) mesh.SetUVs(0,FlakeUV);
             mesh.SetColors(colors);
@@ -51,7 +51,7 @@ namespace Blackheads.Face
         }
 
         // The driver can preview several new sections before Restore uploads the
-        // next mesh. Use the same vertices and triangles, without touching a renderer.
+        // next mesh. Always cut the full profile, independent of display quality.
         internal bool TweezerSection(SkinSite site,PartState part,Vector3 centre,
             out Vector3 left,out Vector3 right)
         {
@@ -70,48 +70,129 @@ namespace Blackheads.Face
 
         // Rendering can lag the committed input by several samples. Refresh
         // the occluding material in the scratch buffer without moving its mesh.
-        internal void Occluder(SkinSite site,PartState part,List<Vector3> vertices,List<int> facesToCheck)
+        internal void Occluder(SkinSite site,PartState part,List<Vector3> vertices,List<int> facesToCheck,float fold = 1)
         {
-            Generate(site,part);
+            Generate(site,part,fold);
             vertices.Clear();
             vertices.AddRange(points);
             facesToCheck.Clear();
             facesToCheck.AddRange(indices);
         }
 
-        void Generate(in SkinSite site,in PartState part,float fold = 1)
+        // pores.py exports Tip as two poles and fifteen rings. FBX import
+        // can reorder vertices, so recover each ring by edge distance from
+        // the root. Keep the odd angular samples, including the landing point.
+        // Cache only indices, once per layout. T6 cuts still use the full Tip.
+        void PrepareCompactTip()
+        {
+            const int rings = 15, columns = 32;
+            if (tip.Length != 2+rings*columns) return;
+            var level = new int[tip.Length];
+            int root = 0;
+            for (int i=1;i<tip.Length;i++) if (tip[i].z < tip[root].z) root = i;
+            level[root] = 1;
+            var subset = new int[2+rings*columns/2];
+            var remap = new int[tip.Length];
+            subset[0] = root;
+            for (int row=1;row<=rings+1;row++)
+            {
+                for (int i=0;i<faces.Length;i+=3)
+                {
+                    int a = faces[i], b = faces[i+1], c = faces[i+2];
+                    if (level[a] != row && level[b] != row && level[c] != row) continue;
+                    if (level[a] == 0) level[a] = row+1;
+                    if (level[b] == 0) level[b] = row+1;
+                    if (level[c] == 0) level[c] = row+1;
+                }
+                var centre = Vector3.zero;
+                int size = 0, last = 0;
+                for (int i=0;i<tip.Length;i++)
+                {
+                    if (level[i] != row+1) continue;
+                    centre += tip[i];
+                    last = i;
+                    ++size;
+                }
+                if (row > rings && size == 1)
+                {
+                    subset[^1] = last;
+                    remap[last] = subset.Length-1;
+                    break;
+                }
+                if (size != columns || row > rings) return;
+                centre /= size;
+                uint occupied = 0;
+                for (int i=0;i<tip.Length;i++)
+                {
+                    if (level[i] != row+1) continue;
+                    var d = tip[i]-centre;
+                    float angle = Mathf.Atan2(d.y/.91f,d.x);
+                    int k = (columns+Mathf.RoundToInt(angle*columns/(2*Mathf.PI)))%columns;
+                    occupied |= 1u << k;
+                    remap[i] = 1+((row-1)*columns+k)/2;
+                    if ((k&1) != 0) subset[remap[i]] = i;
+                }
+                // With 32 samples, a repeated sector also leaves one empty.
+                // Keep the full mesh for any export with a different layout.
+                if (occupied != uint.MaxValue) return;
+            }
+
+            // Collapse neighbouring pairs in the original winding.
+            for (int i=0;i<faces.Length;i+=3)
+            {
+                int a = remap[faces[i]], b = remap[faces[i+1]], c = remap[faces[i+2]];
+                if (a != b && b != c && c != a) Triangle(a,b,c);
+            }
+            if (indices.Count == 3*rings*columns)
+            {
+                compactTip = subset;
+                compactFaces = indices.ToArray();
+            }
+            indices.Clear();
+        }
+
+        void Generate(in SkinSite site,in PartState part,float fold = 1,bool compact = false)
         {
             points.Clear();
             colors.Clear();
             indices.Clear();
             count = 0;
-            sides = site.LowDetail ? 16 : 32;
+            sides = compact ? 16 : 32;
             float lip = part.Linked ? SkinRelief.ExitM(site,part) : 0;
             switch (site.Kind)
             {
                 case 1:
-                    tip ??= DenseWax.ReadTip(template,out pigment,out faces);
-                    for (int i = 0; i < tip.Length; i++)
+                    if (tip == null)
+                    {
+                        tip = DenseWax.ReadTip(template,out pigment,out faces);
+                        PrepareCompactTip();
+                    }
+                    var selection = compact ? compactTip : null;
+                    int size = selection?.Length ?? tip.Length;
+                    for (int j = 0; j < size; j++)
+                    {
+                        int i = selection == null ? j : selection[j];
                         points.Add(PoreMotion.RetainedTip(tip[i],site.Shape,(float)part.Volume) + Vector3.forward * lip);
-                    colors.AddRange(pigment);
-                    indices.AddRange(faces);
+                        colors.Add(pigment[i]);
+                    }
+                    indices.AddRange(selection == null ? faces : compactFaces);
                     break;
                 case 2:
                 case 3:
                 case 4:
-                    Ovoid(site,part,lip);
+                    Ovoid(site,part,lip,compact);
                     break;
                 case 5:
-                    Drop(site,part,lip);
+                    Drop(site,part,lip,compact);
                     break;
                 case 6:
                     Funnel(site,part,lip);
                     break;
                 case 9:
-                    Filament(site,part,lip);
+                    Filament(site,part,lip,compact);
                     break;
                 case 10:
-                    Flake(site,part,fold);
+                    Flake(site,part,fold,compact);
                     break;
                 default: return;
             }
@@ -182,7 +263,7 @@ namespace Blackheads.Face
             mesh.RecalculateNormals();
         }
 
-        void Ovoid(SkinSite site, in PartState part, float lip)
+        void Ovoid(SkinSite site, in PartState part, float lip, bool compact)
         {
             bool rigid = site.Kind == 4;
             bool macro = site.Kind == 3;
@@ -194,7 +275,7 @@ namespace Blackheads.Face
             double x = macro ? .5 - Math.Sin(Math.Asin(1 - 2*part.Volume)/3) : part.Path;
             float bottom = rigid ? (float)MassMotion.GrainCenterM(part,site.Shape) - grain.Z :
                 (float)((x - 1) * length);
-            int rows = site.LowDetail ? 12 : 24;
+            int rows = compact ? 12 : 24;
             for (int i = 0; i <= rows; ++i)
             {
                 float t = .5f * (1 - Mathf.Cos(i * Mathf.PI / rows));
@@ -212,7 +293,8 @@ namespace Blackheads.Face
                     float u = bottom/length+t;
                     float progress = (float)part.Volume;
                     float pull = 1-progress;
-                    float stretch = 1+(macro ? 1.10f : .52f)*pull;
+                    float give = 1+.6f*(.5f-(float)site.Shape.Hardness);
+                    float stretch = 1+(macro ? 1.10f : .52f)*pull*give;
                     float reach = Mathf.Max(0,u);
                     float roll = Mathf.Sin(7*t-1.6f);
                     float lift = reach*reach;
@@ -322,7 +404,7 @@ namespace Blackheads.Face
         // converting the session's double-precision neck to render vertices.
         const float MinimumNeckM = .000001f;
 
-        void Drop(SkinSite site, in PartState part, float lip)
+        void Drop(SkinSite site, in PartState part, float lip, bool compact)
         {
             var fractions = MassMotion.DropFractions(part,site.Shape);
             double volume = site.Data.volumeM3;
@@ -340,7 +422,7 @@ namespace Blackheads.Face
             }
             // r²(t) = (a² + (4R² − 3a²)t)(1−t). The integral over height
             // 2R gives exactly 4πR³/3 outside the cylindrical bridge.
-            int rows = site.LowDetail ? 12 : 24;
+            int rows = compact ? 12 : 24;
             for (int i = 1; i <= rows; ++i)
             {
                 float t = .5f * (1 - Mathf.Cos(i * Mathf.PI / rows));
@@ -371,7 +453,7 @@ namespace Blackheads.Face
             return .5f*(lo+hi);
         }
 
-        void Filament(SkinSite site, in PartState part, float lip)
+        void Filament(SkinSite site, in PartState part, float lip, bool compact)
         {
             var shape = site.Shape;
             float length = (float)(shape.LengthM * part.Path);
@@ -399,7 +481,7 @@ namespace Blackheads.Face
             var creamy = new Color(.67f,.5f,.29f,.42f);
             var pale = new Color(.86f,.72f,.49f,.69f);
             if (a > 0) Section(start,default,default,creamy,true);
-            int rows = site.LowDetail ? 8 : 16;
+            int rows = compact ? 8 : 16;
             for (int i = 0; i <= 2*rows; ++i)
             {
                 // Half-length frustum and paraboloid, with denser rings at
@@ -428,7 +510,7 @@ namespace Blackheads.Face
         static readonly float[] FlakeAcross = { -1, -.85f, -.5f, -.25f, 0, .25f, .5f, .85f, 1 };
         readonly List<Vector2> FlakeUV = new(882);
 
-        void Flake(SkinSite site, in PartState part,float fold)
+        void Flake(SkinSite site, in PartState part,float fold, bool compact)
         {
             var data = site.Data;
             float length = (float)data.lengthM;
@@ -439,7 +521,7 @@ namespace Blackheads.Face
                 part.Owner is Owner.Jaws or Owner.Strip ? 1 : part.Owner == Owner.InFlight ? fold : 0;
             float angle = ArcAngle(length*f, (float)data.heightM*raised);
             float phase = (site.Site & 15) * (Mathf.PI / 8);
-            int steps = site.LowDetail ? 1 : 2;
+            int steps = compact ? 1 : 2;
             int rows = (FlakeMargins.Length-1) * steps;
             int stride = 2 * FlakeAcross.Length;
             FlakeUV.Clear();

@@ -2,6 +2,8 @@ Shader "Blackheads/Vellus"
 {
     Properties
     {
+        [HideInInspector] _SkinOil("Skin oil",Range(0,1)) = .5
+        [HideInInspector] _SkinTone("Skin tone",Range(0,1)) = .5
         [HideInInspector] _Feather("Face contact", Float) = 1
         [HideInInspector] _Part("Geometry", Float) = 0
     }
@@ -45,7 +47,11 @@ Shader "Blackheads/Vellus"
                 Line o;
                 o.clipPos = TransformWorldToHClip(w+lateral*sign(uv.x)*pixel*(width+.65));
                 o.ribbon = float3(sign(uv.x)*(width+.65),width,(1-shade)*uv.y);
-                o.glint = .24+.45*pow(saturate(1-abs(dot(t,normalize(v+normalize(float3(-.6,.7,-.5)))))),4);
+                // Skin bounce and surface sheen only. Keep the fibre pigment,
+                // width, coverage and its contact shadow independent of tone.
+                float bounce = .24+.09*(.5-_SkinTone);
+                float shine = .45+.075*(_SkinOil-.5);
+                o.glint = bounce+shine*pow(saturate(1-abs(dot(t,normalize(v+normalize(float3(-.6,.7,-.5)))))),4);
                 return o;
             }
             half4 Shade(Line i) : SV_Target

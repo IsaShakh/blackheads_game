@@ -108,15 +108,17 @@ namespace Blackheads.Session
     // Integral of max(0, (p(t)-h)/(1-h)) and its inverse. Each stage starts where the last ended.
     internal struct MotionClock
     {
-        private readonly double pressure, ramp, end, offset;
+        private readonly double pressure, ramp, end, offset, fall;
         internal double Elapsed { get; private set; }
 
-        internal MotionClock(in Drive input, double seconds) : this(input.P, input.RampSeconds, seconds, input.RampElapsed) { }
+        internal MotionClock(in Drive input, double seconds)
+            : this(input.P, input.RampSeconds, seconds, input.RampElapsed,input.FallSeconds) { }
 
-        internal MotionClock(double load, double rise, double seconds, double rampElapsed = 0)
+        internal MotionClock(double load, double rise, double seconds, double rampElapsed = 0,double fallSeconds = 0)
         {
             pressure = load;
             offset = rampElapsed;
+            fall = fallSeconds;
             ramp = rise;
             end = seconds;
             Elapsed = 0;
@@ -150,6 +152,7 @@ namespace Blackheads.Session
                 return false;
             }
             double rate = (pressure - threshold) / (1 - threshold);
+            if (fall>0) return Descend(required,threshold,rate,out used);
             double start = ramp * (threshold / pressure);
             double origin = Area(Elapsed + offset, start, ramp);
             double area = origin + required / rate;
@@ -159,6 +162,30 @@ namespace Blackheads.Session
             Elapsed = elapsed;
             used = reached ? required : (Area(end + offset, start, ramp) - origin) * rate;
             return reached;
+        }
+
+        // The clipped rate is a triangle. Solve for the time at which its
+        // integral reaches the phase boundary, then keep the remaining time.
+        bool Descend(double required,double threshold,double rate,out double used)
+        {
+            double stop = fall*(1-threshold/pressure);
+            double remaining = Math.Max(0,stop-Elapsed);
+            double height = remaining>0 ? rate*remaining/stop : 0;
+            double work = height*remaining*.5;
+            if (required<=work && height>0)
+            {
+                double dt = 2*required/(height*(1+Math.Sqrt(Math.Max(0,1-required/work))));
+                if (Reached(Elapsed+dt,end,out double elapsed))
+                {
+                    used = required;
+                    Elapsed = elapsed;
+                    return true;
+                }
+            }
+            double duration = Math.Min(remaining,end-Elapsed);
+            used = remaining>0 ? height*duration*(1-.5*duration/remaining) : 0;
+            Elapsed = end;
+            return false;
         }
 
         internal bool Charge(ref double preload, double delay, double threshold)

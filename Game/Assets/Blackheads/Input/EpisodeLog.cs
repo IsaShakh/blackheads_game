@@ -89,7 +89,7 @@ namespace Blackheads.Gestures
                 type = "drive", run = d.Key.Run, id = d.Key.Id, part = d.Key.Part, At = sample.At,
                 inputAt = sample.InputAt, tool = d.Tool.ToString(), action = d.Action.ToString(), reason = sample.Reason,
                 P = Number(d.P), T = Number(d.T), C = Number(d.C), DistanceM = Number(d.DistanceM),
-                RampSeconds = Number(d.RampSeconds), RampElapsed = Number(d.RampElapsed),
+                RampSeconds = Number(d.RampSeconds), RampElapsed = Number(d.RampElapsed), FallSeconds = Number(d.FallSeconds),
                 JawOpeningMeters = Number(d.JawOpeningMeters),
                 IntervalSeconds = Number(d.IntervalSeconds), DistanceAfterBM = Number(d.DistanceAfterBM),
                 MeasuredRate = Number(d.MeasuredRate),
@@ -250,7 +250,8 @@ namespace Blackheads.Gestures
         [Serializable] sealed class Input : Keyed
         {
             public string tool, action, reason;
-            public double inputAt, P, T, C, DistanceM, RampSeconds, RampElapsed, JawOpeningMeters, IntervalSeconds, DistanceAfterBM;
+            public double inputAt, P, T, C, DistanceM, RampSeconds, RampElapsed, FallSeconds;
+            public double JawOpeningMeters, IntervalSeconds, DistanceAfterBM;
             public double MeasuredRate;
             public bool Valid, centerCrossed, edgeReachable, FreeCorner, hasBend, hasMount;
             public float[] Bend;

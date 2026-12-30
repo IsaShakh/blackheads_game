@@ -43,24 +43,30 @@ namespace Blackheads.Gestures
         internal ViewSample Frozen { get; private set; }
         internal bool Active => touches.Count != 0;
         ToolCode tool;
+        bool fingers;
+        float pairGain;
         // Interpolate from physical samples only. A display hold merely closes K3 time.
         double confirmed, closed;
 
         internal ToolPath(GestureInput input) => this.input = input;
 
-        internal bool Begin(ToolCode code, int id, Vector2 px, double at, ViewSample view)
+        internal bool Begin(ToolCode code, int id, Vector2 px, double at, ViewSample view,
+            FingerPairInput pair = null, bool calibrated = false)
         {
             if (!Active)
             {
                 Frozen = view;
                 tool = code;
+                fingers = pair!=null;
             }
             if (!Frozen.Equals(view) || !Inside(px) || !Inside(px + Frozen.OffsetPx) ||
                 input.BlockingUi(px) || input.BlockingUi(px + Frozen.OffsetPx)) return false;
             starts[touches.Count] = px;
+            if (fingers && touches.Count==1)
+                pairGain = calibrated ? Mathf.Min(1,view.Gain) : pair.Gain(touches[0].Px,px);
             touches.Add(new TouchSample(id, Phase.Began, px, at));
             confirmed = at;
-            if (tool != ToolCode.Fingers || touches.Count == 2) Save(at, Phase.Began);
+            if (fingers || tool != ToolCode.Fingers || touches.Count == 2) Save(at, Phase.Began);
             return true;
         }
 
@@ -72,8 +78,8 @@ namespace Blackheads.Gestures
             int index = touches[0].Id == id ? 0 : 1;
             var old = touches[index];
             var start = starts[index];
-            var a = Frozen.WorkingPoint(start, old.Px);
-            var b = Frozen.WorkingPoint(start, px);
+            var a = fingers ? old.Px : Frozen.WorkingPoint(start, old.Px);
+            var b = fingers ? px : Frozen.WorkingPoint(start, px);
             float visible = 1;
             bool lost = !Inside(px) || !Inside(b) || ui;
             if (lost)
@@ -95,14 +101,14 @@ namespace Blackheads.Gestures
                 // late stroke can commit only in the open interval after the last hold.
                 px = Vector2.Lerp(old.Px, px, visible);
                 measured = confirmed + (at - confirmed) * visible;
-                double from = tool is ToolCode.Tissue or ToolCode.Spatula or ToolCode.Vacuum or ToolCode.Tweezers or ToolCode.Strip
+                double from = fingers || tool is ToolCode.Tissue or ToolCode.Spatula or ToolCode.Vacuum or ToolCode.Tweezers or ToolCode.Strip
                     ? Math.Max(confirmed, closed) : confirmed;
                 at = Math.Max(closed, from + (at - from) * visible);
                 phase = Phase.Canceled;
             }
             touches[index] = new TouchSample(id, phase, px, at);
             confirmed = at;
-            if (tool != ToolCode.Fingers || touches.Count == 2) Save(at, phase, lost, measured);
+            if (fingers || tool != ToolCode.Fingers || touches.Count == 2) Save(at, phase, lost, measured);
             if (phase is Phase.Ended or Phase.Canceled) touches.Clear();
             return !lost;
         }
@@ -118,7 +124,15 @@ namespace Blackheads.Gestures
         void Save(double at, Phase phase, bool clipped = false, double? measured = null)
         {
             var points = new Vector2[touches.Count];
-            for (int i = 0; i < points.Length; i++) points[i] = Frozen.WorkingPoint(starts[i], touches[i].Px);
+            var center = (touches[0].Px+touches[^1].Px)*.5f;
+            for (int i = 0; i < points.Length; i++)
+                points[i] = fingers ? center + Frozen.OffsetPx + pairGain*(touches[i].Px-center)
+                    : Frozen.WorkingPoint(starts[i], touches[i].Px);
+            // Both contacts describe one physical sample. Keep the final coordinates
+            // before integration, irrespective of the order in the input batch.
+            if (fingers && Pending.Count>0 && Pending[^1].Tool==tool && Pending[^1].Phase==Phase.Moved &&
+                Pending[^1].Contacts.Length==points.Length && ToolDriver.SameStamp(Pending[^1].At,at))
+                Pending.RemoveAt(Pending.Count-1);
             Pending.Add(new Knot(tool, Frozen, touches.ToArray(), points, at, phase, clipped, measured));
         }
 
@@ -148,7 +162,7 @@ namespace Blackheads.Gestures
 
         internal void Cancel(double at)
         {
-            if (Active && (tool != ToolCode.Fingers || touches.Count == 2))
+            if (Active && (fingers || tool != ToolCode.Fingers || touches.Count == 2))
             {
                 Save(Math.Max(closed, Math.Max(confirmed, at)), Phase.Canceled);
                 Pending[^1] = Pending[^1].Cancelled();

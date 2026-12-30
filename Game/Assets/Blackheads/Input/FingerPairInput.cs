@@ -1,0 +1,171 @@
+using System;
+using Blackheads.Session;
+using UnityEngine;
+using Tool = Blackheads.Session.ToolCode;
+
+namespace Blackheads.Gestures
+{
+    // One gesture owns one pair of touch IDs and at most one material key.
+    public sealed partial class FingerPairInput : IToolHandler
+    {
+        const double MinDistance = .006, Jitter = .00005, SlipSpeed = .04;
+        Seat start, previous;
+        int left;
+        bool broken;
+        PartKey? key;
+        double minimum, pressure, aim;
+        public string LastRejection { get; private set; }
+
+        void Reject(in ToolSpan span,ToolFrame output,string reason)
+        {
+            if (key.HasValue) output.Drives = new[]{new Drive(key.Value,Tool.Fingers,valid:false)};
+            key = null;
+            broken = true;
+            if (reason!=null) output.Reason = LastRejection = reason;
+            output.Poses = new[]{new ToolPose(span.Character.Loop.Current.Run,span.To,Tool.Fingers,null,
+                default,default,default,null,null,0,0,false)};
+        }
+
+        // Test the open window in material coordinates. Keep the original key
+        // through the wider hold radius. Do not silently pass a squeeze to a neighbour.
+        bool Select(in ToolSpan span,Seat seat,bool entering,out double alignment)
+        {
+            alignment = 0;
+            var loop = span.Character.Loop;
+            var layout = span.Character.Layout;
+            double best = entering ? .8*.8 : 1;
+            PartKey? next = null;
+            for (int i=0;i<layout.Count;i++)
+            {
+                var site = layout[i];
+                if (!entering && site.Id!=key?.Id) continue;
+                var delta = site.Position-seat.Middle.Position;
+                var partKey = new PartKey(loop.Current.Run,site.Id,0);
+                if (!loop.TryRead(partKey,out var part) || !part.Linked) continue;
+                var role = SkinRules.Get(Tool.Fingers,part.Kind);
+                if (role!=Role.Direct && !(role==Role.Conditional && part.AccessB)) continue;
+                var shape = loop.ShapeFor(site.Id);
+                double radius = Math.Max(layout.SiteRadiiM[i],Math.Max(shape.BodyWidthM,shape.MouthDiameterMeters)*.5);
+                double rx = seat.Distance*.5-LongRadius-radius;
+                double ry = CrossRadius-radius;
+                if (rx<=0 || ry<=0 || Vector3.Dot(site.Normal,seat.Middle.Normal)<.7f) continue;
+                double x = Math.Round(Vector3.Dot(delta,seat.Axis),7)/rx;
+                double y = Math.Round(Vector3.Dot(delta,seat.Across),7)/ry;
+                double rho2 = x*x+y*y;
+                if (rho2>=1 || rho2>best+1e-8 ||
+                    (Math.Abs(rho2-best)<=1e-8 && (!next.HasValue || site.Id>=next.Value.Id))) continue;
+                if (!span.Support.TryDistance(seat.Middle,site,camera,out _)) continue;
+                next = partKey;
+                best = rho2;
+                minimum = Math.Max(MinDistance,2*(LongRadius+radius+.00012));
+            }
+            if (!next.HasValue) return false;
+            key = next;
+            alignment = (1-best)*(1-best);
+            return true;
+        }
+
+        static Drive Travel(PartKey key,double p0,double p1,double dt)
+        {
+            // The common motion clock integrates a rising load including all
+            // phase thresholds. Use the segment mean on a short unloading step.
+            if (p1>p0+1e-9)
+            {
+                double offset = dt*p0/(p1-p0);
+                return new Drive(key,Tool.Fingers,p:p1,c:1,rampSeconds:dt+offset,rampElapsed:offset);
+            }
+            return new Drive(key,Tool.Fingers,p:(p0+p1)*.5,c:1);
+        }
+
+        public void Process(in ToolSpan span,ToolFrame output)
+        {
+            if (!input || !input.isActiveAndEnabled || span.Cancel && !span.VisiblePrefix &&
+                span.Previous.Length==span.Current.Length &&
+                span.Previous[0].Px==span.Current[0].Px && span.Previous[^1].Px==span.Current[^1].Px)
+            {
+                key = null;
+                return;
+            }
+            if (span.Current.Length==1)
+            {
+                key = null;
+                if (!Matches(span) || !Ray(span,0,out var hover))
+                {
+                    Reject(span,output,"hover");
+                    return;
+                }
+                output.Poses = new[]{new ToolPose(span.Character.Loop.Current.Run,span.To,Tool.Fingers,null,
+                    hover.Position,hover.Normal,default,new[]{hover.Position},Array.Empty<float>(),0,0,true)};
+                return;
+            }
+
+            var px = span.WorkingPx;
+            bool entering = span.Previous.Length!=2;
+            if (entering)
+            {
+                broken = false;
+                LastRejection = null;
+                key = null;
+                pressure = aim = 0;
+                minimum = MinDistance;
+                left = px[0].x==px[1].x ? (px[0].y<=px[1].y ? 0 : 1) : (px[0].x<px[1].x ? 0 : 1);
+            }
+            if (broken || !Matches(span))
+            {
+                Reject(span,output,broken ? null : "view");
+                return;
+            }
+            var seat = new Seat();
+            if (!Fit(span,seat))
+            {
+                Reject(span,output,"support");
+                return;
+            }
+            double alignment = 0;
+            if (entering)
+            {
+                start = previous = seat;
+                Select(span,seat,true,out alignment);
+            }
+            else if (key.HasValue && !Select(span,seat,false,out alignment))
+            {
+                Reject(span,output,"window");
+                return;
+            }
+            if (start.Distance<=minimum || seat.Distance<minimum || Vector3.Dot(start.Axis,seat.Axis)<=0)
+            {
+                Reject(span,output,"span");
+                return;
+            }
+
+            double dt = span.To-span.From;
+            double shortening = Math.Max(0,start.Distance-seat.Distance);
+            double closure = Math.Min(1,shortening/(start.Distance-minimum));
+            double shift = Math.Round(Vector3.Dot(seat.Middle.Position-start.Middle.Position,seat.Axis),7);
+            double bias = shortening==0 ? 0 : Math.Clamp(2*shift/Math.Max(shortening,Jitter),-1,1);
+            double a = closure/(1+Math.Max(0,-bias));
+            double b = closure/(1+Math.Max(0,bias));
+            double load = a+b>0 ? 2*a*b/(a+b) : 0;
+            var da = seat.A.Position-previous.A.Position;
+            var db = seat.B.Position-previous.B.Position;
+            double slip = Math.Abs(Vector3.Dot(da+db,seat.Axis))+
+                Math.Abs(Vector3.Dot(da,seat.Across))+Math.Abs(Vector3.Dot(db,seat.Across));
+            double speed = dt>0 && slip>2e-7 ? Math.Round(slip*.5,7)/dt : 0;
+            double grip = 1/(1+speed/SlipSpeed);
+            if (key is PartKey target)
+            {
+                double p0 = pressure*aim*grip;
+                double p1 = load*alignment*grip;
+                if (dt>0 && (p0>0 || p1>0)) output.Travel = Travel(target,p0,p1,dt);
+                if (p1>0 || pressure>0)
+                    output.Drives = new[]{new Drive(target,Tool.Fingers,p:load*alignment,c:1)};
+            }
+            output.Poses = new[]{new ToolPose(span.Character.Loop.Current.Run,span.To,Tool.Fingers,key,
+                seat.Middle.Position,seat.Middle.Normal,seat.Axis,seat.Points,
+                new[]{(float)a,(float)b,(float)bias,(float)(alignment*grip)},(float)speed,0,true)};
+            previous = seat;
+            pressure = load;
+            aim = alignment;
+        }
+    }
+}

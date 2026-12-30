@@ -26,6 +26,7 @@ namespace Blackheads.Gestures
         SpatulaStroke blade;
         public TweezersInput Tweezers { get; private set; }
         public StripInput Strip { get; private set; }
+        public FingerPairInput Fingers { get; private set; }
         public VacuumInput Vacuum { get; private set; }
         AudioSource slide;
         float slideForce;
@@ -89,6 +90,8 @@ namespace Blackheads.Gestures
             SetHandler(ToolCode.Tweezers, Tweezers);
             Strip = new StripInput(input,character,rest,camera,support,this);
             SetHandler(ToolCode.Strip,Strip);
+            Fingers = new FingerPairInput(input,rest,camera);
+            SetHandler(ToolCode.Fingers,Fingers);
             SetHandler(ToolCode.VidalNeedle,new VidalNeedleInput(input,rest,camera,this));
             loop.AudioStopped += SilenceBlade;
             loop.AudioStopped += SilenceTissue;
@@ -162,6 +165,7 @@ namespace Blackheads.Gestures
         {
             if (fixedCorrection || path.Active || probe) return;
             bool raised = kind == ToolKind.Loop && handlers[ToolCode.Loop] is LoopContact ||
+                kind == ToolKind.Fingers && handlers[ToolCode.Fingers] is FingerPairInput ||
                 kind == ToolKind.Strip && handlers[ToolCode.Strip] is StripInput ||
                 kind == ToolKind.Tweezers && handlers[ToolCode.Tweezers] is TweezersInput ||
                 kind == ToolKind.VidalNeedle && handlers[ToolCode.VidalNeedle] is VidalNeedleInput;
@@ -173,7 +177,8 @@ namespace Blackheads.Gestures
         {
             PreparePointer(kind, id);
             if (!path.Active) orientation = Screen.orientation;
-            return !Stale(at) && handlers.ContainsKey(Code(kind)) && path.Begin(Code(kind), id, px, at, View);
+            return !Stale(at) && handlers.TryGetValue(Code(kind),out var handler) &&
+                path.Begin(Code(kind),id,px,at,View,handler as FingerPairInput,fixedCorrection);
         }
 
         bool Stale(double at) => !probe && (closed && (at < through || SameStamp(at, through)) ||
@@ -283,6 +288,11 @@ namespace Blackheads.Gestures
                 {
                     var knot = queue[index++];
                     var handler = handlers[knot.Tool];
+                    if (handler is FingerPairInput && held is Knot pair && pair.Points.Length==2)
+                    {
+                        FingerSteps(travelStart ?? pair,knot,at);
+                        travelStart = null;
+                    }
                     if (handler is TweezersInput && held is Knot grip)
                     {
                         GripSteps(travelStart ?? grip, knot, at);
@@ -306,6 +316,14 @@ namespace Blackheads.Gestures
                 Commit(at, cancel);
             }
             queue.RemoveRange(0, index);
+            if (queue.Count>0 && held is Knot fingers && handlers[fingers.Tool] is FingerPairInput &&
+                fingers.Points.Length==2 && FingerTravel(fingers,queue[0]))
+            {
+                travelStart ??= fingers;
+                FingerSteps(travelStart.Value,queue[0],activeSeconds);
+                path.HoldThrough(through);
+                return;
+            }
             // Grip and movement often precede this update's watermark by a few ms.
             // Allow one 30 Hz sample plus jitter on a faster display. No motion
             // or extra force is integrated during this short lookahead.
@@ -392,6 +410,33 @@ namespace Blackheads.Gestures
             path.HoldThrough(activeSeconds);
         }
 
+        static bool FingerTravel(in Knot a,in Knot b) =>
+            b.Tool==ToolCode.Fingers && b.Points.Length==2 &&
+            (a.Points[0]!=b.Points[0] || a.Points[1]!=b.Points[1]);
+
+        void FingerSteps(in Knot start,in Knot end,double until)
+        {
+            if (!FingerTravel(start,end) || end.At<=start.At) return;
+            int count = Fingers.Steps(start.Points,end.Points);
+            for (int i=1;i<count;i++)
+            {
+                double at = start.At+(end.At-start.At)*i/count;
+                if (at>until) break;
+                if (at<=through || SameStamp(at,through) || SameStamp(at,end.At)) continue;
+                float t = (float)i/count;
+                var contacts = new TouchSample[2];
+                var points = new Vector2[2];
+                for (int j=0;j<2;j++)
+                {
+                    contacts[j] = new TouchSample(start.Contacts[j].Id,Phase.Moved,
+                        Vector2.Lerp(start.Contacts[j].Px,end.Contacts[j].Px,t),at);
+                    points[j] = Vector2.Lerp(start.Points[j],end.Points[j],t);
+                }
+                Process(new Knot(start.Tool,start.View,contacts,points,at,Phase.Moved));
+                Commit(at,false);
+            }
+        }
+
         // A grip feeds extension back into tension, even on a stationary hold.
         // Keep physical endpoints across presentation frames, including a clipped Ended.
         void GripSteps(in Knot start, in Knot end, double until)
@@ -467,6 +512,11 @@ namespace Blackheads.Gestures
                         null, null, 0, 0, false));
             }
             if (output.Reason != null) Record("miss", knot.At, zone: output.Reason);
+            if (!probe && knot.Tool==ToolCode.Fingers && output.Travel is Drive squeeze)
+            {
+                loop.Timeline.MeasureFingers(span.From,squeeze);
+                loads.Add(squeeze.Key);
+            }
             if (!probe && knot.Tool == ToolCode.Tweezers && output.Travel is Drive pull)
                 loop.Timeline.ContinueTweezers(span.From,pull);
             if (!probe && cancel && knot.Tool==ToolCode.Tweezers && output.LostAt is double lostAt)
@@ -659,6 +709,7 @@ namespace Blackheads.Gestures
             Tweezers?.Disconnect();
             Tweezers = null;
             Strip = null;
+            Fingers = null;
             BladeProfile = null;
             BladeCarrier = null;
             NeedleClear = null;

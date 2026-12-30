@@ -43,7 +43,7 @@ namespace Blackheads.Session
             Valid = valid && jawOpeningMeters >= 0 && double.IsFinite(jawOpeningMeters) &&
                 p >= 0 && p <= 1 && t >= 0 && t <= 1 && c >= 0 && c <= 1 &&
                 distanceM >= 0 && double.IsFinite(distanceM) && rampSeconds >= 0 && double.IsFinite(rampSeconds) &&
-                rampElapsed >= 0 && rampElapsed <= rampSeconds && (rampElapsed == 0 || tool == ToolCode.Loop) &&
+                rampElapsed >= 0 && rampElapsed <= rampSeconds && (rampElapsed == 0 || tool is ToolCode.Loop or ToolCode.Fingers) &&
                 intervalSeconds >= 0 && double.IsFinite(intervalSeconds) &&
                 (measuredRate == 1 || tool == ToolCode.Spatula && action == ActionKind.Load &&
                     measuredRate > 0 && double.IsFinite(measuredRate)) &&
@@ -187,6 +187,21 @@ namespace Blackheads.Session
         public void ContinueLoop(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Loop);
         public void ContinueVacuum(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Vacuum);
         public void ContinueTweezers(double from, in Drive travel) => ContinueLoad(from,travel,ToolCode.Tweezers);
+
+        // The first measured compression starts at zero, so there may be no
+        // preceding hold to continue. Only affect the still-open interval.
+        public void MeasureFingers(double from,in Drive travel)
+        {
+            if (stopped || flushing || Stamp(from)!=closed || travel.Tool!=ToolCode.Fingers ||
+                !travel.Valid || travel.Action!=ActionKind.Load) return;
+            var sample = new Sample(closed,from,travel,null);
+            if (!session.TryRead(travel.Key,out var part) ||
+                LoadError(part,sample,session.ShapeFor(travel.Key.Id))!="") return;
+            for (int i=holds.Count-1;i>=0;i--)
+                if (holds[i].Start.Input.Key.Equals(travel.Key)) holds.RemoveAt(i);
+            Begin(sample);
+            if (DriveRecorded!=null) Trace(sample,ActiveSeconds,false);
+        }
 
         // A strip can load several independent keys in one measured interval.
         // A load at the already closed left endpoint describes only the time

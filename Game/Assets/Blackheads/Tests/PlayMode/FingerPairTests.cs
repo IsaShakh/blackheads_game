@@ -861,6 +861,40 @@ namespace Blackheads.Tests
             Assert.That(Pose.Valid,Is.True);
             Assert.That((Part.Path,Part.Preload,Session.Score),Is.EqualTo((0d,0d,0)));
         }
+
+        [TestCase(0)]
+        [TestCase(30)]
+        [TestCase(60)]
+        public void PresentationCannotChangeTheOutcomeOfASideSlip(int fps)
+        {
+            Open();
+            Squeeze();
+            const double move = .547165;
+            driver.AdvanceTo(move);
+            Both(Phase.Moved,move+.5,-3,3,false,.9f);
+            Send(8,Phase.Canceled,move+.5,-3,.9f);
+            for (int i=1;i<fps*.5;i++) driver.AdvanceTo(move+(double)i/fps);
+            driver.AdvanceTo(1.1);
+            Assert.That((Part.Linked,Session.Score),Is.EqualTo((true,0)));
+            Assert.That(Part.Path,Is.InRange(.9992,.9994));
+        }
+
+        [Test]
+        public void PresentationClipsAtLossInsideTheFirstMeasuredStep()
+        {
+            Open();
+            Both(Phase.Began,0,-4,4);
+            Both(Phase.Moved,.2,-3.05f,3.05f);
+            driver.AdvanceTo(.6);
+            Both(Phase.Moved,.8,-2.95f,2.95f);
+            driver.AdvanceTo(.68);
+            Assert.That(Pose.Valid,Is.True);
+            driver.AdvanceTo(.72);
+            Assert.That(Part.Path,Is.EqualTo(.685).Within(1e-6));
+            Assert.That(Pose.Valid,Is.False);
+            driver.AdvanceTo(1);
+            Assert.That(Part.Path,Is.EqualTo(.685).Within(1e-6));
+        }
     }
 }
 #endif

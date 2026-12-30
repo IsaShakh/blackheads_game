@@ -239,6 +239,16 @@ namespace Blackheads.Gestures
             aim = alignment;
         }
 
+        // Seats are immutable once fitted. A display sample may read them
+        // but must never become the origin of the next measured movement.
+        internal ToolFrame Preview(in ToolSpan span)
+        {
+            var sample = (FingerPairInput)MemberwiseClone();
+            var output = new ToolFrame();
+            sample.Process(span,output);
+            return output;
+        }
+
         internal ToolPose Committed(in ToolPose pose,LoopSession session)
         {
             if (pose.Key is not PartKey target ||

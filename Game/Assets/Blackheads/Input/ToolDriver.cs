@@ -429,15 +429,14 @@ namespace Blackheads.Gestures
             b.Tool==ToolCode.Fingers && b.Points.Length==2 &&
             (a.Points[0]!=b.Points[0] || a.Points[1]!=b.Points[1]);
 
-        void FingerSteps(in Knot start,in Knot end,double until)
+        void FingerSteps(Knot start,Knot end,double until)
         {
-            if (!FingerTravel(start,end) || end.At<=start.At) return;
+            if (!FingerTravel(start,end) || end.At<=start.At || until<=through || SameStamp(until,through)) return;
             int count = Fingers.Steps(start.Points,end.Points);
             bool rotate = Fingers.Turn(start.Points,end.Points,out var ends);
-            for (int i=1;i<=count;i++)
+
+            Knot Sample(double at)
             {
-                double at = Math.Min(until,start.At+(end.At-start.At)*i/count);
-                if (at<=through || SameStamp(at,through) || SameStamp(at,end.At)) continue;
                 float t = (float)((at-start.At)/(end.At-start.At));
                 var contacts = new TouchSample[2];
                 var points = new Vector2[2];
@@ -448,9 +447,30 @@ namespace Blackheads.Gestures
                     points[j] = Vector2.Lerp(start.Points[j],end.Points[j],t);
                 }
                 if (rotate) Fingers.Rotate(ends,t,points);
-                Process(new Knot(start.Tool,start.View,contacts,points,at,Phase.Moved));
+                return new Knot(start.Tool,start.View,contacts,points,at,Phase.Moved);
+            }
+
+            for (int i=1;i<=count;i++)
+            {
+                double at = start.At+(end.At-start.At)*i/count;
+                if (at<=through || SameStamp(at,through)) continue;
+                bool last = SameStamp(at,end.At);
+                if (at>until && !SameStamp(at,until))
+                {
+                    // Integrate on the fixed physical grid, including a loss
+                    // inside the cell. Only the displayed pose uses frame time.
+                    var future = last ? end : Sample(at);
+                    var cell = Span(future,true);
+                    MeasurePair(Fingers.Preview(cell),cell.From,until);
+                    var frame = Fingers.Preview(Span(Sample(until),true));
+                    poses.AddRange(frame.Poses);
+                    Commit(until,false);
+                    break;
+                }
+                if (last) break;
+                Process(Sample(at));
                 Commit(at,false);
-                if (at>=until) break;
+                if (at>=until || SameStamp(at,until)) break;
             }
         }
 
@@ -503,13 +523,34 @@ namespace Blackheads.Gestures
             }
         }
 
+        ToolSpan Span(in Knot knot,bool preview) =>
+            new(held?.At ?? knot.At,knot.At,held?.Contacts ?? Array.Empty<TouchSample>(),
+                knot.Contacts,knot.View,knot.Tool,knot.Phase==Phase.Canceled,knot.Points,character,support,
+                knot.Clipped,preview,knot.MeasuredAt);
+
+        void MeasurePair(ToolFrame output,double from,double until)
+        {
+            // A previous presentation frame may have started this same ramp.
+            if (SameStamp(from,through) && output.Travel is Drive squeeze)
+            {
+                loop.Timeline.MeasureFingers(from,squeeze);
+                loads.Add(squeeze.Key);
+            }
+            if (output.LostAt is not double loss || loss>until && !SameStamp(loss,until)) return;
+            if (SameStamp(loss,through)) loop.Timeline.BreakFingers();
+            foreach (var drive in output.Drives)
+            {
+                if (loss>through && !SameStamp(loss,through)) loop.Timeline.Push(loss,drive);
+                loads.Remove(drive.Key);
+            }
+            output.Drives = Array.Empty<Drive>();
+        }
+
         void Process(in Knot knot, bool preview = false)
         {
             bool cancel = knot.Phase == Phase.Canceled;
             bool ending = cancel || knot.Phase == Phase.Ended;
-            var span = new ToolSpan(held?.At ?? knot.At, knot.At, held?.Contacts ?? Array.Empty<TouchSample>(),
-                knot.Contacts, knot.View, knot.Tool, cancel, knot.Points, character, support, knot.Clipped,
-                preview, knot.MeasuredAt);
+            var span = Span(knot,preview);
             var output = new ToolFrame();
             handlers[knot.Tool].Process(span, output);
             bool cloth = tissue != null && handlers[knot.Tool] == tissue;
@@ -529,19 +570,10 @@ namespace Blackheads.Gestures
                         null, null, 0, 0, false));
             }
             if (output.Reason != null) Record("miss", knot.At, zone: output.Reason);
-            if (!probe && knot.Tool==ToolCode.Fingers && output.Travel is Drive squeeze)
-            {
-                loop.Timeline.MeasureFingers(span.From,squeeze);
-                loads.Add(squeeze.Key);
-            }
+            if (!probe && handlers[knot.Tool] is FingerPairInput) MeasurePair(output,span.From,knot.At);
             if (!probe && knot.Tool == ToolCode.Tweezers && output.Travel is Drive pull)
                 loop.Timeline.ContinueTweezers(span.From,pull);
-            if (!probe && knot.Tool==ToolCode.Fingers && output.LostAt is double loss && SameStamp(loss,span.From))
-            {
-                loop.Timeline.BreakFingers();
-                output.LostAt = null;
-            }
-            if (!probe && cancel && knot.Tool is ToolCode.Tweezers or ToolCode.Fingers && output.LostAt is double lostAt)
+            if (!probe && cancel && knot.Tool==ToolCode.Tweezers && output.LostAt is double lostAt)
                 foreach (var drive in output.Drives)
                     if (!drive.Valid) loop.Timeline.Push(lostAt,drive);
             if (!probe && !cancel)

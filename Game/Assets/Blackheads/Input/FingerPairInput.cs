@@ -18,7 +18,11 @@ namespace Blackheads.Gestures
 
         void Reject(in ToolSpan span,ToolFrame output,string reason)
         {
-            if (key.HasValue) output.Drives = new[]{new Drive(key.Value,Tool.Fingers,valid:false)};
+            if (key.HasValue)
+            {
+                output.LostAt ??= span.From;
+                output.Drives = new[]{new Drive(key.Value,Tool.Fingers,valid:false)};
+            }
             key = null;
             broken = true;
             if (reason!=null) output.Reason = LastRejection = reason;
@@ -79,6 +83,48 @@ namespace Blackheads.Gestures
             return new Drive(key,Tool.Fingers,p:p1,c:1);
         }
 
+        string CheckMove(in ToolSpan span,Seat seat,out double alignment)
+        {
+            alignment = 0;
+            if (!Fit(span,seat)) return "support";
+            if (Vector3.Dot(start.Axis,seat.Axis)<.0001f) return "turn";
+            if (seat.Distance<minimum) return "span";
+            if (key.HasValue && !Select(span,seat,false,out alignment)) return "window";
+            return null;
+        }
+
+        // Clip the measured step at the first lost support. Do not feed
+        // the previous stationary pressure through the invalid remainder.
+        double Prefix(in ToolSpan span,string reason,ref Seat seat,ref double alignment)
+        {
+            if (!key.HasValue || span.To<=span.From) return 0;
+            double low = 0, high = 1;
+            if (reason=="span")
+            {
+                if (previous.Distance<=minimum) return 0;
+                high = (previous.Distance-minimum)/(previous.Distance-seat.Distance);
+            }
+            for (int i=0;i<15;i++)
+            {
+                double f = i==0 && reason=="span" ? high : (low+high)*.5;
+                var points = new Vector2[2];
+                for (int j=0;j<2;j++)
+                    points[j] = Vector2.Lerp(previous.Pixels[j],span.WorkingPx[j],(float)f);
+                var step = new ToolSpan(span.From,span.From+(span.To-span.From)*f,span.Previous,span.Current,
+                    span.View,span.Tool,false,points,span.Character,span.Support);
+                var candidate = new Seat();
+                if (CheckMove(step,candidate,out double a)!=null) high = f;
+                else
+                {
+                    seat = candidate;
+                    alignment = a;
+                    low = f;
+                    if (low==high) break;
+                }
+            }
+            return (span.To-span.From)*low;
+        }
+
         public void Process(in ToolSpan span,ToolFrame output)
         {
             if (!input || !input.isActiveAndEnabled || span.Cancel && !span.VisiblePrefix &&
@@ -120,6 +166,8 @@ namespace Blackheads.Gestures
             }
             bool still = !entering && previous.Pixels[0].Equals(px[0]) && previous.Pixels[1].Equals(px[1]);
             var seat = still ? previous : new Seat();
+            double alignment = aim, dt = span.To-span.From;
+            string loss = null;
             if (still)
             {
                 // Rest geometry, both rays and the view are unchanged. Only
@@ -131,30 +179,32 @@ namespace Blackheads.Gestures
                         return;
                     }
             }
-            else if (!Fit(span,seat))
+            else if (entering)
             {
-                Reject(span,output,"support");
-                return;
-            }
-            double alignment = 0;
-            if (entering)
-            {
+                if (!Fit(span,seat))
+                {
+                    Reject(span,output,"support");
+                    return;
+                }
                 start = previous = seat;
                 Select(span,seat,true,out alignment);
+                if (start.Distance<=minimum)
+                {
+                    Reject(span,output,"span");
+                    return;
+                }
             }
-            else if (still) alignment = aim;
-            else if (key.HasValue && !Select(span,seat,false,out alignment))
+            else if ((loss = CheckMove(span,seat,out alignment))!=null)
             {
-                Reject(span,output,"window");
-                return;
-            }
-            if (start.Distance<=minimum || seat.Distance<minimum || Vector3.Dot(start.Axis,seat.Axis)<.0001f)
-            {
-                Reject(span,output,"span");
-                return;
+                dt = Prefix(span,loss,ref seat,ref alignment);
+                output.LostAt = span.From+dt;
+                if (ToolDriver.SameStamp(span.From,span.From+dt))
+                {
+                    Reject(span,output,loss);
+                    return;
+                }
             }
 
-            double dt = span.To-span.From;
             double shortening = Math.Max(0,start.Distance-seat.Distance);
             double closure = Math.Min(1,shortening/(start.Distance-minimum));
             double shift = Math.Round(Vector3.Dot(seat.Middle.Position-start.Middle.Position,seat.Axis),7);
@@ -173,8 +223,13 @@ namespace Blackheads.Gestures
                 double p0 = pressure*aim*grip;
                 double p1 = load*alignment*grip;
                 if (dt>0 && (p0>0 || p1>0)) output.Travel = Travel(target,p0,p1,dt);
-                if (p1>0 || pressure>0)
+                if (loss==null && (p1>0 || pressure>0))
                     output.Drives = new[]{new Drive(target,Tool.Fingers,p:load*alignment,c:1)};
+            }
+            if (loss!=null)
+            {
+                Reject(span,output,loss);
+                return;
             }
             output.Poses = new[]{new ToolPose(span.Character.Loop.Current.Run,span.To,Tool.Fingers,key,
                 seat.Middle.Position,seat.Middle.Normal,seat.Axis,seat.Points,

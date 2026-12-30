@@ -29,14 +29,29 @@ namespace Blackheads.Gestures
         }
 
         internal bool Matches(in ViewSample view,NoseLayout layout) => camera && head && rest && rest.enabled &&
+            rest.gameObject.activeInHierarchy && !rest.convex &&
             rest.sharedMesh==layout.RestMesh && camera.worldToCameraMatrix.Equals(view.View) &&
             camera.projectionMatrix.Equals(view.Projection) && head.localToWorldMatrix.Equals(view.HeadToWorld) &&
             camera.pixelRect.Equals(view.Rect) && Screen.safeArea.Equals(view.SafeArea) && Screen.dpi.Equals(view.Dpi);
 
+        // In a tilted orthographic view, unprojecting through a distant far
+        // plane loses precision relative to a millimetre-sized pad. Construct
+        // the near-plane origin in camera space before rotating to world space.
+        Ray Pointer(Vector2 px)
+        {
+            if (!camera.orthographic) return camera.ScreenPointToRay(px);
+            var rect = camera.pixelRect;
+            var ndc = 2*Rect.PointToNormalized(rect,px)-Vector2.one;
+            var origin = camera.projectionMatrix.inverse.MultiplyPoint(ndc);
+            origin.z = -camera.nearClipPlane;
+            var world = camera.cameraToWorldMatrix;
+            return new Ray(world.MultiplyPoint3x4(origin),world.MultiplyVector(Vector3.back));
+        }
+
         float Scale(Vector2 center)
         {
             if (!camera || !head || !rest) return 0;
-            float z = rest.Raycast(camera.ScreenPointToRay(center),out var hit,camera.farClipPlane)
+            float z = rest.Raycast(Pointer(center),out var hit,camera.farClipPlane)
                 ? camera.WorldToScreenPoint(hit.point).z : camera.WorldToScreenPoint(rest.bounds.center).z;
             Vector3 a = camera.ScreenToWorldPoint(new Vector3(center.x,center.y,z));
             Vector3 b = camera.ScreenToWorldPoint(new Vector3(center.x+100,center.y,z));
@@ -56,12 +71,45 @@ namespace Blackheads.Gestures
             return Mathf.Clamp(Mathf.CeilToInt(units/1250),1,256);
         }
 
+        // A screen-space chord can shorten even a rigid turn on a tilted
+        // cheek. Interpolate the measured span in head space before projecting.
+        internal bool Turn(Vector2[] a,Vector2[] b,out Vector3[] ends)
+        {
+            ends = null;
+            if (!camera || !rest || !head || Vector2.Angle(a[1]-a[0],b[1]-b[0])<.01f) return false;
+            ends = new Vector3[5];
+            for (int i=0;i<4;i++)
+            {
+                var ray = Pointer(i<2 ? a[i] : b[i-2]);
+                if (!rest.Raycast(ray,out var hit,camera.farClipPlane)) return false;
+                ends[i] = head.InverseTransformPoint(hit.point);
+                if (i==0) ends[4] = head.InverseTransformDirection(hit.normal);
+            }
+            return true;
+        }
+
+        internal void Rotate(Vector3[] ends,float t,Vector2[] points)
+        {
+            var before = ends[1]-ends[0];
+            var after = ends[3]-ends[2];
+            var axis = Vector3.Cross(before.normalized,after.normalized);
+            // Antipodal spans have no unique arc. Stay on the first tangent plane.
+            if (axis.sqrMagnitude<1e-8f) axis = ends[4];
+            var rotation = Quaternion.AngleAxis(t*Vector3.Angle(before,after),axis.normalized);
+            var d = rotation*before.normalized*(.5f*Mathf.Lerp(before.magnitude,after.magnitude,t));
+            var center = Vector3.Lerp(ends[0]+ends[1],ends[2]+ends[3],t)*.5f;
+            if (ends[0].Equals(ends[2])) center = ends[0]+d;
+            else if (ends[1].Equals(ends[3])) center = ends[1]-d;
+            points[0] = camera.WorldToScreenPoint(head.TransformPoint(center-d));
+            points[1] = camera.WorldToScreenPoint(head.TransformPoint(center+d));
+        }
+
         bool Ray(in ToolSpan span,int i,out Target point)
         {
             point = default;
             var px = span.WorkingPx[i];
             if (!span.View.Rect.Contains(px) || !span.View.SafeArea.Contains(px) || input.BlockingUi(px) ||
-                !rest.Raycast(camera.ScreenPointToRay(px),out var hit,camera.farClipPlane)) return false;
+                !rest.Raycast(Pointer(px),out var hit,camera.farClipPlane)) return false;
             point = LoopSupport.Resolve(span.Character.Layout.Support.Geometry,hit);
             return true;
         }

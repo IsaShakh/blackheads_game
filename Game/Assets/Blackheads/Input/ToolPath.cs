@@ -42,6 +42,8 @@ namespace Blackheads.Gestures
         internal readonly List<Knot> Pending = new();
         internal ViewSample Frozen { get; private set; }
         internal bool Active => touches.Count != 0;
+        internal bool HoldsFingers => fingers && Active &&
+            !Pending.Exists(k=>k.Phase is Phase.Ended or Phase.Canceled);
         internal float? PairGain => fingers && touches.Count==2 ? pairGain : null;
         ToolCode tool;
         bool fingers;
@@ -107,6 +109,7 @@ namespace Blackheads.Gestures
                 at = Math.Max(closed, from + (at - from) * visible);
                 phase = Phase.Canceled;
             }
+            if (fingers && touches.Count==2 && !lost && px!=old.Px) Synchronize(index,old,px,at);
             touches[index] = new TouchSample(id, phase, px, at);
             confirmed = at;
             if (fingers || tool != ToolCode.Fingers || touches.Count == 2) Save(at, phase, lost, measured);
@@ -122,6 +125,31 @@ namespace Blackheads.Gestures
             return Mathf.Clamp01(t);
         }
 
+        // A sample of one ID is not a measurement of its partner. Complete
+        // only the open knots bracketed by this ID's own measured positions.
+        void Synchronize(int index,TouchSample old,Vector2 px,double at)
+        {
+            double from = Math.Max(old.At,closed);
+            for (int i=Pending.Count-1;i>=0;i--)
+            {
+                var knot = Pending[i];
+                if (knot.Tool!=tool || knot.Phase!=Phase.Moved || knot.Contacts.Length!=2 ||
+                    knot.At<=from || ToolDriver.SameStamp(knot.At,from)) break;
+                if (ToolDriver.SameStamp(knot.At,at)) continue;
+                float t = (float)((knot.At-from)/(at-from));
+                var pos = Vector2.Lerp(old.Px,px,t);
+                knot.Contacts[index] = new TouchSample(old.Id,Phase.Moved,pos,knot.At);
+                PairPoints(knot.Contacts,knot.Points);
+            }
+        }
+
+        void PairPoints(IList<TouchSample> samples,Vector2[] points)
+        {
+            var center = (samples[0].Px+samples[1].Px)*.5f;
+            for (int i=0;i<2;i++)
+                points[i] = center+Frozen.OffsetPx+pairGain*(samples[i].Px-center);
+        }
+
         void Save(double at, Phase phase, bool clipped = false, double? measured = null)
         {
             if (fingers && phase==Phase.Moved && Pending.Count>0 && Pending[^1].Tool==tool &&
@@ -133,16 +161,17 @@ namespace Blackheads.Gestures
             }
             if (fingers && phase==Phase.Began && touches.Count==2)
             {
+                for (int i=0;i<2;i++)
+                    touches[i] = new TouchSample(touches[i].Id,Phase.Began,touches[i].Px,at);
                 pairGain = autoSpan?.Gain(touches[0].Px,touches[1].Px) ?? Mathf.Min(1,Frozen.Gain);
                 Frozen = new ViewSample(Frozen.View,Frozen.Projection,Frozen.HeadToWorld,Frozen.Rect,
                     Frozen.SafeArea,Frozen.Dpi,Frozen.OffsetPx,pairGain);
                 input.Router.Driver.Record("correction",at);
             }
             var points = new Vector2[touches.Count];
-            var center = (touches[0].Px+touches[^1].Px)*.5f;
-            for (int i = 0; i < points.Length; i++)
-                points[i] = fingers ? center + Frozen.OffsetPx + pairGain*(touches[i].Px-center)
-                    : Frozen.WorkingPoint(starts[i], touches[i].Px);
+            if (fingers && points.Length==2) PairPoints(touches,points);
+            else for (int i=0;i<points.Length;i++)
+                points[i] = fingers ? touches[i].Px+Frozen.OffsetPx : Frozen.WorkingPoint(starts[i],touches[i].Px);
             // Both contacts describe one physical sample. Keep the final coordinates
             // before integration, irrespective of the order in the input batch.
             if (fingers && Pending.Count>0 && Pending[^1].Tool==tool && Pending[^1].Phase==Phase.Moved &&

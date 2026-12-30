@@ -466,6 +466,7 @@ namespace Blackheads.Tests
         [TestCase(0)]
         [TestCase(1)]
         [TestCase(2)]
+        [TestCase(3)]
         public void LossOfEitherSupportCannotFinishAnEarlierHold(int change)
         {
             Open();
@@ -474,6 +475,7 @@ namespace Blackheads.Tests
             if (change==0) surface.enabled = false;
             if (change==1) camera.orthographicSize *= 2;
             if (change==2) camera.transform.localPosition += Vector3.right*.04f;
+            if (change==3) surface.gameObject.SetActive(false);
             driver.AdvanceTo(1.5);
             Assert.That(Pose.Valid,Is.False);
             Assert.That(Part.Path,Is.EqualTo(.5).Within(1e-6));
@@ -740,9 +742,124 @@ namespace Blackheads.Tests
             driver.AdvanceTo(.8);
             // 30 ms of full pressure remain. A short linear decay has p(t)=1-1.25t.
             Both(Phase.Moved,.9,-3.125f,3.125f);
+            driver.AdvanceTo(.85);
+            Assert.That(Session.Score,Is.EqualTo(1));
             driver.AdvanceTo(1);
             double exit = .8+(1-System.Math.Sqrt(1-2*1.25*.03))/1.25;
             Assert.That(Session.Transitions.Single(t=>t.Event==EventKind.Detached).At,Is.EqualTo(exit).Within(1e-8));
+        }
+
+        [System.Serializable]
+        sealed class RecordedLoad
+        {
+            public double FallSeconds = 0;
+            public double inputAt = 0;
+        }
+
+        [Test]
+        public void ReplayReceivesTheMeasuredFallTime()
+        {
+            Open();
+            using var log = new EpisodeLog(Session,"release","K7","test");
+            try
+            {
+                Squeeze();
+                driver.AdvanceTo(.8);
+                Both(Phase.Moved,.9,-3.125f,3.125f);
+                driver.AdvanceTo(1);
+                log.Dispose();
+                var loads = System.IO.File.ReadLines(log.FilePath)
+                    .Where(line=>line.Contains("\"type\":\"drive\""))
+                    .Select(line=>JsonUtility.FromJson<RecordedLoad>(line));
+                Assert.That(loads.Any(d=>System.Math.Abs(d.inputAt-.8)<1e-8 &&
+                    System.Math.Abs(d.FallSeconds-.8)<1e-6),Is.True);
+            }
+            finally
+            {
+                log.Dispose();
+                System.IO.File.Delete(log.FilePath);
+            }
+        }
+
+        [Test]
+        public void NarrowingAnAlreadyClosedWindowStopsAtTheStartOfTheMovement()
+        {
+            Open();
+            Squeeze();
+            driver.AdvanceTo(.82);
+            Both(Phase.Moved,.84,-2.99f,2.99f);
+            driver.AdvanceTo(1);
+            Assert.That((Part.Linked,Session.Score),Is.EqualTo((true,0)));
+            Assert.That(Part.Path,Is.EqualTo(.98).Within(1e-6));
+        }
+
+        [Test]
+        public void MeasureTheValidPartUpToTheMinimumSpan()
+        {
+            Open();
+            Both(Phase.Began,0,-4,4);
+            Both(Phase.Moved,.2,-3.05f,3.05f);
+            driver.AdvanceTo(.6);
+            Both(Phase.Moved,.8,-2.95f,2.95f);
+            driver.AdvanceTo(1);
+            // .095 ramp + .38 hold + .0975 up to the boundary, less .23 preload.
+            Assert.That(Part.Path,Is.EqualTo(.685).Within(1e-6));
+            Assert.That(Pose.Valid,Is.False);
+        }
+
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void RotationAroundAStationaryPadDoesNotLoad(int side)
+        {
+            Open();
+            Both(Phase.Began,0,-4+.1f*side,4+.1f*side,false,-.78f);
+            var d = Quaternion.AngleAxis(24,Vector3.forward)*Vector3.right*8;
+            Send(side==1 ? 2 : 8,Phase.Moved,12,side*(-3.9f+d.x),-.78f+d.y);
+            driver.AdvanceTo(13);
+            Assert.That((Part.Path,Part.Preload,Session.Score),Is.EqualTo((0d,0d,0)));
+        }
+
+        [Test]
+        public void ReprojectionAfterReleaseDoesNotCancelANewLoop()
+        {
+            Open();
+            Squeeze();
+            driver.AdvanceTo(.58);
+            Both(Phase.Ended,.59,-3,3);
+            router.SelectTool(ToolKind.Loop,.60);
+            camera.orthographicSize *= .95f;
+            Send(9,Phase.Began,.61,0);
+            driver.AdvanceTo(.64);
+            Assert.That((Pose.Tool,Pose.Valid),Is.EqualTo((Tool.Loop,true)));
+            driver.AdvanceTo(2);
+            Assert.That(Session.Score,Is.EqualTo(1));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void StaggeredSamplesFollowBothRecordedPaths(bool reverse)
+        {
+            Open();
+            Both(Phase.Began,0,-4,4,reverse);
+            Send(reverse ? 2 : 8,Phase.Moved,.2,reverse ? 3 : -3);
+            Send(reverse ? 8 : 2,Phase.Moved,.200001,reverse ? -3 : 3);
+            driver.AdvanceTo(.58);
+            Assert.That(Part.Path,Is.EqualTo(.5).Within(.00001));
+        }
+
+        [Test]
+        public void ObliqueRotationDoesNotShortenTheSurfaceSpan()
+        {
+            Open();
+            var q = Quaternion.AngleAxis(60,Vector3.right);
+            camera.transform.SetPositionAndRotation(new Vector3(-.01f,-.01f,0)+q*Vector3.back*.1f,q);
+            Both(Phase.Began,0,-4,4);
+            var d = Quaternion.AngleAxis(30,Vector3.forward)*Vector3.right*4;
+            Send(8,Phase.Moved,12,-d.x,-d.y);
+            Send(2,Phase.Moved,12,d.x,d.y);
+            driver.AdvanceTo(13);
+            Assert.That(Pose.Valid,Is.True);
+            Assert.That((Part.Path,Part.Preload,Session.Score),Is.EqualTo((0d,0d,0)));
         }
     }
 }

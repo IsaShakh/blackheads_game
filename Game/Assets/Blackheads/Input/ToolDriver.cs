@@ -284,7 +284,7 @@ namespace Blackheads.Gestures
                 !fingersInput.Matches(lastPair.View,character.Layout))
             {
                 loop.Timeline.BreakFingers();
-                if (path.Active) input.Router.Cancel(through);
+                if (path.HoldsFingers) input.Router.Cancel(through);
             }
             if (path.Active && Changed) input.Router.Cancel(activeSeconds);
 
@@ -433,19 +433,12 @@ namespace Blackheads.Gestures
         {
             if (!FingerTravel(start,end) || end.At<=start.At) return;
             int count = Fingers.Steps(start.Points,end.Points);
-            // During a turn a chord between two samples can be shorter than
-            // either measured span. Interpolate angle and separation together.
-            var before = start.Points[1]-start.Points[0];
-            var after = end.Points[1]-end.Points[0];
-            bool rotate = start.Points[0]!=end.Points[0] && start.Points[1]!=end.Points[1] &&
-                Vector2.Angle(before,after)>.01f;
-            float turn = Vector2.SignedAngle(before,after)*Mathf.Deg2Rad;
-            for (int i=1;i<count;i++)
+            bool rotate = Fingers.Turn(start.Points,end.Points,out var ends);
+            for (int i=1;i<=count;i++)
             {
-                double at = start.At+(end.At-start.At)*i/count;
-                if (at>until) break;
+                double at = Math.Min(until,start.At+(end.At-start.At)*i/count);
                 if (at<=through || SameStamp(at,through) || SameStamp(at,end.At)) continue;
-                float t = (float)i/count;
+                float t = (float)((at-start.At)/(end.At-start.At));
                 var contacts = new TouchSample[2];
                 var points = new Vector2[2];
                 for (int j=0;j<2;j++)
@@ -454,17 +447,10 @@ namespace Blackheads.Gestures
                         Vector2.Lerp(start.Contacts[j].Px,end.Contacts[j].Px,t),at);
                     points[j] = Vector2.Lerp(start.Points[j],end.Points[j],t);
                 }
-                if (rotate)
-                {
-                    var center = (points[0]+points[1])*.5f;
-                    var v = before.normalized;
-                    var d = (v*Mathf.Cos(turn*t)+new Vector2(-v.y,v.x)*Mathf.Sin(turn*t))*
-                        (.5f*Mathf.Lerp(before.magnitude,after.magnitude,t));
-                    points[0] = center-d;
-                    points[1] = center+d;
-                }
+                if (rotate) Fingers.Rotate(ends,t,points);
                 Process(new Knot(start.Tool,start.View,contacts,points,at,Phase.Moved));
                 Commit(at,false);
+                if (at>=until) break;
             }
         }
 
@@ -550,7 +536,12 @@ namespace Blackheads.Gestures
             }
             if (!probe && knot.Tool == ToolCode.Tweezers && output.Travel is Drive pull)
                 loop.Timeline.ContinueTweezers(span.From,pull);
-            if (!probe && cancel && knot.Tool==ToolCode.Tweezers && output.LostAt is double lostAt)
+            if (!probe && knot.Tool==ToolCode.Fingers && output.LostAt is double loss && SameStamp(loss,span.From))
+            {
+                loop.Timeline.BreakFingers();
+                output.LostAt = null;
+            }
+            if (!probe && cancel && knot.Tool is ToolCode.Tweezers or ToolCode.Fingers && output.LostAt is double lostAt)
                 foreach (var drive in output.Drives)
                     if (!drive.Valid) loop.Timeline.Push(lostAt,drive);
             if (!probe && !cancel)

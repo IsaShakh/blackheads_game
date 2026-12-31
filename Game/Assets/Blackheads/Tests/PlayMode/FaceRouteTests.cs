@@ -503,6 +503,45 @@ namespace Blackheads.Tests
             Assert.IsTrue(driver.Prepared.Probe.Replay(adjusted,out _));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void DisableHeldBundle(bool canvasFirst)
+        {
+            var run = Start("08-pair",4).Session.Loop;
+            var step = driver.Prepared.Proofs.Single().Steps[0];
+            SetView(step);
+            foreach (var touch in step.Samples.Take(step.Samples.Count-1))
+            {
+                input.Router.Handle(touch.Id,touch.Phase,touch.Px,touch.At);
+                driver.AdvanceTo(touch.At);
+            }
+            driver.AdvanceTo(1.48);
+            Assert.AreEqual(Owner.Jaws,run.Current.Parts[0].Owner);
+            Assert.IsTrue(run.Current.Parts[1].Linked);
+            var canvas = input.SafeAreaPanel.GetComponentInParent<Canvas>();
+            if (canvasFirst) canvas.enabled = false;
+            input.enabled = false;
+            if (!canvasFirst) canvas.enabled = false;
+            driver.Unbind();
+            Assert.Zero(run.Current.Score);
+            Assert.IsTrue(run.Current.Parts[1].Linked);
+            Assert.IsFalse(run.Current.Parts.Any(p=>p.Owner==Owner.Jaws));
+            Assert.AreEqual(1,run.Current.SplitAfter.Count);
+        }
+
+        [TestCase("canvas")]
+        [TestCase("image")]
+        [TestCase("button")]
+        public void UnavailableOverlayCannotStartAnotherContact(string removed)
+        {
+            var button = (Button)new SerializedObject(input).FindProperty("toolButton").objectReferenceValue;
+            if (removed=="button") Object.DestroyImmediate(button);
+            if (removed=="image") button.targetGraphic = null;
+            if (removed=="canvas") button.image.canvas.enabled = false;
+            Assert.IsTrue(input.CoversButton(Vector2.zero,Vector2.one));
+            Assert.AreEqual(0,input.FirstButton(Vector2.zero,Vector2.one));
+        }
+
         [Test]
         public void SceneWithoutPreparedEntryKeepsItsProtection()
         {

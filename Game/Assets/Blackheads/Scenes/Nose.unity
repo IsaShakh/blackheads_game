@@ -243,6 +243,7 @@ MonoBehaviour:
   m_Name:
   m_EditorClassIdentifier: Blackheads.Face::Blackheads.Face.LoopView
   profile: {fileID: 11400000, guid: 9642463c0a97a9647b8288db7a276b62, type: 2}
+  shapesExport: {fileID: 4900000, guid: cd0d0fbfab9c5f740bddacf98b8de82f, type: 3}
   toolsProfile: {fileID: 11400000, guid: 55f4929ec840cb64d86fba4f0c79d24e, type: 2}
   variantSurface: {fileID: 312324608}
   variantLight: {fileID: 4900000, guid: bfef2aaa639b5ab4daeabfb2e5610430, type: 3}

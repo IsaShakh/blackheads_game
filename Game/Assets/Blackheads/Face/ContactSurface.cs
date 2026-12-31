@@ -95,19 +95,28 @@ namespace Blackheads.Face
                 }
             }
 
-            var mesh = new Mesh { name = "Nose • local refinement",
-                indexFormat = v.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
-            mesh.SetVertices(v);
-            mesh.SetNormals(n);
-            mesh.SetTangents(tangents);
-            mesh.SetColors(light);
-            mesh.SetUVs(0, uv);
-            mesh.SetUVs(1, profile);
-            mesh.SetTriangles(triangles, 0);
-            var bounds = mesh.bounds;
-            bounds.Expand(.006f);
-            mesh.bounds = bounds;
-            return mesh;
+            var mesh = new Mesh();
+            try
+            {
+                mesh.name = "Nose • local refinement";
+                mesh.indexFormat = v.Count > 65535 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+                mesh.SetVertices(v);
+                mesh.SetNormals(n);
+                mesh.SetTangents(tangents);
+                mesh.SetColors(light);
+                mesh.SetUVs(0, uv);
+                mesh.SetUVs(1, profile);
+                mesh.SetTriangles(triangles, 0);
+                var bounds = mesh.bounds;
+                bounds.Expand(.006f);
+                mesh.bounds = bounds;
+                return mesh;
+            }
+            catch
+            {
+                LoopView.Free(mesh);
+                throw;
+            }
 
             float Edge(int a, int b)
             {

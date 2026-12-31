@@ -1,4 +1,4 @@
-# Карта параллельной работы · 94 задачи
+# Карта параллельной работы · 95 задач
 
 Используйте карту вдвоём, чтобы выбрать свободную задачу и понять, какой результат ждёт напарник. Откройте [очередь А](#а-графика-и-сцена) или [очередь Б](#б-механики-и-сборки). Название задачи ведёт к разделу личного списка с заданием и критериями приёмки.
 
@@ -56,7 +56,7 @@
 
 ## А. Графика и сцена
 
-IsaShakh ведёт [39 задач](graphics.md). Только А меняет общую сцену `Nose.unity`. [Перейти к опорам Face02](#опоры-и-показ).
+IsaShakh ведёт [40 задач](graphics.md). Только А меняет общую сцену `Nose.unity`. [Перейти к опорам Face02](#опоры-и-показ).
 
 | Код | Задача | После | Статус | Примечание |
 |---|---|---|---|---|
@@ -109,6 +109,7 @@ IsaShakh ведёт [39 задач](graphics.md). Только А меняет �
 | А6.1 | [Сделать подбородок и очищающую полоску](graphics.md#task-f7) | А3.1, Б3.1, Б6.1 | `DONE` | IsaShakh · [F7](../superpowers/plans/2026-12-27-tools-and-skin-face.md#f7--подбородок-и-лист) · [MR №82](https://github.com/IsaShakh/blackheads_game/pull/82) · Визуально приняты прилегание на подбородке, остановка, повторный подхват и оборот. [Опоры для Б7.1](../technical/tools/06-cleansing-strip.md#f7-t8). EditMode 323/323, PlayMode 944/944. |
 | А7.1 | [Проработать челюсть и нажатие двумя пальцами](graphics.md#task-f8) | А6.1, Б6.1, Б7.1 | `DONE` | IsaShakh · [F8](../superpowers/plans/2026-12-27-tools-and-skin-face.md#f8--обе-стороны-челюсти-и-пальцы) · [MR №84](https://github.com/IsaShakh/blackheads_game/pull/84) · Иса визуально принял опоры 52–61, парный контакт и 03 на вводе T8. EditMode 323/323, PlayMode 1069/1069. [Передача Б7.2](../technical/tools/07-fingers.md#f8-t10). |
 | А7.2 | [Подключить визуальные параметры кожи](graphics.md#task-f10) | А7.1, Б7.1, А4.3.9, Б7.2 | `DONE` | IsaShakh · [MR №86](https://github.com/IsaShakh/blackheads_game/pull/86) · Иса визуально принял шесть параметров кожи и смену детализации 01 и 08. Windows · EditMode 323/323, PlayMode 1140/1140. [Передача F10 → Б7.3](../technical/skin-appearance.md). |
+| А7.2.1 | [Подготовить представление Face02 для проверенной раскладки K7](graphics.md#task-prepared-face) | А7.2, Б7.2 | `DONE` | IsaShakh · [MR №88](https://github.com/IsaShakh/blackheads_game/pull/88) · Иса визуально принял замену Face02, сохранение сцены при отказе и обе 08. Windows · EditMode 323/323, PlayMode 1219/1219. [Для завершения Б7.3](../technical/prepared-face-session.md) готовы запросы F3 до K7 и подключение одного Run через LoopView. |
 | А7.3 | [Сопоставить кадры всех сочетаний с журналом](graphics.md#task-v3) | А7.2, Б7.3, Б7.4 | `BLOCKED` | [V3](../superpowers/plans/2026-12-27-tools-and-skin.md#v3--кадры-и-события-одной-версии) · Кадры и события одной версии |
 | А7.4 | [Подобрать графику под три телефона](graphics.md#task-v5) | А7.3, Б7.5 | `BLOCKED` | [V5](../superpowers/plans/2026-12-27-tools-and-skin.md#v5--проверка-профиля-качества) · Сравнение качества на тех же эпизодах |
 | А8 | [Описать повторяемое создание лица](graphics.md#task-а8) | А7.4 | `BLOCKED` | Инструкция, исходники и версии |
@@ -174,7 +175,7 @@ IsaShakh ведёт [39 задач](graphics.md). Только А меняет �
 | Б6.1 | [Рассчитать частичный отрыв полоски](romchik.md#task-t7) | А3.1, Б3.1, Б5.3.1, Б5.2.7 | `DONE` | Ромчик · [T7](../superpowers/plans/2026-12-27-tools-and-skin-input.md#t7--очищающая-полоска) · [MR №81](https://github.com/IsaShakh/blackheads_game/pull/81) · [Передача Исе для А6.1](../technical/tools/06-cleansing-strip.md#2-передача-б61-для-а61) · Два ряда, повторный подхват и крепления на обороте. На опорах А3.1 проверен отказ в межбровье. EditMode 322/322, PlayMode 907/907. |
 | Б7.1 | [Развести сдавливание и масштабирование](romchik.md#task-t8) | А6.1, Б6.1, Б5.3.1, Б5.2.7 | `DONE` | Ромчик · [T8](../superpowers/plans/2026-12-27-tools-and-skin-input.md#t8--пальцы) · [MR №83](https://github.com/IsaShakh/blackheads_game/pull/83) · На [опорах А6.1](../technical/tools/06-cleansing-strip.md#f7-t8) проверены обе площадки, просвет и оба порядка отпускания. EditMode 323/323, PlayMode 1026/1026. [Передача Исе для А7.1](../technical/tools/07-fingers.md#2-передача-б71-для-а71). |
 | Б7.2 | [Собрать семь настроек и локальное сохранение](romchik.md#task-t10) | А7.1, Б7.1 | `DONE` | Ромчик · [T10](../superpowers/plans/2026-12-27-tools-and-skin-input.md#t10--настройки-повтор-и-доступ) · [MR №85](https://github.com/IsaShakh/blackheads_game/pull/85) · Семь настроек, локальный JSON и проверка раскладки через K7. EditMode 323/323, PlayMode 1110/1110. [Передача А7.2 и Б7.3](../technical/gameplay.md#t10-f10). |
-| Б7.3 | [Проверить плотность и прогресс всего лица](romchik.md#task-v1) | Б7.2, А7.2 | `BLOCKED` | Ромчик · [Черновик MR №87](https://github.com/IsaShakh/blackheads_game/pull/87) · [Передача V1](../technical/face-routes.md) · 323/323 EditMode и 1205/1205 PlayMode. Иса добавляет подготовку F3 от проверенного CharacterSession без повторного K7 и согласует показ 08 с одной группой. После этого совместно проверить запуск и отказ через T10, один Run и одно событие SettingsApplied. |
+| Б7.3 | [Проверить плотность и прогресс всего лица](romchik.md#task-v1) | Б7.2, А7.2, А7.2.1 | `IN PROGRESS` | Ромчик · [Черновик MR №87](https://github.com/IsaShakh/blackheads_game/pull/87) · [Интеграция Face02](../technical/prepared-face-session.md) · Проверка маршрутов с геометрией F3, запуска, отказа и повтора T10 на одном Run. |
 | Б7.4 | [Сверить 96 пар по видам кожи и записать жесты](romchik.md#task-v2) | Б7.3 | `BLOCKED` | [V2](../superpowers/plans/2026-12-27-tools-and-skin.md#v2--одинаковое-время-и-ожидаемые-переходы) · Эпизоды V2 и версия для замеров. Включить счётчики [V4](../superpowers/plans/2026-12-27-tools-and-skin.md#v4--офлайн-доступ-устройства-и-измерения) |
 | Б7.5 | [Проверить зоны на устройствах и измерить нагрузку](romchik.md#task-v4) | Б7.4 | `BLOCKED` | [V4](../superpowers/plans/2026-12-27-tools-and-skin.md#v4--офлайн-доступ-устройства-и-измерения) · 96 проверок зон на телефон и замеры |
 | Б8 | [Повторить импорт без устных подсказок](romchik.md#task-б8) | А8 | `BLOCKED` | Чистый импорт по инструкции А8 |

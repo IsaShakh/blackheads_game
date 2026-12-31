@@ -208,18 +208,30 @@ namespace Blackheads.Face
             input.SeatClear = SeatClear;
         }
 
+        FaceGeometry probe;
+        Camera ContactCamera => probe == null ? loop.Camera : probe.Camera;
+
         bool Live(PartKey key,out SkinSite site)
         {
             site = null;
-            return !disposed && tweezers != null && Session != null && loop && loop.Parts == this &&
-                key.Run == Session.Loop.Current.Run && active.TryGetValue(key.Id,out site) &&
-                (uint)key.Part < (site.Shape.Groups?.Count ?? 1);
+            if (disposed || !loop) return false;
+            if (probe == null)
+            {
+                if (tweezers == null || Session == null || loop.Parts != this ||
+                    key.Run != Session.Loop.Current.Run) return false;
+            }
+            else if (!probe.TryRead(key,out _)) return false;
+            return active.TryGetValue(key.Id,out site) && (uint)key.Part < (site.Shape.Groups?.Count ?? 1);
         }
 
-        JawSection Profile(PartState part,Shape shape)
+        bool ReadContact(PartKey key,out PartState part) => probe != null
+            ? probe.TryRead(key,out part) : Session.Loop.TryRead(key,out part);
+
+        internal JawSection Profile(PartState part,Shape shape)
         {
             if (exported == null || !Live(part.Key,out var site) || !part.Linked ||
                 site.Kind != part.Kind || shape.Kind != part.Kind ||
+                part.Kind == 8 && (shape.Groups?.Count != site.Shape.Groups.Count || !catalog.Fits(shape)) ||
                 part.Kind is 2 or 3 && !part.AccessB ||
                 part.Kind == 10 && part.Path < shape.InitialFree) return default;
             // T6 decides whether the catalogue permits a grip, including the
@@ -241,10 +253,10 @@ namespace Blackheads.Face
         internal void Grip(ToolPose? pose)
         {
             if (pose is ToolPose p && (p.Tool != ToolCode.Tweezers ||
-                p.Run != Session?.Loop.Current.Run || p.Key is PartKey k && k.Run != p.Run)) return;
+                p.Run != (probe?.Current?.Run ?? Session?.Loop.Current.Run) || p.Key is PartKey k && k.Run != p.Run)) return;
             if (pose is ToolPose valid && valid.Valid && valid.Key is PartKey key &&
                 Live(key,out var site) && valid.Points is { Length: >= 4 } &&
-                valid.Factors is { Length: >= 4 } && Session.Loop.TryRead(key,out var part) &&
+                valid.Factors is { Length: >= 4 } && ReadContact(key,out var part) &&
                 part.Owner is Owner.Target or Owner.Jaws)
             {
                 if (pulled.HasValue && !pulled.Value.Equals(key)) Grip(null);
@@ -289,7 +301,7 @@ namespace Blackheads.Face
         void RestoreGrip(Snapshot current)
         {
             if (pulled is not PartKey key) return;
-            if (key.Run != current.Run || !Session.Loop.TryRead(key,out var part) ||
+            if (key.Run != current.Run || !ReadContact(key,out var part) ||
                 part.Owner is not (Owner.Target or Owner.Jaws or Owner.InFlight))
             {
                 Grip(null);
@@ -298,7 +310,7 @@ namespace Blackheads.Face
             float amount = 1;
             if (!opposed.HasValue)
             {
-                double elapsed = Math.Max(0,Session.Loop.Timeline.ActiveSeconds-relaxedAt);
+                double elapsed = Math.Max(0,(probe?.ActiveSeconds ?? Session.Loop.Timeline.ActiveSeconds)-relaxedAt);
                 amount = (float)Math.Exp(-elapsed/.045);
                 if (amount < .001f) { Grip(null); return; }
             }
@@ -472,7 +484,7 @@ namespace Blackheads.Face
                 neighbourVertices[i] = matrix.MultiplyPoint3x4(neighbourVertices[i]);
             bool Seen(Vector3 point)
             {
-                var ray = new Sight(loop,point);
+                var ray = new Sight(loop,ContactCamera,point);
                 if (ray.Direction == default) return false;
                 for (int i = 0; i < neighbourFaces.Count; i += 3)
                     if (ray.Blocked(neighbourVertices[neighbourFaces[i]],neighbourVertices[neighbourFaces[i+1]],
@@ -487,12 +499,12 @@ namespace Blackheads.Face
                 Seen(outer+end-dz) || Seen(outer-end-dz);
         }
 
-        bool PadClear(PartKey key,Vector3 tip)
+        internal bool PadClear(PartKey key,Vector3 tip)
         {
-            if (!Live(key,out var site) || !loop.Camera || !loop.Rest || !loop.Rest.enabled ||
-                !float.IsFinite(tip.sqrMagnitude) || !Session.Loop.TryRead(key,out var part) ||
+            if (!Live(key,out var site) || !ContactCamera || !loop.Rest || !loop.Rest.enabled ||
+                !float.IsFinite(tip.sqrMagnitude) || !ReadContact(key,out var part) ||
                 !part.Linked) return false;
-            var sight = new Sight(loop,tip);
+            var sight = new Sight(loop,ContactCamera,tip);
             var n = site.Normal;
             if (Vector3.Dot(n,sight.Direction) < .7f) return false;
             var half = new Vector3(part.Kind == 10 ? .000060f : .000050f,.000042f,.000035f);
@@ -529,9 +541,9 @@ namespace Blackheads.Face
             return points[0]+sum/points.Length;
         }
 
-        bool SeatClear(PartKey key,Footprint area)
+        internal bool SeatClear(PartKey key,Footprint area)
         {
-            if (!Live(key,out var site) || !Session.Loop.TryRead(key,out var part) ||
+            if (!Live(key,out var site) || !ReadContact(key,out var part) ||
                 part.Owner is not (Owner.Target or Owner.Jaws) ||
                 area.ContoursM is not { Length: 1 } || area.PreviousM is not { Length: 1 } ||
                 area.ContoursM[0] is not { Length: >= 3 } outline ||

@@ -45,34 +45,42 @@ namespace Blackheads.Face
                 Prepare(site,part,false,false,-1,false);
                 return JawSlice.Cut(vertices,indices,curve[Segments/2],true,out left,out right);
             }
-            const int sides = 8;
+            if ((uint)part.Key.Part >= site.Shape.Groups.Count) return false;
             var group = site.Shape.Groups[part.Key.Part];
             if (group.Indices.Count < 2) return false;
             int index = group.Indices[1];
-            float free = (float)(site.Shape.LengthsM[index]-group.DepthM);
-            if (free < .0000999f) return false;
-            float travel = (float)(group.DepthM*part.Path);
+            if (site.Shape.LengthsM[index] < group.DepthM+site.Data.visibleM) return false;
+            GripRing(site.Data,index,(float)(group.DepthM*part.Path),out left,out right);
+            return ((left+right)*.5f-centre).sqrMagnitude < 1e-12f;
+        }
+
+        internal static bool MatchesGrip(ShapeData row,int index,Grip grip)
+        {
+            GripRing(row,index,0,out var left,out var right);
+            var offset = grip.axis*(float)(grip.widthM*.5);
+            return (left-(grip.center-offset)).sqrMagnitude < 1e-18f &&
+                (right-(grip.center+offset)).sqrMagnitude < 1e-18f;
+        }
+
+        static void GripRing(ShapeData row,int index,float travel,out Vector3 left,out Vector3 right)
+        {
+            const int sides = 8;
+            float free = (float)(row.lengthsM[index]-row.depthM);
             vertices.Clear();
             normals.Clear();
             colors.Clear();
             indices.Clear();
-            BundleStrand(Angle(site,part,1),.5f*(float)site.Data.mouthDiameterM,
-                (float)site.Data.strandRadiusM,free,travel,(float)group.DepthM,index,true,sides);
+            BundleStrand(Angle(row,index),.5f*(float)row.mouthDiameterM,
+                (float)row.strandRadiusM,free,travel,(float)row.depthM,index,true,sides);
             // Exactly two segments beyond the collar, on the second shaft of
             // this sector. A neighbour can never supply the opposite endpoint.
             int ring = (travel > 0 ? 3 : 2)*sides;
             left = vertices[ring+sides/2];
             right = vertices[ring];
-            return ((left+right)*.5f-centre).sqrMagnitude < 1e-12f;
         }
 
-        static float Angle(SkinSite site,PartState part,int i)
-        {
-            var group = site.Shape.Groups[part.Key.Part];
-            double start = 0;
-            for (int j = 0; j < part.Key.Part; j++) start += site.Shape.Groups[j].Share;
-            return Tau * (float)(start + group.Share * (i + .5) / group.Indices.Count);
-        }
+        // A change of owner count cannot relocate the exported fan.
+        static float Angle(ShapeData row,int shaft) => Tau*((shaft+.5f)/row.lengthsM.Length);
 
         static void Prepare(in SkinSite site,in PartState part,bool splitBefore,bool splitAfter,float seamTravelM,bool compact)
         {
@@ -99,8 +107,9 @@ namespace Blackheads.Face
                     int strand = group.Indices[i];
                     float free = (float)(site.Shape.LengthsM[strand] - group.DepthM);
                     if (free + travel <= 0) continue;
-                    float angle = Angle(site,part,i);
-                    BundleStrand(angle, outer, radius, free, travel, (float)group.DepthM, strand, i == 1, sides);
+                    float angle = Angle(site.Data,strand);
+                    bool grip = strand == site.Data.groups[0].indices[1] || strand == site.Data.groups[1].indices[1];
+                    BundleStrand(angle, outer, radius, free, travel, (float)group.DepthM, strand, grip, sides);
                 }
 
                 // Parts are in linear order. A split in a two-sector ring opens
@@ -949,7 +958,10 @@ namespace Blackheads.Face
         readonly Mesh display, sourceFibres, fuzz;
         readonly MeshFilter fibres;
         readonly Material skin, hair;
-        readonly float previousSkin, previousHair;
+        float previousSkin, previousHair;
+        bool activated;
+        internal Mesh SourceFibres => sourceFibres;
+        internal bool CanActivate => !activated && display && fibres && sourceFibres && fuzz && skin && hair;
         readonly Vector3[] rest, baseNormals, positions, normals, hairRest, hairPoints;
         readonly Vector4[] tint, finish;
         readonly Vector2[] hairUv;
@@ -972,7 +984,7 @@ namespace Blackheads.Face
             return positions[index];
         }
 
-        internal SkinField(Mesh display, MeshFilter fibres, Material skin, Material hair, SkinSite[] sites)
+        internal SkinField(Mesh display,MeshFilter fibres,Mesh sourceFibres,Material skin,Material hair,SkinSite[] sites)
         {
             this.display = display;
             this.fibres = fibres;
@@ -1012,24 +1024,36 @@ namespace Blackheads.Face
                 }
             }
 
-            previousSkin = skin.GetFloat("_Part");
-            skin.SetFloat("_Part", 7);
-            if (!fibres || !hair || !fibres.sharedMesh) return;
-            previousHair = hair.GetFloat("_Part");
-            sourceFibres = fibres.sharedMesh;
+            this.sourceFibres = sourceFibres;
             fuzz = UnityEngine.Object.Instantiate(sourceFibres);
-            hairRest = fuzz.vertices;
-            hairPoints = (Vector3[])hairRest.Clone();
-            var roots = new Vector3[hairRest.Length];
-            hairUv = fuzz.uv;
-            // FacialHair.Install stores three ascending pairs per tapered strip.
-            for (int i = 0; i < hairRest.Length; i += 6)
+            try
             {
-                UpdateStrip(i, true);
-                for (int j = i; j < i+6; ++j) roots[j] = hairRest[i];
+                hairRest = fuzz.vertices;
+                hairPoints = (Vector3[])hairRest.Clone();
+                var roots = new Vector3[hairRest.Length];
+                hairUv = fuzz.uv;
+                // FacialHair.Install stores three ascending pairs per tapered strip.
+                for (int i = 0; i < hairRest.Length; i += 6)
+                {
+                    UpdateStrip(i, true);
+                    for (int j = i; j < i+6; ++j) roots[j] = hairRest[i];
+                }
+                fuzz.uv = hairUv;
+                fuzz.SetUVs(2, roots);
             }
-            fuzz.uv = hairUv;
-            fuzz.SetUVs(2, roots);
+            catch
+            {
+                LoopView.Free(fuzz);
+                throw;
+            }
+        }
+
+        internal void Activate()
+        {
+            previousSkin = skin.GetFloat("_Part");
+            previousHair = hair.GetFloat("_Part");
+            activated = true;
+            skin.SetFloat("_Part",7);
             fibres.sharedMesh = fuzz;
             hair.SetFloat("_Part", 7);
         }
@@ -1098,13 +1122,13 @@ namespace Blackheads.Face
 
         public void Dispose()
         {
-            if (skin) skin.SetFloat("_Part", previousSkin);
-            if (fuzz)
+            if (activated && fibres && fibres.sharedMesh == fuzz)
             {
-                if (hair) hair.SetFloat("_Part", previousHair);
-                if (fibres && fibres.sharedMesh == fuzz) fibres.sharedMesh = sourceFibres;
-                LoopView.Free(fuzz);
+                if (skin) skin.SetFloat("_Part",previousSkin);
+                if (hair) hair.SetFloat("_Part",previousHair);
+                fibres.sharedMesh = sourceFibres;
             }
+            if (fuzz) LoopView.Free(fuzz);
         }
     }
 }

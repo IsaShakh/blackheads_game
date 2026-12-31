@@ -294,6 +294,29 @@ namespace Blackheads.Tests
             Assert.AreSame(live,loop.Presentation.Current);
         }
 
+        [UnityTest]
+        public IEnumerator LosingOnlyRendererComponentsStillReleasesBothStagedObjects()
+        {
+            var p = Place();
+            var live = Now;
+            var old = Resources.FindObjectsOfTypeAll<MeshRenderer>();
+            using var prepared = Stage(Accept(p),p);
+            var created = Resources.FindObjectsOfTypeAll<MeshRenderer>().Except(old).ToArray();
+            var wall = created.Single(r => r.name == "Vacuum window");
+            var body = created.Single(r => r.name.StartsWith("Skin "));
+            var nozzleObject = wall.gameObject;
+            var bodyObject = body.gameObject;
+            Object.Destroy(wall);
+            Object.Destroy(body);
+            yield return null;
+            Assert.Throws<System.InvalidOperationException>(() => prepared.Commit());
+            yield return null;
+            Assert.IsFalse(nozzleObject);
+            Assert.IsFalse(bodyObject);
+            Assert.AreSame(live,driver.Current);
+            Assert.AreSame(live,loop.Presentation.Current);
+        }
+
         [TestCase(true)]
         [TestCase(false)]
         public void BrokenCatalogCannotReachTheDriver(bool duplicate)

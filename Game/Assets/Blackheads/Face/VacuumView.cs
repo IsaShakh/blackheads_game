@@ -338,6 +338,7 @@ namespace Blackheads.Face
         sealed class Wall
         {
             const int Shoulder = 3;
+            readonly GameObject obj;
             readonly Mesh mesh;
             readonly Vector3[] vertices;
             readonly Vector2[] skirt;
@@ -374,6 +375,7 @@ namespace Blackheads.Face
                         Material.SetOverrideTag("RenderType","Opaque");
                     }
                     Renderer = loop.AddMesh(mesh,Material,detached:true);
+                    obj = Renderer.gameObject;
                     Renderer.enabled = false;
                     Renderer.shadowCastingMode = ShadowCastingMode.Off;
                 }
@@ -418,11 +420,8 @@ namespace Blackheads.Face
 
             internal void Release()
             {
-                if (Renderer)
-                {
-                    Renderer.enabled = false;
-                    LoopView.Free(Renderer.gameObject);
-                }
+                if (Renderer) Renderer.enabled = false;
+                if (obj) LoopView.Free(obj);
                 LoopView.Free(mesh);
                 LoopView.Free(Material);
             }

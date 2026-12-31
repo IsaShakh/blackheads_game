@@ -448,6 +448,7 @@ namespace Blackheads.Face
     {
         internal sealed class Body
         {
+            readonly GameObject obj;
             internal readonly Mesh Mesh;
             internal readonly MeshRenderer Renderer;
             internal PartState State;
@@ -457,7 +458,6 @@ namespace Blackheads.Face
 
             internal Body(SkinParts owner, Material material, string label)
             {
-                GameObject obj = null;
                 try
                 {
                     Mesh = new Mesh();
@@ -491,11 +491,8 @@ namespace Blackheads.Face
 
             internal void Release()
             {
-                if (Renderer)
-                {
-                    Renderer.enabled = false;
-                    LoopView.Free(Renderer.gameObject);
-                }
+                if (Renderer) Renderer.enabled = false;
+                if (obj) LoopView.Free(obj);
                 LoopView.Free(Mesh);
             }
         }

@@ -120,10 +120,11 @@ namespace Blackheads.Tests
         ReviewSeries Play(string name,string root,HashSet<int> marks)
         {
             var p = Start(name);
-            var series = new ReviewSeries { layout=name,sha=Environment.GetEnvironmentVariable("A723_SHA"),
+            var series = new ReviewSeries { layout=name,caseId="V1-"+name,sha=Environment.GetEnvironmentVariable("A723_SHA"),
                 seed=p.Seed,fps=fps,run=p.Run,unity=Application.unityVersion,platform=Application.platform.ToString(),
                 gpu=SystemInfo.graphicsDeviceType+" / "+SystemInfo.graphicsDeviceName,
                 casesHash=Hash(Resources.Load<TextAsset>("SkinCases")),shapesHash=p.ShapesHash,
+                episodesHash=Hash(Resources.Load<TextAsset>("SkinEpisodes")),
                 sheetHash=Hash(AssetDatabase.LoadAssetAtPath<TextAsset>(Assets+"Tissue/Sheet.bytes")) };
             var output = marks==null ? null : root ?? folder;
             using var trace = new ReviewTrace(driver,output,name,fps);
@@ -167,10 +168,11 @@ namespace Blackheads.Tests
                         if (piece.visible && piece.owner=="Tray") focus=piece.local;
                         var row = new ReviewFrame { sample=series.frames.Count,movie=video,
                             id=pos.Id,kind=pos.Kind,site=pos.Site,part=step.Part,
-                            run=state.Run,stage=stage,tool=step.Tool.ToString(),side=background==null ? route.Side : "center",
+                            run=state.Run,stage=stage,tool=step.Tool.ToString(),side=background==null ? route.Side :
+                                p.Sites.Single(s=>!s.Active).Zone.Split('-')[0],
                             zone=background==null ? site.Zone : p.Sites.Single(s=>!s.Active).Zone,
                             at=time,snapshotAt=state.At,lastSequence=state.Sequence,events=changed,keys=facts,
-                            poseIndex=trace.PoseCount,validPose=pose?.Valid ?? false,toolCenter=pose?.Center ?? default,
+                            poseIndex=trace.PoseCount,poseAt=trace.PoseAt,validPose=pose?.Valid ?? false,toolCenter=pose?.Center ?? default,
                             factors=pose?.Factors,score=state.Score,collected=state.CollectedCount,
                             remaining=state.RemainingCount,landings=state.Landings.Count,pieces=items,
                             focus=focus,normal=pos.Normal,head=driver.View.HeadToWorld,view=driver.View.View,

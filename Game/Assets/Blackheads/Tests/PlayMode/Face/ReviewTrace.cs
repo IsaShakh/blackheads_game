@@ -27,7 +27,10 @@ namespace Blackheads.Tests
         readonly string file;
         readonly long run;
         readonly int fps;
-        readonly PropertyInfo playback = typeof(EpisodeLog).GetProperty("PlaybackFrame", Internal | BindingFlags.Public);
+        static readonly PropertyInfo Playback = typeof(EpisodeLog).GetProperty("PlaybackFrame",Internal);
+        static readonly PropertyInfo Clock = typeof(ToolDriver).GetProperty("UseReplayClock",Internal);
+        readonly bool previousClock;
+        public double PoseAt { get; private set; }
         public int PoseCount { get; private set; }
 
         public ReviewTrace(ToolDriver driver,string root,string name,int fps)
@@ -37,6 +40,7 @@ namespace Blackheads.Tests
             input = driver.GetComponent<GestureInput>();
             Assert.IsNull(Capture.GetValue(input));
             run = driver.Current.Run;
+            previousClock = (bool)Clock.GetValue(driver);
             if (root != null)
             {
                 var p = driver.Prepared;
@@ -44,9 +48,11 @@ namespace Blackheads.Tests
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
                 Assert.IsFalse(File.Exists(file));
                 log = new EpisodeLog(p.Session.Loop,"V1-"+name,"Face02",
-                    Environment.GetEnvironmentVariable("A723_SHA"),4096,p.Session,JsonUtility.ToJson(p.Settings));
+                    Environment.GetEnvironmentVariable("A723_SHA"),4096,p.Session,JsonUtility.ToJson(p.Settings),
+                    replayFps:fps,sourceRun:run,placements:p.Sites);
                 Capture.SetValue(input,log);
             }
+            Clock.SetValue(driver,true);
             driver.Posed += Observe;
         }
 
@@ -54,12 +60,13 @@ namespace Blackheads.Tests
         {
             Assert.AreEqual(run,pose.Run);
             PoseCount++;
+            PoseAt = pose.At;
         }
 
         public void Frame(double at)
         {
             if (log==null) return;
-            playback?.SetValue(log,(int)Math.Ceiling(at*fps-1e-8));
+            Playback.SetValue(log,(int)Math.Ceiling(at*fps-1e-8));
             log.Flush();
         }
 
@@ -96,6 +103,7 @@ namespace Blackheads.Tests
         public void Dispose()
         {
             driver.Posed -= Observe;
+            Clock.SetValue(driver,previousClock);
             if (log==null) return;
             if (ReferenceEquals(Capture.GetValue(input),log)) Capture.SetValue(input,null);
             log.Dispose();
@@ -110,7 +118,7 @@ namespace Blackheads.Tests
         public int sample, movie, id, part, kind, site, poseIndex, score, remaining, collected, landings;
         public string stage, tool, zone, side;
         public long run, lastSequence;
-        public double at, snapshotAt;
+        public double at, snapshotAt, poseAt;
         public bool validPose;
         public Vector3 focus, normal, toolCenter;
         public float[] factors;
@@ -191,7 +199,7 @@ namespace Blackheads.Tests
 
     [Serializable] internal sealed class ReviewSeries
     {
-        public string layout, sha, unity, platform, gpu, casesHash, shapesHash, sheetHash;
+        public string layout, caseId, sha, unity, platform, gpu, casesHash, episodesHash, shapesHash, sheetHash;
         public int fps, seed;
         public long run;
         public List<Step> inputs = new();

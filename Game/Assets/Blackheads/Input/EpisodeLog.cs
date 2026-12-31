@@ -19,17 +19,24 @@ namespace Blackheads.Gestures
         readonly List<string> pending = new();
         StreamWriter writer;
         long lastSequence;
+        int poseIndex;
+        readonly int replayFps;
+        readonly CharacterSession character;
+        internal int PlaybackFrame { get; set; }
         bool closing, disposed;
         public string FilePath { get; }
         public bool Incomplete { get; private set; }
 
         public EpisodeLog(LoopSession session, string caseId, string profile, string sha, int capacity = 256,
-            CharacterSession character = null, string parameters = "")
+            CharacterSession character = null, string parameters = "", int replayFps = 0, long sourceRun = 0,
+            IEnumerable<Placement> placements = null)
         {
             this.session = session ?? throw new ArgumentNullException(nameof(session));
             if (capacity < 1) throw new ArgumentOutOfRangeException(nameof(capacity));
             if (character != null && character.Loop != session) throw new ArgumentException(nameof(character));
             this.caseId = caseId;
+            this.replayFps = replayFps;
+            this.character = character;
             this.capacity = capacity;
             FilePath = Path.Combine(Application.persistentDataPath, $"episode-{Guid.NewGuid():N}.jsonl");
             var initial = session.Current;
@@ -39,8 +46,17 @@ namespace Blackheads.Gestures
                 writer = new StreamWriter(FilePath, false, new UTF8Encoding(false));
                 writer.WriteLine(JsonUtility.ToJson(new Header {
                     type = "header", caseId = caseId, profile = profile, SHA = sha, build = Application.version,
-                    buildGuid = Application.buildGUID, device = SystemInfo.deviceModel, fps = Application.targetFrameRate,
-                    run = initial.Run, frame = Time.frameCount, seed = session.LayoutSeed?.ToString() ?? "",
+                    buildGuid = Application.buildGUID, device = SystemInfo.deviceModel,
+                    fps = replayFps > 0 ? replayFps : Application.targetFrameRate,
+                    sourceRun = sourceRun == 0 ? initial.Run : sourceRun, run = initial.Run,
+                    frame = replayFps > 0 ? 0 : Time.frameCount, seed = session.LayoutSeed?.ToString() ?? "",
+                    SoundEnabled = session.SoundEnabled, HapticsEnabled = session.HapticsEnabled,
+                    zone = character?.ActiveZoneId,
+                    backgrounds = placements?.Where(p=>!p.Active).Select(p=>new Background {
+                        kind=p.Kind, zone=p.Zone, site=p.Site, triangle=p.Anchor.Triangle,
+                        weights=p.Anchor.Weights, radiusM=p.RadiusM }).ToArray(),
+                    sites = character == null ? null : Enumerable.Range(0,character.Layout.Count)
+                        .Select(i=>new Site(character.Layout[i])).ToArray(),
                     meshVersion = character?.MeshVersion, masksVersion = character?.MasksVersion,
                     controlPointsVersion = character?.ControlPointsVersion, supportHash = character?.Layout.Support?.SupportHash,
                     windowSeconds = session.WindowSeconds, parameters = parameters, snapshot = new State(initial),
@@ -133,18 +149,59 @@ namespace Blackheads.Gestures
             Append(new Gesture {
                 type = kind, run = session.Current.Run, At = at, detail = detail,
                 arrival = touch.Arrival == 0 ? Time.realtimeSinceStartupAsDouble : touch.Arrival,
-                id = touch.Id, phase = touch.Phase.ToString(), px = touch.Px, ui = touch.Ui, passive = touch.Passive,
+                id = touch.Id, touchId = touch.Id, inputAt = touch.At, reason = kind=="miss" ? detail : null,
+                phase = touch.Phase.ToString(), px = touch.Px, ui = touch.Ui, passive = touch.Passive,
                 mode = router.Mode.ToString(), tool = router.SelectedTool.ToString(), view = view.View,
                 projection = view.Projection, headToWorld = view.HeadToWorld, rect = view.Rect,
                 safeArea = view.SafeArea, dpi = view.Dpi, offsetPx = view.OffsetPx, gain = view.Gain
             });
         }
 
+        internal void WritePose(in ToolPose pose)
+        {
+            if (pose.Run != session.Current.Run) return;
+            Append(new Contact {
+                type = "pose", run = pose.Run, At = pose.At, tool = pose.Tool.ToString(), poseIndex = ++poseIndex,
+                id = pose.Key?.Id ?? 0, part = pose.Key?.Part ?? 0, Valid = pose.Valid,
+                Center = pose.Center, Normal = pose.Normal, Tangent = pose.Tangent, Speed = pose.Speed,
+                CarrierId = pose.CarrierId, Points = pose.Points, Factors = pose.Factors,
+                PickupKeys = pose.PickupKeys?.Select(k=>new Split { id=k.Id, part=k.Part }).ToArray(),
+                Blade = pose.Blade is SpatulaSample blade ? new Edge(blade) : null
+            });
+        }
+
+        [Serializable] sealed class Contact : Keyed
+        {
+            public string tool;
+            public int poseIndex;
+            public Vector3 Center, Normal, Tangent;
+            public Vector3[] Points;
+            public float[] Factors;
+            public float Speed;
+            public int CarrierId;
+            public bool Valid;
+            public Split[] PickupKeys;
+            public Edge Blade;
+        }
+
+        [Serializable] sealed class Edge
+        {
+            public Vector3 Center, Normal, Direction, Left, Right;
+            public float Force, Speed;
+            public int[] Ids;
+            public bool Touching;
+            public Edge(SpatulaSample s)
+            {
+                Center=s.Center; Normal=s.Normal; Direction=s.Direction; Left=s.Left; Right=s.Right;
+                Force=s.Force; Speed=s.Speed; Ids=s.Ids?.ToArray(); Touching=s.Touching;
+            }
+        }
+
         [Serializable] sealed class Gesture : Entry
         {
-            public string mode, tool, phase, detail;
-            public double arrival;
-            public int id;
+            public string mode, tool, phase, detail, reason;
+            public double arrival, inputAt;
+            public int id, touchId;
             public bool ui, passive;
             public Vector2 px, offsetPx;
             public Matrix4x4 view, projection, headToWorld;
@@ -161,7 +218,13 @@ namespace Blackheads.Gestures
                 row = new Entry { type = "incomplete", run = row.run, At = row.At };
             }
             row.caseId = caseId;
-            row.frame = Time.frameCount;
+            // Router changes and gaps can be recorded between display ticks.
+            // A delayed publication may be later, never earlier than its stamp.
+            row.frame = replayFps > 0
+                ? Math.Max(PlaybackFrame,(int)Math.Ceiling(row.At*replayFps-1e-8))
+                : Time.frameCount;
+            row.zone = character?.ActiveZoneId;
+            row.normalizedAt = Math.Round(row.At,9,MidpointRounding.AwayFromZero);
             pending.Add(JsonUtility.ToJson(row));
         }
 
@@ -219,13 +282,34 @@ namespace Blackheads.Gestures
 
         [Serializable] class Entry
         {
-            public string type, caseId;
+            public string type, caseId, zone;
             public long run;
             public int frame;
-            public double At;
+            public double At, normalizedAt;
+        }
+        [Serializable] sealed class Site
+        {
+            public int id, triangle;
+            public Vector3 weights, position, normal;
+            public Site(NoseLayout.Target target)
+            {
+                id=target.Id; triangle=target.Triangle; weights=target.Weights;
+                position=target.Position; normal=target.Normal;
+            }
+        }
+        [Serializable] sealed class Background
+        {
+            public string zone;
+            public int kind, site, triangle;
+            public float radiusM;
+            public Vector3 weights;
         }
         [Serializable] sealed class Header : Entry
         {
+            public long sourceRun;
+            public bool SoundEnabled, HapticsEnabled;
+            public Site[] sites;
+            public Background[] backgrounds;
             public string SHA, build, buildGuid, profile, seed, device, parameters;
             public string meshVersion, masksVersion, controlPointsVersion, supportHash;
             public int fps;

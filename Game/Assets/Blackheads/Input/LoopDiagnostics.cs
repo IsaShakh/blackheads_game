@@ -132,7 +132,7 @@ namespace Blackheads.Gestures
 
         private void LateUpdate()
         {
-            performance?.CaptureFrame();
+            performance?.CaptureFrame(router);
             episode?.Flush();
             FlushJournal();
             if (!panel.activeSelf) return;

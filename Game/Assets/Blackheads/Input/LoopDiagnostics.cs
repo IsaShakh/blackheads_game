@@ -15,6 +15,8 @@ namespace Blackheads.Gestures
         private GestureRouter router;
         private LoopSession session;
         internal LoopSession Session => session;
+        internal bool PerformanceEnabled => performance != null && isActiveAndEnabled;
+        internal bool ShortWindow => performance?.FramesPath != null;
         private PerformanceRun performance;
         private EpisodeLog episode;
         private GestureInput source;
@@ -83,6 +85,15 @@ namespace Blackheads.Gestures
         }
 
         private void OnEnable() => BeginMeasurement();
+
+        internal void MeasureWindow()
+        {
+            if (!isActiveAndEnabled || performance == null) return;
+            // One clock and frame-rate owner. A short sample explicitly replaces
+            // the ten-minute run and can never produce a complete long report.
+            performance.Stop();
+            performance = PerformanceRun.Start(session, PerformanceConfig, Application.persistentDataPath, shortWindow:true);
+        }
 
         private void BeginMeasurement()
         {

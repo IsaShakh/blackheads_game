@@ -13,6 +13,10 @@
   "maxHardness": 0.5,
   "cases": [
     {"name":"empty","sites":[]},
+    {"name":"v4-jaw","sites":[{"id":1,"kind":1,"control":52,"gesture":"vacuum","reserve":0.0013},{"id":2,"kind":1,"control":57,"gesture":"vacuum","reserve":0.0013}]},
+    {"name":"v4-face","sites":[{"id":1,"kind":1,"control":2,"gesture":"loop"},{"id":2,"kind":1,"control":8,"gesture":"pair"},{"id":3,"kind":1,"control":17,"gesture":"loop"},{"id":4,"kind":1,"control":25,"gesture":"loop"},{"id":5,"kind":1,"control":32,"gesture":"loop"},{"id":6,"kind":1,"control":42,"gesture":"loop"},{"id":7,"kind":1,"control":52,"gesture":"loop"},{"id":8,"kind":1,"control":57,"gesture":"loop"}]},
+    {"name":"v4-needle","sites":[{"id":1,"kind":2,"control":1,"gesture":"needle-loop"},{"id":2,"kind":2,"control":8,"gesture":"needle-loop"},{"id":3,"kind":2,"control":17,"gesture":"needle-loop"},{"id":4,"kind":2,"control":25,"gesture":"needle-loop"},{"id":5,"kind":2,"control":32,"gesture":"needle-loop"},{"id":6,"kind":2,"control":42,"gesture":"needle-loop"},{"id":7,"kind":2,"control":52,"gesture":"needle-loop"},{"id":8,"kind":2,"control":58,"gesture":"needle-loop"}]},
+    {"name":"v4-vacuum","sites":[{"id":1,"kind":1,"control":2,"gesture":"vacuum","reserve":0.0013},{"id":2,"kind":1,"control":8,"gesture":"vacuum","reserve":0.0013},{"id":3,"kind":1,"control":17,"gesture":"vacuum","reserve":0.0013},{"id":4,"kind":1,"control":25,"gesture":"vacuum","reserve":0.0013},{"id":5,"kind":1,"control":32,"gesture":"loop","reserve":0.0013},{"id":6,"kind":1,"control":42,"gesture":"vacuum","reserve":0.0013},{"id":7,"kind":1,"control":52,"gesture":"vacuum","reserve":0.0013},{"id":8,"kind":1,"control":57,"gesture":"vacuum","reserve":0.0013}]},
     {"name":"background","sites":[{"kind":4,"control":25},{"kind":9,"control":26},{"kind":10,"control":27},{"kind":11,"control":8},{"kind":12,"control":17,"flat":true},{"kind":12,"control":42}]},
     {"name":"01","sites":[{"id":4,"kind":1,"control":25,"gesture":"loop"}]},
     {"name":"02","sites":[{"id":4,"kind":2,"control":0,"gesture":"needle-loop","x":28,"y":8}]},

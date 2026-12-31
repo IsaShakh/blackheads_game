@@ -121,9 +121,107 @@ namespace Blackheads.Tests
             Assert.AreEqual(1,signals);
         }
 
+        [TestCase("v4-face",1)]
+        [TestCase("v4-vacuum",1)]
+        [TestCase("v4-needle",2)]
+        public void DeviceZonesProveBothSidesAndEveryTarget(string name,int kind)
+        {
+            var p = Start(name);
+            CollectionAssert.AreEquivalent(new[] { "nose", "left-cheek", "right-cheek", "forehead",
+                "glabella", "chin", "jaw", "jaw" },p.Sites.Select(s=>s.Zone));
+            Assert.IsTrue(p.Sites.All(s=>s.Kind==kind));
+            if (name=="v4-face")
+            {
+                Assert.IsTrue(p.Sites.All(s=>s.RadiusM*1.25f < .0015f),"Fingers must fit at maximum size");
+                Assert.IsTrue(p.Proofs.Any(r=>r.Steps[0].Tool==ToolCode.Fingers));
+            }
+            if (name=="v4-vacuum")
+            {
+                Assert.IsTrue(p.Sites.All(s=>s.RadiusM>=.0013f),"Reserve the full 01 envelope for F5");
+                foreach (var site in p.Sites)
+                    Assert.AreEqual(site.Zone=="glabella" ? ToolCode.Loop : ToolCode.Vacuum,
+                        p.Proofs.Single(r=>r.Id==site.Id).Steps.Single().Tool);
+            }
+            CollectionAssert.AreEquivalent(new[]{"left","right"},p.Proofs.Where(r=>
+                p.Sites.Any(s=>s.Id==r.Id && s.Zone=="jaw")).Select(r=>r.Side));
+            if (kind==2)
+                Assert.IsTrue(p.Proofs.All(r=>r.Steps.Count>1 && r.Steps[0].Tool==ToolCode.VidalNeedle));
+        }
+
+        [Test]
+        public void DeviceMenuIsAbsentFromOrdinaryStageSeven()
+        {
+            driver.GetComponentsInChildren<Button>().Single(b=>b.name=="Session Settings").onClick.Invoke();
+            Assert.IsFalse(driver.GetComponentsInChildren<Button>().Any(b=>b.name.StartsWith("V4 ")));
+            Assert.IsEmpty(driver.Current.Parts);
+        }
+
+        [TestCase(30,"left",true,true)]
+        [TestCase(30,"right",false,false)]
+        [TestCase(60,"left",false,true)]
+        [TestCase(60,"right",true,false)]
+        public void DeviceMenuVacuumKeepsOnePointAfterReturn(int fps,string side,bool sound,bool haptics)
+        {
+            var diagnostics = driver.GetComponentInChildren<LoopDiagnostics>();
+            diagnostics.enabled = false;
+            diagnostics.PerformanceConfig = "{\"targetFps\":"+fps+"}";
+            diagnostics.enabled = true;
+            try
+            {
+                Button Control(string name) => driver.GetComponentsInChildren<Button>().FirstOrDefault(b=>b.name==name);
+                Control("Session Settings").onClick.Invoke();
+                Assert.IsEmpty(driver.Current.Parts);
+                if (loop.Session.SoundEnabled!=sound) Control("Sound").onClick.Invoke();
+                if (loop.Session.HapticsEnabled!=haptics) Control("Haptics").onClick.Invoke();
+                var select = Control("V4 v4-jaw");
+                Assert.IsNotNull(select,"Measurement build must offer an explicit jaw layout");
+                select.onClick.Invoke();
+                Assert.AreEqual("v4-jaw",driver.Prepared?.CaseId);
+                Assert.AreSame(loop.Session,diagnostics.Session);
+                Assert.AreEqual((sound,haptics),(loop.Session.SoundEnabled,loop.Session.HapticsEnabled));
+                var route = driver.Prepared.Proofs.Single(r=>r.Side==side);
+                Assert.AreEqual(ToolCode.Vacuum,route.Steps.Single().Tool);
+                Assert.IsTrue(driver.Prepared.Sites.All(s=>s.Zone=="jaw" && s.Kind==1));
+                Assert.IsTrue(driver.Prepared.Probe.Replay(route,out var expected));
+                var label = diagnostics.transform.parent.Find("Face Zones/Label").GetComponent<Text>();
+                void ToJaw()
+                {
+                    Assert.AreEqual("nose",driver.Character.ActiveZoneId);
+                    Control("Previous Zone").onClick.Invoke();
+                    if (side=="left") Control("Previous Zone").onClick.Invoke();
+                    Assert.AreEqual(side=="left" ? "Челюсть слева" : "Челюсть справа",label.text);
+                }
+                ToJaw();
+                PlayCurrentZone(route.Steps.Single(),fps:fps);
+                Assert.AreEqual(1,driver.Current.Score,driver.LastRejection);
+                Assert.Greater(Mathf.Abs(System.Numerics.Quaternion.Dot(expected.Mounts.Single().Rotation,
+                    driver.Current.Mounts.Single().Rotation)),.999999f);
+                if (side=="left") Control("Next Zone").onClick.Invoke();
+                Control("Next Zone").onClick.Invoke();
+                Assert.AreEqual("nose",driver.Character.ActiveZoneId);
+                driver.Input.Router.SelectTool(ToolKind.Loop,driver.Now);
+                Assert.AreEqual(ToolKind.Loop,driver.Input.Router.SelectedTool);
+                ToJaw();
+                Assert.AreEqual(1,driver.Current.Score);
+                Assert.AreEqual(1,signals);
+                var current = driver.Current;
+                var smaller = driver.AppliedSettings;
+                smaller.Size = 0;
+                Assert.IsFalse(driver.TryStart(smaller,out var refused),"Insufficient vacuum clearance");
+                StringAssert.Contains("mount",refused.Reason);
+                Assert.AreSame(current,driver.Current);
+            }
+            finally { diagnostics.enabled = false; }
+        }
+
         void Play(RouteStep step,string zone,bool hold = false)
         {
             Assert.IsTrue(loop.SelectZone(zone));
+            PlayCurrentZone(step,hold);
+        }
+
+        void PlayCurrentZone(RouteStep step,bool hold = false,int fps = 0)
+        {
             var camera = loop.Camera;
             var frame = step.Frame;
             camera.transform.SetPositionAndRotation(frame.View.inverse.GetColumn(3),
@@ -133,9 +231,12 @@ namespace Blackheads.Tests
             double start = driver.Now;
             router.SetMode(GestureMode.Tool,start);
             router.SelectTool((ToolKind)((int)step.Tool-1),start);
+            int tick = 1;
             foreach (var group in step.Samples.GroupBy(t=>t.At))
             {
                 if (hold && group.Any(t=>t.Phase == Phase.Ended)) break;
+                while (fps>0 && (double)tick/fps < group.Key)
+                    driver.AdvanceTo(start+(double)tick++/fps);
                 foreach (var touch in group)
                     router.Handle(touch.Id,touch.Phase,touch.Px,start+touch.At);
                 driver.AdvanceTo(start+group.Key);

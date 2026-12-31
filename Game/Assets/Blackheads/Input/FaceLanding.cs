@@ -12,34 +12,41 @@ namespace Blackheads.Gestures
     {
         static V3 Numeric(Vector3 p) => new(p.x,p.y,p.z);
 
-        // V1 uses a direct stroke on a straight, attached 01. Match the fully
-        // released axis of PoreMotion.RetainedTip and F4's tray lane limits.
+        // PoreMotion.RetainedTip(Vector3.zero, shape, 1) in the site's local frame.
+        static Vector3 ReleasedAxis(Shape shape)
+        {
+            var depth = (float)shape.DepthMeters;
+            var scale = (float)shape.MouthDiameterMeters/(2*.00045f);
+            return new Vector3(-depth*.31f,-.001f*.31f*scale,depth);
+        }
+
         internal static Mount? Tray(LoopSession session,FaceExamples face,PartKey key)
         {
             if (!session.TryRead(key,out var part) || !part.Linked || part.Kind!=1) return null;
             var shape = session.ShapeFor(key.Id);
-            var depth = (float)shape.DepthMeters;
-            var width = (float)shape.MouthDiameterMeters;
-            var axis = new Vector3(-depth*.31f,-.001f*.31f*(width/(2*.00045f)),depth);
+            var axis = ReleasedAxis(shape);
             var height = face.Data(1).heightM*(shape.DepthMeters/face.Original(1).DepthMeters);
             if (shape.MouthDiameterMeters is <=0 or >.00082 || axis.magnitude+height > .00232) return null;
             var q = Quaternion.AngleAxis(90,Vector3.up)*Quaternion.FromToRotation(axis,Vector3.down);
             return new Mount(key,0,new V3(0,.00086f,.22f*.001f),new System.Numerics.Quaternion(q.x,q.y,q.z,q.w));
         }
 
-        // A V1 vacuum stroke begins on an unbent 09. F5 needs room for
-        // the complete filament, including the tip on its way into the bore.
+        // Mirror VacuumView.Carrier for a fresh stroke. The envelope includes
+        // the tilted 01 tip or the full length of a straight 09 filament.
         internal static Mount? Tank(LoopSession session,FaceExamples face,Placement[] active,PartKey key)
         {
-            if (!session.TryRead(key,out var part) || !part.Linked || part.Kind!=9 ||
-                part.Bend.LengthSquared()!=0 || face.Data(9).exitM is <=0 or >.0022 ||
-                Array.Find(active,s=>s.Id==key.Id).RadiusM < .0021f) return null;
+            if (!session.TryRead(key,out var part) || !part.Linked || part.Kind is not (1 or 9) ||
+                part.Bend.LengthSquared()!=0 || face.Data(part.Kind).exitM is <=0 or >.0022) return null;
+            var site = Array.Find(active,s=>s.Id==key.Id);
+            if (site == null || site.RadiusM < (part.Kind==1 ? .0013f : .0021f)) return null;
             int used = 0;
             foreach (var m in session.Current.Mounts)
                 if (session.TryRead(m.Key,out var prior) && prior.Owner==Owner.Reservoir && prior.CarrierId==0)
                     used++;
             if (used>=27) return null;
-            return new Mount(key,0,new V3(0,0,.0001f),System.Numerics.Quaternion.Identity);
+            var q = part.Kind==1 ? Quaternion.FromToRotation(ReleasedAxis(site.Shape),Vector3.forward)
+                : Quaternion.identity;
+            return new Mount(key,0,new V3(0,0,.0001f),new System.Numerics.Quaternion(q.x,q.y,q.z,q.w));
         }
 
         static Vector2[] Contour(FaceExamples face, Placement site)

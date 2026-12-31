@@ -23,14 +23,13 @@ namespace Blackheads.Gestures
             public string gitSha = "";
         }
 
-        private sealed class Minute
+        private sealed class Window
         {
             private readonly List<double> intervals = new(3600);
             private int slow, cpuCount, gpuCount;
             private double total, cpu, gpu;
 
             private int overBudget;
-            public string OverBudget => intervals.Count==0 ? "NA" : overBudget.ToString(CultureInfo.InvariantCulture);
 
             public void Add(double ms, bool over, bool isLong, double cpuMs, double gpuMs)
             {
@@ -42,14 +41,15 @@ namespace Blackheads.Gestures
                 if (gpuMs > 0 && double.IsFinite(gpuMs)) { gpu += gpuMs; gpuCount++; }
             }
 
-            public string Values()
+            public string Row(string name, string shared)
             {
                 int n = intervals.Count;
-                if (n == 0) return "0,NA,NA,NA,NA,NA,NA";
+                if (n == 0) return name + ",0,NA,NA,NA,NA,NA,NA" + shared + ",NA,NA,NA";
                 intervals.Sort();
-                double p95 = intervals[(int)Math.Ceiling(n * .95) - 1];
-                return FormattableString.Invariant($"{n},{1000 * n / total:F3},{p95:F3},{slow},{intervals[n - 1]:F3},") +
-                    Average(cpu, cpuCount) + "," + Average(gpu, gpuCount);
+                double Rank(double fraction) => intervals[(int)Math.Ceiling(n * fraction) - 1];
+                return FormattableString.Invariant($"{name},{n},{1000 * n / total:F3},{Rank(.95):F3},{slow},{intervals[n-1]:F3},") +
+                    Average(cpu, cpuCount) + "," + Average(gpu, gpuCount) + shared +
+                    FormattableString.Invariant($",{Rank(.50):F3},{Rank(.99):F3},{overBudget}");
             }
 
             private static string Average(double sum, int count) =>
@@ -66,11 +66,17 @@ namespace Blackheads.Gestures
                 (Name,Zone,Tool,Phase)=(name,zone,tool,phase);
         }
 
-        private readonly List<(int frame,long elapsed,long duration,Marker marker,double cpu,double gpu)> slow = new();
+        // The short run needs a complete timeline even when every frame is fast.
+        // The long run retains only exceptions outside the two summary windows.
+        private readonly List<(int frame,long elapsed,long duration,Marker marker,double cpu,double gpu)> trace = new();
+        private string layout;
         private Marker previousMarker;
         private int frame;
         private long LongLimit => 3*Second/(2*targetFps);
-        private readonly Minute first = new(), last = new();
+        private long Budget => (Second+targetFps-1)/targetFps;
+        private const int Warmup = 90, Samples = 240;
+        private readonly bool shortWindow;
+        private readonly Window first = new(), last = new();
         private readonly FrameTiming[] timing = new FrameTiming[1];
         private readonly int previousFps, targetFps;
         private readonly string metadata;
@@ -81,21 +87,28 @@ namespace Blackheads.Gestures
         private bool stopped;
         public string FilePath { get; }
         public string IntervalsPath { get; }
+        public string FramesPath { get; }
 
-        public static PerformanceRun Start(LoopSession session, string config, string directory)
+        public static PerformanceRun Start(LoopSession session, string config, string directory, bool shortWindow = false)
         {
             if (string.IsNullOrEmpty(config)) return null;
             var settings = JsonUtility.FromJson<Settings>(config);
             if (settings.targetFps != 30 && settings.targetFps != 60) return null;
-            return new PerformanceRun(session, settings, directory);
+            return new PerformanceRun(session, settings, directory, shortWindow);
         }
 
-        private PerformanceRun(LoopSession session, Settings settings, string directory)
+        private PerformanceRun(LoopSession session, Settings settings, string directory, bool shortWindow)
         {
             this.session = session;
+            this.shortWindow = shortWindow;
             string id = $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.csv";
-            FilePath = Path.Combine(directory, $"performance-{id}");
+            FilePath = Path.Combine(directory, (shortWindow ? "window-" : "performance-") + id);
             IntervalsPath = Path.Combine(directory, $"intervals-{id}");
+            if (shortWindow)
+            {
+                FramesPath = Path.Combine(directory, $"frames-{id}");
+                trace.Capacity = Samples;
+            }
             targetFps = settings.targetFps;
             var quality = QualitySettings.names[QualitySettings.GetQualityLevel()];
             metadata = string.Join(",", string.IsNullOrEmpty(settings.gitSha) ? "NA" : settings.gitSha,
@@ -121,6 +134,7 @@ namespace Blackheads.Gestures
                 }
             }
             var driver=router.Driver;
+            if (start < 0 && driver) layout = driver.Prepared?.CaseId;
             var pose=driver ? driver.LastPose : null;
             bool camera=router.Mode==GestureMode.Camera;
             bool contact=!camera && pose is { Valid:true } && pose.Value.Tool==ToolDriver.Code(router.SelectedTool);
@@ -146,32 +160,45 @@ namespace Blackheads.Gestures
                 return;
             }
             if (timestamp <= previous) return;
+            // Count complete intervals. The boundary sample ends the warmup and
+            // supplies the start marker and memory baseline of the first measurement.
+            if (shortWindow && frame < Warmup)
+            {
+                frame++;
+                initial = peak = bytes;
+                previous = timestamp;
+                previousMarker = marker;
+                return;
+            }
             // Assign each whole frame once, according to its start time.
             long elapsed = previous - start;
-            Minute window = elapsed < 60 * Second ? first : elapsed >= 540 * Second ? last : null;
+            Window window = shortWindow || elapsed < 60 * Second ? first : elapsed >= 540 * Second ? last : null;
             long duration = timestamp - previous;
             // An ideal 1/30 or 1/60 alternates between two adjacent integer
             // nanosecond durations. Accept both representations of the limit.
-            bool over = duration > (Second+targetFps-1)/targetFps;
+            bool over = duration > Budget;
             window?.Add(duration/1_000_000d, over, duration>LongLimit, cpuMs, gpuMs);
-            if (over) slow.Add((frame,elapsed,duration,previousMarker,cpuMs,gpuMs));
+            if (over || shortWindow) trace.Add((frame,elapsed,duration,previousMarker,cpuMs,gpuMs));
             frame++;
             previousMarker = marker;
             previous = timestamp;
-            if (timestamp - start < 600 * Second) return;
+            if (shortWindow ? frame < Warmup + Samples : timestamp - start < 600 * Second) return;
 
             Stop();
             string seed = session.LayoutSeed?.ToString(CultureInfo.InvariantCulture) ?? "NA";
             string shared = $",{Bytes(initial)},{Bytes(peak)},{Bytes(bytes)},{targetFps},{session.InitialCount}," +
-                $"{seed},{session.Score},{session.CollectedCount},{metadata}";
+                $"{seed},{session.Score},{session.CollectedCount},{metadata}," +
+                $"{session.Current.Run},{session.Current.Parts.Count},{Quote(layout)},{(shortWindow ? Warmup : 0)}";
             const string header = "minute,frames,avg_fps,p95_ms,long_frames,max_ms,cpu_avg_ms,gpu_avg_ms," +
                 "unity_start_bytes,unity_peak_bytes,unity_end_bytes,target_fps,targets,seed,detached,collected," +
-                "git_sha,version,device,os,resolution,quality,scene,over_budget";
+                "git_sha,version,device,os,resolution,quality,scene,run,parts,layout,warmup_frames,p50_ms,p99_ms,over_budget";
             try
             {
                 File.WriteAllLines(IntervalsPath,Intervals());
-                File.WriteAllLines(FilePath, new[] { header, "first," + first.Values() + shared + "," + first.OverBudget,
-                    "last," + last.Values() + shared + "," + last.OverBudget });
+                if (shortWindow) File.WriteAllLines(FramesPath,Intervals(includeFast:true));
+                File.WriteAllLines(FilePath, shortWindow
+                    ? new[] { header, first.Row("sample",shared) }
+                    : new[] { header, first.Row("first",shared), last.Row("last",shared) });
                 Debug.Log("[Performance] " + FilePath);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
@@ -180,16 +207,17 @@ namespace Blackheads.Gestures
             }
         }
 
-        IEnumerable<string> Intervals()
+        IEnumerable<string> Intervals(bool includeFast=false)
         {
             yield return "run,target_fps,frame,start_ns,duration_ns,over_budget,long_frame,marker,zone,tool,phase,cpu_latest_ms,gpu_latest_ms";
             string Metric(double value) => value>0 && double.IsFinite(value) ?
                 value.ToString("R",CultureInfo.InvariantCulture) : "NA";
-            foreach(var item in slow)
+            foreach(var item in trace)
             {
+                if (!includeFast && item.duration<=Budget) continue;
                 var m=item.marker;
                 yield return FormattableString.Invariant(
-                    $"{session.Current.Run},{targetFps},{item.frame},{item.elapsed},{item.duration},1,{(item.duration>LongLimit ? 1 : 0)},") +
+                    $"{session.Current.Run},{targetFps},{item.frame},{item.elapsed},{item.duration},{(item.duration>Budget ? 1 : 0)},{(item.duration>LongLimit ? 1 : 0)},") +
                     string.Join(",",Quote(m.Name),Quote(m.Zone),m.Tool?.ToString() ?? "NA",m.Phase?.ToString() ?? "NA",
                         Metric(item.cpu),Metric(item.gpu));
             }

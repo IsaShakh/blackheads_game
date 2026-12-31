@@ -654,6 +654,32 @@ namespace Blackheads.Tests
             finally { if (copy) Object.DestroyImmediate(copy); }
         }
 
+        [TestCase("01")]
+        [TestCase("stress")]
+        public void MissingFaceControlRefusesWithoutReplacingTheRun(string name)
+        {
+            var before = driver.Character;
+            var copy = Object.Instantiate(profile);
+            var source = AssetDatabase.LoadAssetAtPath<TextAsset>(Root+"Tools/Bindings.json");
+            var changed = new TextAsset(System.Text.RegularExpressions.Regex.Replace(
+                source.text,"\"id\"\\s*:\\s*25\\b","\"id\": 125"));
+            try
+            {
+                using var serialized = new SerializedObject(copy);
+                serialized.FindProperty("bindings").objectReferenceValue = changed;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                var result = new ExampleLayouts(driver,copy,export).Open(name);
+                Assert.IsFalse(result.Valid);
+                StringAssert.Contains("control 25",result.Reason);
+                Assert.AreSame(before,driver.Character);
+            }
+            finally
+            {
+                Object.DestroyImmediate(copy);
+                Object.DestroyImmediate(changed);
+            }
+        }
+
         [Test]
         public void SameMeshReferenceWithChangedUvsInvalidatesTheProof()
         {

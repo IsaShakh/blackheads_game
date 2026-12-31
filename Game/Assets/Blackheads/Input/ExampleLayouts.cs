@@ -178,6 +178,10 @@ namespace Blackheads.Gestures
             }
         }
 
+        static Target Control(Dictionary<int,Target> controls,int id) =>
+            controls.TryGetValue(id,out var target) ? target :
+                throw new InvalidDataException($"missing Face02 control {id}");
+
         void Stress(ToolDriver driver, SurfacePackage support, Dictionary<int,Target> controls,
             Action<Target,int> add)
         {
@@ -205,7 +209,7 @@ namespace Blackheads.Gestures
                     foreach (int control in example.controls)
                     {
                         if (accepted.Count == example.count) break;
-                        var center = controls[control];
+                        var center = Control(controls,control);
                         var axis = center.Normal;
                         var right = Vector3.Cross(axis,Vector3.up).normalized;
                         var pos = center.Position + (.00245f/Mathf.Sqrt(2))*
@@ -286,7 +290,7 @@ namespace Blackheads.Gestures
                 Target p;
                 if (spec.control!=0)
                 {
-                    p = controls[spec.control];
+                    p = Control(controls,spec.control);
                     var right = Vector3.Cross(p.Normal,Vector3.up).normalized;
                     var shift = spec.offset*right+spec.across*Vector3.Cross(p.Normal,right);
                     if (shift!=Vector3.zero && !LoopSupport.Project(rest,support.Geometry,

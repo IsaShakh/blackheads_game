@@ -205,6 +205,35 @@ namespace Blackheads.Tests
             Assert.Greater(Mathf.Abs(System.Numerics.Quaternion.Dot(expected.Rotation,actual.Rotation)),.999999f);
         }
 
+        [Test]
+        public void TrialTissueMountKeepsPositiveSheetYAboveCenter()
+        {
+            var candidate = Start("collect");
+            var state = candidate.Probe.Forward;
+            var part = state.Parts.Single();
+            var mount = new Mount(part.Key,part.CarrierId,new System.Numerics.Vector3(0,.001f,0),
+                System.Numerics.Quaternion.Identity);
+            var camera = new GameObject("Tissue trial").AddComponent<Camera>();
+            try
+            {
+                camera.enabled = false;
+                camera.nearClipPlane = .001f;
+                Assert.IsTrue(driver.FaceScene.TryCreateGeometry(driver.Rest,loop.ShapesExport,
+                    candidate.Sites.ToArray(),candidate.Settings,camera,out var trial,out _,out var reason),reason);
+                using (trial)
+                {
+                    trial.Observe(new ToolPose(candidate.Run,state.At,ToolCode.Tissue,part.Key,Vector3.zero,
+                        Vector3.back,Vector3.right,null,null,0,part.CarrierId,true));
+                    var method = trial.GetType().GetMethod("MountedPose",BindingFlags.NonPublic | BindingFlags.Instance);
+                    var pose = (Pose)method.Invoke(trial,new object[] { part,mount });
+                    Assert.Less(Vector3.Distance(Vector3.up*.001f,pose.position),1e-7f);
+                    Assert.Less(Vector3.Distance(Vector3.back,pose.rotation*Vector3.forward),1e-6f);
+                    Assert.Less(Vector3.Distance(Vector3.right,pose.rotation*Vector3.right),1e-6f);
+                }
+            }
+            finally { Object.DestroyImmediate(camera.gameObject); }
+        }
+
         [TestCase("missing-beta",4)]
         [TestCase("one-unreachable",7)]
         [TestCase("no-finger-support",4)]

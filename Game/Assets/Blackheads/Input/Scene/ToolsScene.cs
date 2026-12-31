@@ -119,7 +119,8 @@ namespace Blackheads.Gestures
                 {
                     var q = Quaternion.LookRotation(p.Normal,Vector3.Cross(p.Normal,p.Tangent));
                     var r = mount.Rotation;
-                    return new Pose(p.Center+q*new Vector3(mount.LocalM.X,mount.LocalM.Y,mount.LocalM.Z),
+                    // Sheet +Y is Cross(tangent,normal), opposite the rotation frame's up.
+                    return new Pose(p.Center+q*new Vector3(mount.LocalM.X,-mount.LocalM.Y,mount.LocalM.Z),
                         q*new Quaternion(r.X,r.Y,r.Z,r.W));
                 }
                 return null;

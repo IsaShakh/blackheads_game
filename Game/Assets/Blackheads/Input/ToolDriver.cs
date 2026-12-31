@@ -42,7 +42,20 @@ namespace Blackheads.Gestures
         public Func<PartState, Shape, Vector3, BladeSection> BladeProfile { get; set; }
         public Func<PartKey, Mount?> BladeCarrier { get; set; }
         // F9 can veto a candidate if a moving body, grip or the rendered tip hides the apex.
-        public Func<ToolPose, bool> NeedleClear { get; set; }
+        Func<ToolPose, bool> needleClear;
+        public Func<ToolPose, bool> NeedleClear
+        {
+            get => needleClear;
+            set
+            {
+                needleClear = value;
+                // ConnectTools installs the needle last, also on a same-frame
+                // reconnect. Do not adopt a later override as part of the proof.
+                if (value != null && boundScene == null && input && !input.ReplayOverlay &&
+                    BladeCarrier != null && TissueCarrier != null && Vacuum?.Carrier != null && FaceScene != null)
+                    boundScene = SceneHandlers();
+            }
+        }
         TissueRustle rustle;
         float tissueTravel, tissueSeconds;
         Vector2 offset;
@@ -79,15 +92,6 @@ namespace Blackheads.Gestures
         internal bool SceneChanged => customHandlers || Strip?.Contact!=null || Strip?.Profile!=null ||
             !Equals(boundScene,SceneHandlers());
 
-        // LoopView finishes wiring the tools after Bind, in OnEnable. Capture
-        // those exact callbacks before the first player request, also on rebind.
-        void Start() => RememberScene();
-
-        void RememberScene()
-        {
-            if (boundScene == null && NeedleClear != null && FaceScene != null)
-                boundScene = SceneHandlers();
-        }
         internal (bool Fixed,Vector2 Offset,float Gain) Correction =>
             fixedCorrection ? (true,offset,gain) : (false,Vector2.zero,1f);
         internal bool HasSceneGeometry => customHandlers || Strip?.Contact!=null || Strip?.Profile!=null ||
@@ -222,7 +226,6 @@ namespace Blackheads.Gestures
                         return false;
                     }
                     result = new Validation(Array.Empty<Route>());
-                    RememberScene();
                 }
                 else
                 {
@@ -252,7 +255,8 @@ namespace Blackheads.Gestures
                 !isActiveAndEnabled || !input || !input.isActiveAndEnabled || input.Router != router ||
                 router.Driver != this || !rest || rest != restSurface || !rest.enabled || !rest.sharedMesh ||
                 advancing || disconnecting || unbindRequested || loop.IsPublishing || SceneChanged ||
-                candidate.Probe.Scene == null || candidate.Probe.Scene != FaceScene) return false;
+                !Correction.Equals(candidate.Correction) || candidate.Probe.Scene == null ||
+                candidate.Probe.Scene != FaceScene) return false;
             var next = candidate.Session;
             return next != character && next.Prepared == candidate && next.Router == router &&
                 next.Loop.Current.Run == candidate.Run && next.Loop.LayoutSeed == candidate.Seed &&
@@ -283,7 +287,6 @@ namespace Blackheads.Gestures
                     Current.Run != candidate.Run || FaceScene != scene ||
                     input.GetComponentInChildren<LoopDiagnostics>(true)?.Session != loop)
                     throw new InvalidOperationException("Face02 did not bind the prepared session.");
-                boundScene = SceneHandlers();
                 return true;
             }
             catch (InvalidOperationException e) when (character == previous && input && input.Router.Driver == this)
@@ -492,7 +495,6 @@ namespace Blackheads.Gestures
         void LateUpdate()
         {
             if (!input) return;
-            RememberScene();
             if (deferredRestart != null)
             {
                 var previous = deferredRestart;

@@ -18,6 +18,7 @@ namespace Blackheads.Gestures
         public readonly ScrapeLimits Limits;
         public readonly float GapM;
         public readonly FaceRouteProbe Probe;
+        public (bool Fixed,Vector2 Offset,float Gain) Correction => Probe.Correction;
         public readonly string CaseId, ShapesHash;
         public readonly int Seed;
         public readonly long Run;

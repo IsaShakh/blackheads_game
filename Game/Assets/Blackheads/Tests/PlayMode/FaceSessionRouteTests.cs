@@ -133,13 +133,67 @@ namespace Blackheads.Tests
             double start = driver.Now;
             router.SetMode(GestureMode.Tool,start);
             router.SelectTool((ToolKind)((int)step.Tool-1),start);
-            foreach (var touch in step.Samples)
+            foreach (var group in step.Samples.GroupBy(t=>t.At))
             {
-                if (hold && touch.Phase == Phase.Ended) break;
-                router.Handle(touch.Id,touch.Phase,touch.Px,start+touch.At);
-                driver.AdvanceTo(start+touch.At);
+                if (hold && group.Any(t=>t.Phase == Phase.Ended)) break;
+                foreach (var touch in group)
+                    router.Handle(touch.Id,touch.Phase,touch.Px,start+touch.At);
+                driver.AdvanceTo(start+group.Key);
             }
             driver.AdvanceTo(start+step.Seconds+(hold ? 0 : .35));
+        }
+
+        [TestCase("mixed")]
+        [TestCase("08-both")]
+        public void LiveRunEndsOnlyAfterTheLastLink(string name)
+        {
+            var candidate = Start(name);
+            int score = 0;
+            foreach (var route in candidate.Proofs)
+            {
+                var site = candidate.Sites.Single(s=>s.Id==route.Id);
+                var neighbours = driver.Current.Parts.Where(p=>p.Key.Id!=site.Id).ToArray();
+                for (int i=0;i<route.Steps.Count;i++)
+                {
+                    var step = route.Steps[i];
+                    Play(step,site.Zone);
+                    var now = driver.Current;
+                    var part = now.Parts.Single(p=>p.Key.Id==site.Id && p.Key.Part==step.Part);
+                    if (step.Tool==ToolCode.VidalNeedle)
+                    {
+                        Assert.IsTrue(part.AccessB,driver.LastRejection);
+                        Assert.IsTrue(part.Linked);
+                    }
+                    else Assert.AreEqual(Owner.Landed,part.Owner,driver.LastRejection);
+                    if (i==route.Steps.Count-1) score++;
+                    Assert.AreEqual((score,2-score),(now.Score,now.RemainingCount));
+                    Assert.AreEqual(score==2,loop.Character.IsComplete);
+                    CollectionAssert.AreEqual(neighbours,now.Parts.Where(s=>s.Key.Id!=site.Id));
+                    Assert.AreSame(now,loop.Session.Current);
+                }
+            }
+            Assert.AreEqual(name=="mixed" ? 2 : 3,driver.Current.Landings.Count);
+            Assert.AreEqual(1,signals);
+        }
+
+        [TestCase("missing-beta",4)]
+        [TestCase("one-unreachable",7)]
+        [TestCase("no-finger-support",4)]
+        [TestCase("09-no-reserve",4)]
+        public void ImpossibleSceneCannotDropARequiredId(string name,int failedId)
+        {
+            var initial = driver.Current;
+            var denied = examples.Open(name);
+            Assert.IsFalse(denied.Valid);
+            Assert.AreEqual(failedId,denied.Id,denied.Reason);
+            Assert.IsNotEmpty(denied.Reason);
+            if (name=="missing-beta") StringAssert.Contains("Tweezers/1: landing",denied.Reason);
+            if (name is "no-finger-support" or "one-unreachable")
+                StringAssert.Contains("Fingers/0: support",denied.Reason);
+            Assert.AreSame(initial,loop.Session.Current);
+            Assert.AreSame(initial,driver.Current);
+            Assert.Zero(signals);
+            TestContext.WriteLine($"{name} #{denied.Id}: {denied.Reason}");
         }
 
         [TestCase("direct-blade",Owner.Tray)]
@@ -155,7 +209,15 @@ namespace Blackheads.Tests
             Assert.AreEqual(name=="02",snapshot.Parts.Single().AccessB);
             Assert.AreEqual(owner == Owner.Target ? 0 : 1,snapshot.Score);
             if (owner == Owner.Landed) Assert.AreEqual(1,snapshot.Landings.Count);
-            if (owner is Owner.Tray or Owner.Reservoir) Assert.AreEqual(1,snapshot.Mounts.Count);
+            if (owner is Owner.Tray or Owner.Reservoir)
+            {
+                var placed = snapshot.Mounts.Single();
+                var expected = before.Probe.Forward.Mounts.Single();
+                Assert.AreEqual(expected.LocalM,placed.LocalM);
+                Assert.AreEqual(expected.Rotation,placed.Rotation);
+                Assert.AreEqual(expected.CarrierId,placed.CarrierId);
+                Assert.AreEqual(expected.Slot,placed.Slot);
+            }
             var matrix = loop.Camera.worldToCameraMatrix;
             var materials = loop.GetComponentsInChildren<MeshRenderer>().Select(r=>r.sharedMaterial).ToArray();
             var failed = examples.Open("miss");
@@ -194,6 +256,46 @@ namespace Blackheads.Tests
             Assert.IsFalse(end.Parts.Any(p=>p.Owner==Owner.Jaws));
             Assert.Zero(end.Score);
             Assert.AreEqual(1,end.SplitAfter.Count);
+        }
+
+        [Test]
+        public void ExplicitCorrectionSurvivesSceneCommit()
+        {
+            var offset = new Vector2(5,6);
+            driver.SetCorrection(offset,.95f);
+            driver.SettingsApplied += _=>Assert.AreEqual((true,offset,.95f),driver.Correction);
+            var first = Start("01");
+            Assert.IsTrue(first.Probe.Replay(first.Proofs.Single(),out _));
+            loop.RestartSession();
+            Assert.AreEqual(2,signals);
+            Assert.IsTrue(driver.Prepared.Probe.Replay(driver.Prepared.Proofs.Single(),out _));
+        }
+
+        [Test]
+        public void ReconnectedSceneCanReplayWithoutWaitingAFrame()
+        {
+            var first = Start("02");
+            loop.enabled = false;
+            loop.enabled = true;
+            Assert.AreSame(first.Session,driver.Character);
+            Assert.IsTrue(first.Probe.Replay(first.Proofs.Single(),out _));
+            Assert.IsTrue(driver.TryStart(first.Settings,out var result),result.Reason);
+            Assert.AreEqual(2,signals);
+        }
+
+        [UnityTest]
+        public IEnumerator ReconnectNeverAdoptsAReplacementNeedle()
+        {
+            var first = Start("02");
+            loop.enabled = false;
+            loop.enabled = true;
+            driver.NeedleClear = _=>false;
+            yield return null;
+            yield return null;
+            Assert.IsFalse(first.Probe.Replay(first.Proofs.Single(),out _));
+            Assert.IsFalse(driver.TryStart(first.Settings,out _));
+            Assert.AreSame(first.Session,driver.Character);
+            Assert.AreEqual(1,signals);
         }
 
         [Test]

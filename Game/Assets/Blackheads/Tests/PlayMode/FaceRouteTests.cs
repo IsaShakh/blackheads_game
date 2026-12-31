@@ -132,6 +132,7 @@ namespace Blackheads.Tests
         [TestCase("missing-beta",4)]
         [TestCase("no-finger-support",4)]
         [TestCase("deep-blade",4)]
+        [TestCase("09-no-reserve",4)]
         [TestCase("hard-blade",4)]
         [TestCase("only-needle",4)]
         [TestCase("miss",4)]

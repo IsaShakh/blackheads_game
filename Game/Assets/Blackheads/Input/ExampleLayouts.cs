@@ -94,7 +94,7 @@ namespace Blackheads.Gestures
         [Serializable] internal sealed class Row
         {
             public float radiusM, landingRadiusM;
-            public double visibleM;
+            public double visibleM, heightM, exitM;
             public Vector3[] landing;
             public Grip[] grips;
         }

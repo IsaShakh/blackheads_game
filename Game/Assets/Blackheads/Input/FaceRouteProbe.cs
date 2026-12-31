@@ -19,7 +19,7 @@ namespace Blackheads.Gestures
         readonly Placement[] active, sites;
         readonly SessionTarget[] definitions;
         readonly SkinSettings settings;
-        readonly (bool Fixed,Vector2 Offset,float Gain) correction;
+        internal readonly (bool Fixed,Vector2 Offset,float Gain) Correction;
         readonly Dictionary<int,Route> accepted = new();
         internal readonly IFaceSessionScene Scene;
         public Snapshot Forward { get; private set; }
@@ -30,7 +30,7 @@ namespace Blackheads.Gestures
         {
             this.live = live;
             Scene = live.FaceScene;
-            correction = live.Correction;
+            Correction = live.Correction;
             rest = live.Rest;
             this.source = source;
             this.face = face;
@@ -55,7 +55,7 @@ namespace Blackheads.Gestures
             if (route==null || !live || live.Prepared?.Probe!=this || !SupportsView(live.Camera) || !live.Input ||
                 !rest || !rest.enabled || live.Rest!=rest || rest.sharedMesh!=source.Layout.RestMesh ||
                 Scene != live.FaceScene || (Scene == null ? live.HasSceneGeometry : live.SceneChanged) ||
-                !live.Correction.Equals(correction) || !face.AssetsMatch() ||
+                !live.Correction.Equals(Correction) || !face.AssetsMatch() ||
                 !accepted.TryGetValue(route.Id,out var original) || original!=route) return false;
             try
             {
@@ -79,6 +79,13 @@ namespace Blackheads.Gestures
             if (Array.Exists(active,p=>p.Kind is 7 or 8 or 10))
                 driver.Tweezers.UseGrips(face.Grips,k=>face.Data(k).landingRadiusM);
             if (face.Cloth!=null) driver.TissueCarrier = BindCloth;
+            if (driver.Input.ReplayOverlay)
+            {
+                // The two V1 pickup routes end on these carriers. Never allow
+                // the test driver's generic, unbounded identity mount.
+                driver.BladeCarrier = key=>FaceLanding.Tray(driver.Character.Loop,face,key);
+                driver.Vacuum.Carrier = key=>FaceLanding.Tank(driver.Character.Loop,face,active,key);
+            }
 
             bool BindCloth(PartKey key,Vector2 point,out Mount mount)
             {
@@ -265,7 +272,7 @@ namespace Blackheads.Gestures
                 session.AppliedSettings = probe.settings;
                 session.Loop.SoundEnabled = session.Loop.HapticsEnabled = false;
                 Driver.Bind(input,session,probe.rest,Camera,session.Layout.Support,support);
-                if (probe.correction.Fixed) Driver.SetCorrection(probe.correction.Offset,probe.correction.Gain);
+                if (probe.Correction.Fixed) Driver.SetCorrection(probe.Correction.Offset,probe.Correction.Gain);
                 input.Router.SetMode(GestureMode.Tool);
                 Driver.Posed += Record;
                 if (Geometry == null) Driver.BindGeometry(probe);

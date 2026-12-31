@@ -56,15 +56,24 @@ namespace Blackheads.Gestures
             if (!loop.TryPrepareSession(candidate.Session,candidate.Run,candidate.Profile,candidate.Sites,
                 candidate.Limits,candidate.GapM,CanBind,driver.RestartFromOriginalPool,
                 out var face,out failedId,out reason)) return false;
-            presentation = new Ready(face);
+            presentation = new Ready(face,loop,candidate);
             return true;
         }
 
         sealed class Ready : IPreparedPresentation
         {
             readonly PreparedFacePresentation face;
-            public Ready(PreparedFacePresentation face) => this.face = face;
-            public void Commit() => face.Commit();
+            readonly LoopView loop;
+            readonly (bool Fixed,Vector2 Offset,float Gain) correction;
+            public Ready(PreparedFacePresentation face,LoopView loop,PreparedSession candidate) =>
+                (this.face,this.loop,correction) = (face,loop,candidate.Correction);
+            public void Commit()
+            {
+                face.Commit();
+                // A direct ToolDriver calibration may be newer than the one
+                // remembered by LoopView. Keep the accepted input transform.
+                if (correction.Fixed) loop.SetCorrection(correction.Offset,correction.Gain);
+            }
             public void Dispose() => face.Dispose();
         }
 

@@ -22,6 +22,8 @@ namespace Blackheads.Tests
             var data=EpisodeIndex.Load();
             Assert.AreEqual(1,data.version);
             CollectionAssert.AreEqual(Cases,data.episodes.Select(c=>c.id));
+            CollectionAssert.AreEquivalent(Articles.Select(k=>"S"+k),data.sources
+                .Where(s=>s.regression=="EpisodeReplayTests.ArticleScenario").Select(s=>s.article));
             CollectionAssert.AreEqual(new[]{12,11,16,12,12,14,15,16},data.sources.GroupBy(s=>s.file).Select(g=>g.Count()));
             foreach (var group in data.sources.GroupBy(s=>s.file))
             {

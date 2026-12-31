@@ -20,11 +20,14 @@ def verify_sources(report, index):
     require(root.get("result") == "Passed", report)
     methods = set()
     cells = set()
+    articles_run = set()
     for test in root.iter("test-case"):
         require(test.get("result") == "Passed", test.get("fullname"))
         methods.add(test.get("classname").split(".")[-1] + "." + test.get("methodname"))
         if test.get("methodname") == "EverySkinCell":
             cells.add(test.get("name"))
+        if test.get("methodname") == "ArticleScenario":
+            articles_run.add(test.get("name"))
     require(cells == {f"EverySkinCell({i},{j})" for i in range(1,9) for j in range(1,13)}, "96 cells")
     articles = GAME.parent / "docs/technical/tools"
     seen = set()
@@ -37,6 +40,9 @@ def verify_sources(report, index):
             values = [s.strip() for s in rows[n-1].split("|")[1:-1]]
             require((spec["row"], spec["input"], spec["expected"]) == (n, values[0], " / ".join(values[1:])), key)
             require(spec["regression"] in methods, (key, spec["regression"]))
+            if spec["regression"] == "EpisodeReplayTests.ArticleScenario":
+                code = f"{file.name[:2]}-{n:02}"
+                require(spec["article"] == "S" + code and f'ArticleScenario("{code}")' in articles_run, key)
             seen.add(key)
         if len(rows) > len(specs):
             require([line.strip(" |") for line in rows[len(specs)+1:]] == specs[0]["timing"], file)
@@ -53,8 +59,9 @@ def streams(index):
         for j in range(1,13):
             yield f"T{i:02}-{j:02}", ("normal",)
             yield f"reverse-{j:02}-{i}", ("skip",)
-    for name in ("S01-09", "S01-10"):
-        yield name, ("normal",)
+    for spec in index["sources"]:
+        if "article" in spec:
+            yield spec["article"], ("normal",)
 
 
 def trace(path, name, rate, mode, sha, counts):

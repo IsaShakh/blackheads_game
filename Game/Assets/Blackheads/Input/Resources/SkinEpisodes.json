@@ -150,7 +150,8 @@
       "caseId": "R6",
       "input": "На Y = 8 мм провести 9 ↔ 10 и 19 ↔ 20 в обе стороны, затем удержать 10",
       "expected": "При проходе без задержки нет выхода. Кольцо село на щеке, у 10 лунка / +1 левой щеке, свободная пробка, один отклик. Повторить зеркально для 20",
-      "regression": "LoopContactTests.SparseDragDoesNotChargeStationaryTimeAcrossTheWholeStroke"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S01-07"
     },
     {
       "file": "01-loop.md",
@@ -158,7 +159,8 @@
       "caseId": "R10",
       "input": "В упоре второй палец, кнопка камеры, затем переход к инструменту при удерживаемом пальце",
       "expected": "След снимается, камера не принимает старый жест. Отпустить все пальцы / Исходная цель, 0, тихо",
-      "regression": "LoopContactTests.ExactCancellation"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S01-08"
     },
     {
       "file": "01-loop.md",
@@ -166,7 +168,8 @@
       "caseId": "R10",
       "input": "Начать на кнопке и съехать на нос. Отдельно коснуться пассивной диагностики во время нагрузки",
       "expected": "В первом случае нет кольца. Во втором контакт продолжается до штатного отпускания до T / Исходное устье, 0, тихо",
-      "regression": "EpisodeReplayTests.LoopButtonAndPassiveDiagnostics"
+      "regression": "EpisodeReplayTests.LoopButtonAndPassiveDiagnostics",
+      "article": "S01-09"
     },
     {
       "file": "01-loop.md",
@@ -174,7 +177,8 @@
       "caseId": "R1",
       "input": "Частичный выход, пауза, возврат со старым Moved, смена на пинцет",
       "expected": "Выступ остаётся без кольца. Новый захват допустим при видимом конце / Связь у ID, 0 до отрыва, тихо. При успешной передаче один отрыв и один отклик",
-      "regression": "EpisodeReplayTests.PausedLoopRequiresFreshJaws"
+      "regression": "EpisodeReplayTests.PausedLoopRequiresFreshJaws",
+      "article": "S01-10"
     },
     {
       "file": "01-loop.md",
@@ -190,7 +194,8 @@
       "caseId": "R8",
       "input": "09, f = 1 и s меньше 1, сменить зону и вернуться",
       "expected": "Сохранены толщина перемычки и изгиб, повторить до размыкания / До разрыва у цели и тихо, после одна свободная порция, одно очко и один отклик",
-      "regression": "LoopContactTests.SupportedMassExitsOnceAndNeverEntersTheRim"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S01-12"
     },
     {
       "file": "02-tissue.md",
@@ -230,7 +235,8 @@
       "caseId": "R3",
       "input": "У 05 ещё есть перемычка, рядом пустая 11 и предмет в резервуаре",
       "expected": "Краткая смена блика, капля связана, лунка и резервуар сохранены / Ни одной смены владельца, 0 сборов / При ведении шорох",
-      "regression": "TissuePartsTests.NoTransferWithoutValidBinding"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S02-05"
     },
     {
       "file": "02-tissue.md",
@@ -254,7 +260,8 @@
       "caseId": "R6",
       "input": "По одному свободному объекту у каждой пары 9 ↔ 10 и 19 ↔ 20 на Y = 8 мм, пройти от щеки и обратно",
       "expected": "Полотно следует обеим сторонам по отдельности, учитывать фактические опоры после посадки, обе лунки прежние / По одному сбору на каждую пересечённую опору. Владельцы зон исходные / Шорох, без повторного сигнала",
-      "regression": "TissuePartsTests.ActiveZoneDoesNotFilterARegistrationFromElsewhere"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S02-08"
     },
     {
       "file": "02-tissue.md",
@@ -262,7 +269,8 @@
       "caseId": "R10",
       "input": "Начать над UI, выйти на лицо. Затем активный мазок прервать вторым пальцем и сменить камеру",
       "expected": "В первом случае ткани нет, во втором снять тень, камера доступна после отпускания / До пересечения предмет лежит, 0 сборов / Тихо после отмены",
-      "regression": "TissuePartsTests.SameStampButtonPreservesMeasuredPrefix"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S02-09"
     },
     {
       "file": "02-tissue.md",
@@ -270,7 +278,8 @@
       "caseId": "R1",
       "input": "Подбор принят, пауза или смена на петлю в середине переноса, затем возврат",
       "expected": "Вернуть прежний кадр. При новом касании уже закреплённый предмет виден на ткани / Сбор 1, дубликата нет, старый жест не продолжается / Шорох прекращается",
-      "regression": "TissuePartsTests.ExitAfterConfirmedHoldCannotReopenClosedTime"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S02-10"
     },
     {
       "file": "02-tissue.md",
@@ -326,7 +335,8 @@
       "caseId": "R5a",
       "input": "На том же пути проверить для ID 4 по очереди глубокую, плотную и крупную пробку. Сначала покой, затем частичный ход без доступного выступа",
       "expected": "За гребнем прежний торец или прежний выступ. При повторе нет добавочного выхода / Связь с кожей сохранена, 0 очков и сборов / Только трение",
-      "regression": "BladePathTests.HookAfterEachSource"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S03-06"
     },
     {
       "file": "03-spatula.md",
@@ -358,7 +368,8 @@
       "caseId": "R8",
       "input": "На пути закрытый 02, связанный 08, фоновый 09 и след 12",
       "expected": "Допустимая поверхность отклоняется и возвращается. Связи и цвет прежние / Все у прежних опор, 0 новых очков и сборов / Только трение",
-      "regression": "BladePathTests.FullPressureNeverMovesAFlakeEvenAtTheSpeedBoundary"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S03-10"
     },
     {
       "file": "03-spatula.md",
@@ -366,7 +377,8 @@
       "caseId": "R8",
       "input": "Активная 09 остановлена при f = 1, s < 1. Продолжить после смены зоны",
       "expected": "Сначала видна перемычка, затем один мягкий фрагмент на лотке, в лунке слабое заполнение / При s = 1 одно очко и один сбор / При остановке тихо, при финале один акцент",
-      "regression": "BladePathTests.EndAndReturnKeepsTheNeck"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S03-11"
     },
     {
       "file": "03-spatula.md",
@@ -374,7 +386,8 @@
       "caseId": "R9",
       "input": "Активная 10, встречный ход, затем согласованный. Отмена до, на и после f = 1",
       "expected": "Сначала только наклон. При отмене до или в момент финала край связан. После него остаётся цельная поверхность / Первые два случая без зачёта, в третьем одна пластинка на лотке, одно очко и один сбор / При финале один акцент, без него только трение",
-      "regression": "BladePathTests.FlakeNeedsDirectionAndModerateSpeed"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S03-12"
     },
     {
       "file": "03-spatula.md",
@@ -390,7 +403,8 @@
       "caseId": "R10",
       "input": "Нажатие на UI, затем отдельный мазок прерван вторым пальцем или сменой камеры",
       "expected": "UI не создаёт кромку, при отмене она уходит, до отпускания нет нового пути / До первого пересечения 0, уже взятые остаются на лопатке / На UI тихо, при отмене трение прекращается",
-      "regression": "BladePathTests.SecondCrossingCancelled"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S03-14"
     },
     {
       "file": "03-spatula.md",
@@ -398,7 +412,8 @@
       "caseId": "R5",
       "input": "Сразу после первого успеха сменить на ткань, потерять фокус и вернуться",
       "expected": "На коже одна пустая лунка, на ткани пусто. При новом касании лопаткой виден прежний груз / 1 очко, 1 сбор, новых событий от старого пальца нет / Один исходный акцент, по возврате тихо",
-      "regression": "BladePathTests.HistoryGapDropsOnlyUncommittedCrossings"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S03-15"
     },
     {
       "file": "03-spatula.md",
@@ -406,7 +421,8 @@
       "caseId": "R11",
       "input": "Осталась последняя обязательная цель, обработчик завершения меняет режим",
       "expected": "Нет двойного полёта, лоток скрыт, лунка чистая / `OnSpatula` до обработчика, 0 осталось, одно завершение. Новый сеанс с пустым лотком / Один акцент, трение остановлено",
-      "regression": "BladePathTests.MissingMountDoesNotConsumeTheTarget"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S03-16"
     },
     {
       "file": "04-vacuum.md",
@@ -470,7 +486,8 @@
       "caseId": "R10",
       "input": "До порога нажать UI вторым пальцем, сменить режим, отпустить по очереди",
       "expected": "Кольцо снято, камера не прыгает, новая нагрузка только с нового жеста / Та же цель, 0/0 / Тишина с отмены",
-      "regression": "VacuumSelectionTests.ButtonOnEndedRetainsTheMeasuredPrefix"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S04-08"
     },
     {
       "file": "04-vacuum.md",
@@ -478,7 +495,8 @@
       "caseId": "R7",
       "input": "В середине хода пауза, возврат, выбор зоны, затем петля",
       "expected": "Видна прежняя часть, закончить петлёй с нового касания / До выхода кожа, затем `Loose`, +1/0, после подбора салфеткой ещё 0/1 / На паузе тишина. Один импульс петли, подбор без повтора",
-      "regression": "VacuumSelectionTests.LosingInputHistoryDoesNotChargeAnUnseenHold"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S04-09"
     },
     {
       "file": "04-vacuum.md",
@@ -502,7 +520,8 @@
       "caseId": "R7",
       "input": "Ранее собранная и ранее свободная пробки, повтор",
       "expected": "Нет нового выхода, прежние лунки / Резервуар и `Loose` без изменений, 0/0 / Возможен воздух, импульса нет",
-      "regression": "VacuumSelectionTests.EndAndBeginAllowsAnotherTargetAtTheSamePixel"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S04-12"
     },
     {
       "file": "05-tweezers.md",
@@ -518,7 +537,8 @@
       "caseId": "R7",
       "input": "Промах между двумя ID и закрытый 02 без B",
       "expected": "Зев открыт над кожей. Купол и оба тела на месте / 0, тихо",
-      "regression": "TweezersTests.FlatEndCannotStartItself"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S05-02"
     },
     {
       "file": "05-tweezers.md",
@@ -574,7 +594,8 @@
       "caseId": "R10",
       "input": "Кнопка, второй палец, переход в камеру, смена инструмента до отрыва",
       "expected": "Разрыв захвата без поворота камеры. Остаток у цели. Старый палец после возврата ничего не меняет / 0, тихо",
-      "regression": "TweezersTests.PauseAndFocusLossDoNotResumeGrip"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S05-09"
     },
     {
       "file": "05-tweezers.md",
@@ -632,7 +653,8 @@
       "caseId": "R8",
       "input": "Под листом 02 и фоновая 09",
       "expected": "После тени прежний купол и просвет, оборот пуст / Всё прежнее, 0/0 / Без акцента",
-      "regression": "StripTests.FilamentCannotLeaveOnTheBack"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S06-03"
     },
     {
       "file": "06-cleansing-strip.md",
@@ -712,7 +734,8 @@
       "caseId": "R4",
       "input": "Одна снята, другая частично вышла, третья ещё впереди. Выбрать вакуум",
       "expected": "Лист убран вместе с первой. У второй остался выступ, третья в покое / Первая на старом листе. При смене 0/0. Завершение второй вакуумом даёт резервуару +1/1 / Нет акцента смены, один за новый выход",
-      "regression": "StripTests.LastRowCancellationAndRegrip"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S06-13"
     },
     {
       "file": "06-cleansing-strip.md",
@@ -742,7 +765,8 @@
       "caseId": "R10",
       "input": "На чистой щеке поставить один палец, затем пару мимо цели",
       "expected": "Сначала наведение, затем складка без выступа. После отпускания ровная кожа / Нет предмета, 0, тихо",
-      "regression": "FingerPairTests.OnePointerCanOnlyAim"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S07-02"
     },
     {
       "file": "07-fingers.md",
@@ -750,7 +774,8 @@
       "caseId": "R3",
       "input": "На 04 с доступным зерном удерживать максимум",
       "expected": "Край и блик движутся, жёсткое зерно не выходит / Зерно у ID, 0, тихо",
-      "regression": "FingerPairTests.ABackgroundFilamentHasOnlyTheTwoSurfaceMarks"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S07-03"
     },
     {
       "file": "07-fingers.md",
@@ -782,7 +807,8 @@
       "caseId": "R6",
       "input": "На Y = 8 мм пройти 9 ↔ 10 и 19 ↔ 20 в обе стороны без сжатия. Сжать новую пару у 10, затем у 20",
       "expected": "Переход не даёт хода. На открытых участках по одной складке и одной остаточной лунке / При валидной опоре по +1 каждой щеке, две свободные пробки и два раздельных отклика",
-      "regression": "FingerPairTests.NoAutomaticTransferWhenShiftingOutOfTheWindow"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S07-07"
     },
     {
       "file": "07-fingers.md",
@@ -822,7 +848,8 @@
       "caseId": "R2",
       "input": "Прервать 03 на плече, сменить зону, вернуться, попробовать петлю",
       "expected": "Сохранить F и B, убрать лишь задержку непройденного плеча, у петли только прогиб / Масса у ID, 0, тихо. При завершении новой парой одно очко и один отклик",
-      "regression": "FingerPairTests.APartialMacroShoulderKeepsAccessAcrossZones"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S07-12"
     },
     {
       "file": "07-fingers.md",
@@ -830,7 +857,8 @@
       "caseId": "R3",
       "input": "05 при f = 1 и z < 1, пауза, возврат со старыми движениями",
       "expected": "Сохранилась шейка, нет автоматической потери связи. После двух новых касаний только достаточное сведение при `p* > p₀` до z = 1 завершает сужение / Одна свободная капля, одно очко и один отклик только после разрыва",
-      "regression": "FingerPairTests.NeckOrTailSurvivesARegrip"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S07-13"
     },
     {
       "file": "07-fingers.md",
@@ -846,7 +874,8 @@
       "caseId": "R11",
       "input": "Последняя 01 вышла, переключиться на салфетку до посадки. Повторить после посадки, затем вновь сжать вокруг лунки",
       "expected": "Пустое устье, видна одна пробка на ткани, повтор не создаёт тело / +1 и одно завершение, один звук и импульс, один сбор без повторного финала",
-      "regression": "FingerPairTests.SuccessfulReleaseImmediatelyClosesThePublishedPair"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S07-15"
     },
     {
       "file": "08-vidal-needle.md",
@@ -878,7 +907,8 @@
       "caseId": "R3",
       "input": "Фоновый 04 и уже доступное зерно 04, затем 05 с перемычкой",
       "expected": "Никакого разделения блика у неверной цели. Зерно и капля сохраняют текущую связь и владельца / 0, тихо",
-      "regression": "NeedleTests.OnlyClosedTargetsCanBeSelected"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S08-04"
     },
     {
       "file": "08-vidal-needle.md",
@@ -918,7 +948,8 @@
       "caseId": "R10",
       "input": "Касание кнопки с уходом на лицо, второй палец, смена режима или инструмента",
       "expected": "Отход без захвата, камера не получает старое движение, прежний B и владелец / 0, тихо",
-      "regression": "NeedleTests.ButtonInsideTheDomeBetweenRadialSamplesPreventsRelease"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S08-09"
     },
     {
       "file": "08-vidal-needle.md",
@@ -942,7 +973,8 @@
       "caseId": "R2",
       "input": "Предыдущий инструмент отпустил частичный 02 или уже отделённый предмет",
       "expected": "Поза остатка и x не изменены. Вышедшая часть остаётся у прежнего владельца либо проходит собственную регистрацию на коже / 0, тихо",
-      "regression": "NeedleTests.LossRequiresFreshBegan"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S08-12"
     },
     {
       "file": "08-vidal-needle.md",
@@ -974,7 +1006,8 @@
       "caseId": "R2",
       "input": "Довести выход до отделения и коснуться устья салфеткой",
       "expected": "Выходит одно тело. Видимая капля появляется позже и исчезает при контакте ткани / Одно завершение цели. Для капли нет отдельного сигнала",
-      "regression": "NeedleTests.LoopAfterAccessUsesAFreshContactOnTheSameId"
+      "regression": "EpisodeReplayTests.ArticleScenario",
+      "article": "S08-16"
     }
   ]
 }

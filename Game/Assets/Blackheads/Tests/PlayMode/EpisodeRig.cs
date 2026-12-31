@@ -22,7 +22,7 @@ namespace Blackheads.Tests
         [Serializable] internal class Spec { public string id, input, expected; }
         [Serializable] internal class Source
         {
-            public string file, caseId, input, expected, regression;
+            public string file, caseId, input, expected, regression, article;
             public int row;
             public string[] timing;
         }
@@ -331,7 +331,7 @@ namespace Blackheads.Tests
         bool skipped;
         double firstInput;
         protected double skipFrom;
-        void RenderPrefix(double at)
+        protected void RenderPrefix(double at)
         {
             Assert.GreaterOrEqual(at,now);
             while ((double)tick/fps < at-1e-10)

@@ -210,8 +210,11 @@ namespace Blackheads.Face
 
             // The tab travels 24 mm before release. Leave room for the
             // finger to keep pulling while one row waits at a target.
-            float Wide => Mathf.Max(CloseWidth,Mathf.Min(Mathf.Min(Zone is "chin" or "jaw" ? .046f : .028f,bounds.size.x),
-                (bounds.size.y+.018f)*camera.aspect));
+            float Wide => WideFor(Zone,camera.aspect);
+
+            float WideFor(string zone,float aspect) => Mathf.Max(CloseWidth,
+                Mathf.Min(Mathf.Min(zone is "chin" or "jaw" ? .046f : .028f,bounds.size.x),
+                    (bounds.size.y+.018f)*aspect));
 
             public bool Select(string id,bool initial=false)
             {
@@ -283,16 +286,58 @@ namespace Blackheads.Face
                 owner.UpdateCamera();
             }
 
+            static Vector2 Limit(Vector2 neutral,Vector2 requested)
+            {
+                requested = neutral+Vector2.ClampMagnitude(requested-neutral,39);
+                requested.y = Mathf.Clamp(requested.y,-50,50);
+                return requested;
+            }
+
+            bool FacesSkin(Vector3 p,Vector3 n,Quaternion rotation) =>
+                Vector3.Dot(rotation*Vector3.back,n) >= .7f && Visible(p,rotation);
+
+            // K7 must test exactly the angle and scale that its route records.
+            // Unlike a drag, an out-of-range request may not silently snap to a nearer pose.
+            internal bool TryAim(Camera view,SupportQuery query,string zone,NoseLayout.Target point,
+                float width,Vector2 delta)
+            {
+                if (!(width >= CloseWidth && width <= WideFor(zone,view.aspect)) ||
+                    !float.IsFinite(delta.sqrMagnitude) || delta.sqrMagnitude > 39*39 ||
+                    !zones.Exists(z => z.id == zone && (zone != "jaw" ||
+                        (z.center.Position.x < 0) == (point.Position.x < 0)))) return false;
+                var origin = Angles(point.Normal);
+                var angle = origin+delta;
+                if (Limit(origin,angle) != angle) return false;
+                var rotation = Quaternion.Euler(angle.y,angle.x,0);
+                if (!FacesSkin(point.Position,point.Normal,rotation)) return false;
+                var old = new Pose(view.transform.position,view.transform.rotation);
+                float fov = view.fieldOfView;
+                Place(view,point.Position,rotation);
+                float distance = Distance;
+                if (rest.Raycast(new Ray(view.transform.position,view.transform.forward),out var hit,view.farClipPlane))
+                    distance = hit.distance;
+                view.fieldOfView = Camera.FocalLengthToFieldOfView(distance,width/view.aspect);
+                var area = new Footprint(new Anchor(point.Triangle,point.Weights),new[]{new[]{point.Position}},.0002f);
+                // A fixed symmetric projection can ignore the FOV assignment.
+                // Require the requested scale in both axes before accepting the pose.
+                var projection = view.projectionMatrix;
+                float scale = 2*distance/width;
+                if (Mathf.Approximately(projection.m00,scale) &&
+                    Mathf.Approximately(projection.m11,scale*view.aspect) && query.Check(area,view).Valid) return true;
+                view.transform.SetPositionAndRotation(old.position,old.rotation);
+                view.fieldOfView = fov;
+                return false;
+            }
+
             public void Rotate(Vector2 delta)
             {
                 var requested = angles+new Vector2(-delta.x,delta.y)*(95/Mathf.Max(1f,camera.pixelWidth));
-                requested = neutral+Vector2.ClampMagnitude(requested-neutral,39);
-                requested.y = Mathf.Clamp(requested.y,-50,50);
+                requested = Limit(neutral,requested);
                 // Stop at the last visible angle instead of flipping onto the opposite slope.
                 for (int i=0;i<8;i++)
                 {
                     var q = Quaternion.Euler(requested.y,requested.x,0);
-                    if (Vector3.Dot(q*Vector3.back,normal) >= .7f && Visible(target,q))
+                    if (FacesSkin(target,normal,q))
                     {
                         angles = requested;
                         break;

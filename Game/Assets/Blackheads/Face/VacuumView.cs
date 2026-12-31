@@ -45,16 +45,34 @@ namespace Blackheads.Face
             }
         }
 
-        internal VacuumView(LoopView loop,Shader shader)
+        internal VacuumView(LoopView loop,Shader shader,LoopSession session)
         {
             this.loop = loop;
-            run = loop.Session.Current.Run;
-            read = loop.Session.Transitions.Count;
-            window = new Wall(loop,shader,Shell(false),3010,11);
-            bore = new Wall(loop,shader,Shell(true),3009,2);
-            handle = new Wall(loop,shader,Handle(),2000);
-            bore.Renderer.transform.SetParent(window.Renderer.transform,false);
-            handle.Renderer.transform.SetParent(window.Renderer.transform,false);
+            run = session.Current.Run;
+            read = session.Transitions.Count;
+            try
+            {
+                window = new Wall(loop,shader,Shell(false),3010,11);
+                bore = new Wall(loop,shader,Shell(true),3009,2);
+                handle = new Wall(loop,shader,Handle(),2000);
+                bore.Renderer.transform.SetParent(window.Renderer.transform,false);
+                handle.Renderer.transform.SetParent(window.Renderer.transform,false);
+            }
+            catch
+            {
+                Dispose();
+                throw;
+            }
+        }
+
+        internal bool CanActivate => !disposed && window.Intact && bore.Intact && handle.Intact;
+
+        internal void Activate()
+        {
+            window.Renderer.transform.SetParent(loop.transform,false);
+            bore.Renderer.gameObject.SetActive(true);
+            handle.Renderer.gameObject.SetActive(true);
+            window.Renderer.gameObject.SetActive(true);
         }
 
         void Show(bool visible)
@@ -311,16 +329,16 @@ namespace Blackheads.Face
         public void Dispose()
         {
             if (disposed) return;
-            Clear(run);
             disposed = true;
-            bore.Release();
-            handle.Release();
-            window.Release();
+            bore?.Release();
+            handle?.Release();
+            window?.Release();
         }
 
         sealed class Wall
         {
             const int Shoulder = 3;
+            readonly GameObject obj;
             readonly Mesh mesh;
             readonly Vector3[] vertices;
             readonly Vector2[] skirt;
@@ -330,33 +348,42 @@ namespace Blackheads.Face
             internal Wall(LoopView loop,Shader shader,Mesh mesh,int queue,int rings = 0)
             {
                 this.mesh = mesh;
-                if (rings > 0)
+                try
                 {
-                    mesh.MarkDynamic();
-                    vertices = mesh.vertices;
-                    // The first bend rings have a different Z at each angle.
-                    skirt = new Vector2[(rings+Shoulder)*Sides];
-                    for (int j = 0; j < rings+Shoulder; ++j)
+                    if (rings > 0)
                     {
-                        float radius = vertices[Mathf.Min(j,rings-1)*Sides].x;
-                        float weight = Mathf.InverseLerp(Radius,.0034f,radius);
-                        for (int k = j*Sides; k < (j+1)*Sides; k++)
-                            skirt[k] = new Vector2(weight,vertices[k].z);
+                        mesh.MarkDynamic();
+                        vertices = mesh.vertices;
+                        // The first bend rings have a different Z at each angle.
+                        skirt = new Vector2[(rings+Shoulder)*Sides];
+                        for (int j = 0; j < rings+Shoulder; ++j)
+                        {
+                            float radius = vertices[Mathf.Min(j,rings-1)*Sides].x;
+                            float weight = Mathf.InverseLerp(Radius,.0034f,radius);
+                            for (int k = j*Sides; k < (j+1)*Sides; k++)
+                                skirt[k] = new Vector2(weight,vertices[k].z);
+                        }
                     }
+                    Material = new Material(shader) { renderQueue = queue };
+                    if (queue < 3000)
+                    {
+                        Material.SetFloat("_Solid",1);
+                        Material.SetInt("_ZWrite",1);
+                        Material.SetInt("_Src",(int)BlendMode.One);
+                        Material.SetInt("_Dst",(int)BlendMode.Zero);
+                        Material.SetInt("_Cull",(int)CullMode.Back);
+                        Material.SetOverrideTag("RenderType","Opaque");
+                    }
+                    Renderer = loop.AddMesh(mesh,Material,detached:true);
+                    obj = Renderer.gameObject;
+                    Renderer.enabled = false;
+                    Renderer.shadowCastingMode = ShadowCastingMode.Off;
                 }
-                Material = new Material(shader) { renderQueue = queue };
-                if (queue < 3000)
+                catch
                 {
-                    Material.SetFloat("_Solid",1);
-                    Material.SetInt("_ZWrite",1);
-                    Material.SetInt("_Src",(int)BlendMode.One);
-                    Material.SetInt("_Dst",(int)BlendMode.Zero);
-                    Material.SetInt("_Cull",(int)CullMode.Back);
-                    Material.SetOverrideTag("RenderType","Opaque");
+                    Release();
+                    throw;
                 }
-                Renderer = loop.AddMesh(mesh,Material);
-                Renderer.enabled = false;
-                Renderer.shadowCastingMode = ShadowCastingMode.Off;
             }
 
             internal void Fit(int mask,Vector2[] slopes)
@@ -388,9 +415,13 @@ namespace Blackheads.Face
                 mesh.RecalculateNormals();
             }
 
+            internal bool Intact => Renderer && Material && mesh &&
+                Renderer.TryGetComponent<MeshFilter>(out var filter) && filter.sharedMesh == mesh;
+
             internal void Release()
             {
-                if (Renderer) LoopView.Free(Renderer.gameObject);
+                if (Renderer) Renderer.enabled = false;
+                if (obj) LoopView.Free(obj);
                 LoopView.Free(mesh);
                 LoopView.Free(Material);
             }

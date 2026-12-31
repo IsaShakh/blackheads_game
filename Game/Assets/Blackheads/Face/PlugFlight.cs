@@ -90,7 +90,7 @@ namespace Blackheads.Face
         internal static float RemainingFold(in LandingData seat,double active) =>
             Mathf.SmoothStep(0,1,(float)((seat.At-active)/Duration));
 
-        internal static PartFlight Scheduled(SkinSite site,PartState part,in LandingData seat,Pose release) =>
+        internal static PartFlight Scheduled(SkinSite site,PartState part,in LandingData seat,Pose? release) =>
             new(site,part,seat.At-Duration,seat,release);
 
         internal static bool TryPlan(LoopView loop,SkinSite site,PartState part,Snapshot current,double start,

@@ -133,7 +133,7 @@ namespace Blackheads.Face
         static V3 Numeric(Vector3 v) => new(v.x,v.y,v.z);
 
         internal static bool Find(LoopView loop,SkinSite site,PartKey key,Snapshot current,double at,
-            out LandingData seat)
+            out LandingData seat,FaceGeometry probe = null)
         {
             float radius = (float)site.Data.landingRadiusM;
             float distance = radius + Mathf.Min(.00125f,(float)site.Data.radiusM) + .00008f;
@@ -145,14 +145,14 @@ namespace Blackheads.Face
                 float angle = 22.5f*((i+1)/2)*(i%2 == 0 ? -1 : 1);
                 var direction = Quaternion.AngleAxis(angle,site.Normal)*first;
                 var point = site.Position + direction*distance;
-                if (TrySeat(loop,site,key,current,at,point,direction,out seat)) return true;
+                if (TrySeat(loop,site,key,current,at,point,direction,out seat,probe)) return true;
             }
             seat = default;
             return false;
         }
 
         internal static bool TrySeat(LoopView loop,SkinSite site,PartKey key,Snapshot current,double at,
-            Vector3 candidate,Vector3 direction,out LandingData seat)
+            Vector3 candidate,Vector3 direction,out LandingData seat,FaceGeometry probe = null)
         {
             seat = default;
             var head = loop.Rest.transform;
@@ -163,7 +163,9 @@ namespace Blackheads.Face
             if (Vector3.Dot(normal,axis) < .7f) return false;
             var point = head.InverseTransformPoint(hit.point);
             float radius = (float)site.Data.landingRadiusM;
-            if (Occupied(loop,current,key,point,radius)) return false;
+            var field = probe == null ? loop.Parts : probe.Field;
+            if (field != null && field.BackgroundOccupied(site.Site,point,radius)) return false;
+            if (Occupied(loop,current,key,point,radius,probe)) return false;
 
             var tangent = Vector3.ProjectOnPlane(direction,normal).normalized;
             if (tangent.sqrMagnitude < .99f) return false;
@@ -172,10 +174,11 @@ namespace Blackheads.Face
             var outline = new Vector3[data.Length];
             for (int i = 0; i < data.Length; ++i)
                 outline[i] = point + tangent*data[i].x + across*data[i].y;
-            var query = loop.Rim.Support(loop.Layout.Support);
+            var query = probe?.Support ?? loop.Rim.Support(loop.Layout.Support);
+            var view = probe == null ? loop.Camera : probe.Camera;
             var anchor = new Anchor(hit.triangleIndex,hit.barycentricCoordinate);
             var area = new Footprint(anchor,new[]{outline},MaxGap);
-            var check = query.Check(area,loop.Camera);
+            var check = query.Check(area,view);
             if (!check.Valid) return false;
 
             // The clipped patches cover edges and interior. A linear height reaches
@@ -187,27 +190,28 @@ namespace Blackheads.Face
             if (rise > 0)
             {
                 for (int i = 0; i < outline.Length; ++i) outline[i] += normal*rise;
-                if (!query.Check(area,loop.Camera).Valid) return false;
+                if (!query.Check(area,view).Valid) return false;
             }
             seat = new LandingData(key,at,anchor.Triangle,Numeric(anchor.Weights),Numeric(point),Numeric(normal),
                 Numeric(tangent),System.Array.ConvertAll(outline,Numeric));
             return true;
         }
 
-        static bool Occupied(LoopView loop,Snapshot current,PartKey key,Vector3 point,float radius)
+        static bool Occupied(LoopView loop,Snapshot current,PartKey key,Vector3 point,float radius,FaceGeometry probe)
         {
             var p = Numeric(point);
             foreach (var other in current.Landings)
                 if (Overlaps(other)) return true;
-            foreach (var other in loop.Session.ScheduledLandings)
+            foreach (var other in probe == null ? loop.Session.ScheduledLandings : probe.Scheduled)
                 if (Overlaps(other)) return true;
-            for (int i = 0; i < loop.Layout.Count; ++i)
+            // A K7 trial can have a different set of targets than the visible scene.
+            foreach (var part in current.Parts)
             {
-                var neighbor = loop.Layout[i];
-                if (neighbor.Id == key.Id ||
-                    Vector3.Distance(neighbor.Position,point) >= radius+loop.PlacementRadius(neighbor.Id)) continue;
-                foreach (var part in current.Parts)
-                    if (part.Linked && part.Key.Id == neighbor.Id) return true;
+                int id = part.Key.Id;
+                if (!part.Linked || id == key.Id) continue;
+                var position = probe == null ? loop.Site(id).Position : probe.Site(id).Position;
+                float r = probe == null ? loop.PlacementRadius(id) : probe.Radius(id);
+                if (Vector3.Distance(position,point) < radius+r) return true;
             }
             return false;
 

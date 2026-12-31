@@ -70,8 +70,10 @@ namespace Blackheads.Face
 
             // Store the elliptical, slightly asymmetric radial profile and its
             // gradient in UV1. No texture seams are welded across the surface.
-            var profile = new Vector4[v.Count];
-            for (int i = 0; i < v.Count; i++)
+            // SkinField assigns rest positions to UV1 before the mesh can be shown.
+            // Only standalone render meshes consume this radial profile.
+            var profile = fieldSites > 0 ? System.Array.Empty<Vector4>() : new Vector4[v.Count];
+            for (int i = 0; i < profile.Length; i++)
             {
                 int first = dense ? Nearest(v[i],out _) : 0;
                 if (first < 0) continue;
@@ -114,7 +116,7 @@ namespace Blackheads.Face
                 mesh.SetTangents(tangents);
                 mesh.SetColors(light);
                 mesh.SetUVs(0, uv);
-                mesh.SetUVs(1, profile);
+                if (profile.Length != 0) mesh.SetUVs(1, profile);
                 mesh.SetTriangles(triangles, 0);
                 var bounds = mesh.bounds;
                 bounds.Expand(.006f);

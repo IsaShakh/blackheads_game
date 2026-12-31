@@ -94,7 +94,9 @@ namespace Blackheads.Gestures
                 var site = sites[j];
                 if (!site.Active) continue;
                 var target = source.Layout.Support.Geometry.Resolve(site.Binding);
-                var routes = FaceGestures.Build(trial.Camera,live,site,target,face);
+                Route[] routes;
+                try { routes = FaceGestures.Build(trial.Camera,live,site,target,face); }
+                catch (System.IO.InvalidDataException e) { return new Validation(site.Id,e.Message); }
                 sites[j] = new Placement(site.Id,site.Zone,site.Anchor,site.Site,site.RadiusM,
                     site.SupportHash,site.Shape,routes);
                 string failure = "no route";

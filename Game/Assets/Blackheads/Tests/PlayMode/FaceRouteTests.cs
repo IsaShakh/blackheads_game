@@ -390,6 +390,21 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void LandingUsesBodyRadiusWhileClearanceKeepsTheLargerReserve()
+        {
+            var prepared = Start("capacity",4,7);
+            var settings = prepared.Settings;
+            settings.Density = .5f;
+            Assert.IsTrue(driver.TryStart(settings,out var validation),validation.Reason);
+            var point = driver.Prepared.Probe.Forward.Landings.Single().PointM;
+            var target = driver.Character.Layout[0];
+            var delta = new Vector3(point.X,point.Y,point.Z)-target.Position;
+            var distance = Vector3.ProjectOnPlane(delta,target.Normal).magnitude;
+            Assert.AreEqual(.0005f,driver.Prepared.Sites.Single().RadiusM);
+            Assert.AreEqual(.000903369f+.0004f+.00008f,distance,.000001f);
+        }
+
+        [Test]
         public void RefusalDuringLiveGripDoesNotCancelItOrConsumeSettings()
         {
             var accepted = Start("01",4);
@@ -527,6 +542,38 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void MalformedExportDoesNotReachTheLiveSession()
+        {
+            var before = driver.Character;
+            var invalid = new TextAsset("{");
+            try
+            {
+                var result = new ExampleLayouts(driver,profile,invalid).Open("01");
+                Assert.IsFalse(result.Valid);
+                Assert.IsNotEmpty(result.Reason);
+                Assert.AreSame(before,driver.Character);
+            }
+            finally { Object.DestroyImmediate(invalid); }
+        }
+
+        [Test]
+        public void CameraRefusalIdentifiesTheRequiredTarget()
+        {
+            var before = driver.Current;
+            float previous = camera.farClipPlane;
+            camera.farClipPlane = .05f;
+            try
+            {
+                var refusal = examples.Open("01");
+                Assert.IsFalse(refusal.Valid);
+                Assert.AreEqual(4,refusal.Id);
+                Assert.AreEqual("camera occlusion",refusal.Reason);
+                Assert.AreSame(before,driver.Current);
+            }
+            finally { camera.farClipPlane = previous; }
+        }
+
+        [Test]
         public void LateToolSelectionDoesNotLoseQueuedFlight()
         {
             var step = Start("collect",4).Proofs.Single().Steps[0];
@@ -534,6 +581,22 @@ namespace Blackheads.Tests
             foreach (var touch in step.Samples)
                 input.Router.Handle(touch.Id,touch.Phase,touch.Px,touch.At);
             input.Router.SelectTool(ToolKind.Tissue);
+            driver.AdvanceTo(step.Seconds+.35);
+            Assert.AreEqual(1,driver.Current.Score);
+            Assert.AreEqual(Owner.Landed,driver.Current.Parts.Single().Owner);
+        }
+
+        [Test]
+        public void DisconnectDrainsTheQueuedReleaseWithItsSurface()
+        {
+            var prepared = Start("collect",4);
+            var step = prepared.Proofs.Single().Steps[0];
+            SetView(step);
+            foreach (var touch in step.Samples)
+                input.Router.Handle(touch.Id,touch.Phase,touch.Px,touch.At);
+            driver.Unbind();
+            Assert.IsNull(driver.Character);
+            driver.Bind(input,prepared.Session,rest,camera,prepared.Session.Layout.Support);
             driver.AdvanceTo(step.Seconds+.35);
             Assert.AreEqual(1,driver.Current.Score);
             Assert.AreEqual(Owner.Landed,driver.Current.Parts.Single().Owner);

@@ -883,13 +883,13 @@ namespace Blackheads.Gestures
         {
             if (settingsView) settingsView.Unbind(starting);
             settingsView = null;
-            restSurface = null;
             input.ClearPresses();
             if (Routes(input.Router.SelectedTool)) input.Router.Cancel(Now);
             bool stopping = path.Pending.Exists(k => k.Phase == Phase.Canceled);
             Drain();
             if (!probe && !stopping) loop.Timeline.Flush(through, through);
             loop.TransitionRecorded -= LandReleased;
+            restSurface = null;
             Geometry = null;
             boundCloth = null;
             boundGrips = null;

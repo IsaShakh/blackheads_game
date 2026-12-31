@@ -41,7 +41,15 @@ namespace Blackheads.Gestures
         {
             var shape = Contour(face,site);
             float radius = Radius(shape);
-            float distance = radius+Mathf.Min(.00125f,site.RadiusM)+.00008f;
+            // A 01 reservation may be larger than its actual body. Only
+            // neighbours use that clearance, exactly as in F3 PartLanding.
+            float body = site.Kind switch
+            {
+                1 => face.Data(1).radiusM*(float)(site.Shape.MouthDiameterMeters/face.Original(1).MouthDiameterMeters),
+                2 or 3 => site.RadiusM,
+                _ => face.Data(site.Kind).radiusM
+            };
+            float distance = radius+Mathf.Min(.00125f,body)+.00008f;
             var first = Vector3.Cross(p.Normal,Vector3.up).normalized;
             var mesh = driver.Character.Layout.Support.Geometry;
             var snapshot = driver.Current;

@@ -51,8 +51,7 @@ namespace Blackheads.Gestures
                 var source = profile.OpenSupported(driver.Rest,driver.Input.Router);
                 var catalog = driver.Input.GetComponent<IFaceShapeSource>();
                 if (catalog==null) return new Validation(0,"missing catalog");
-                var shapes = catalog.ReadShapes(export,source.MeshVersion,driver.Rest.sharedMesh);
-                var face = new FaceExamples(caseId,source,export,shapes,sheet);
+                var face = new FaceExamples(caseId,source,export,catalog,sheet);
                 var sites = face.Generate(source,driver,diagnostic);
                 var layout = new SessionLayout(profile,source.Layout,sites,face.Limits,face.Gap,null,face);
                 if (!install) return layout.Prepare(layout.InitialSettings,driver,out _,out candidate);
@@ -128,7 +127,7 @@ namespace Blackheads.Gestures
             if (example.sites.Any(s=>s.hard)) settings.Hardness = 1;
         }
 
-        internal FaceExamples(string id, CharacterSession source, TextAsset export, Shape[] shapes, TextAsset sheet)
+        internal FaceExamples(string id, CharacterSession source, TextAsset export, IFaceShapeSource catalog, TextAsset sheet)
         {
             var asset = Resources.Load<TextAsset>("SkinCases");
             if (!asset) throw new InvalidDataException("missing SkinCases");
@@ -139,10 +138,11 @@ namespace Blackheads.Gestures
             ShapesHash = BitConverter.ToString(sha.ComputeHash(export.bytes)).Replace("-","").ToLowerInvariant();
             if (table.version != 1 || table.meshVersion != source.MeshVersion ||
                 table.masksVersion != source.MasksVersion || table.controlPointsVersion != source.ControlPointsVersion ||
-                table.supportHash != source.Layout.Support.SupportHash || table.shapesHash != ShapesHash ||
-                shapes.Length != 10 || shapes.Where((shape,i)=>shape.Kind!=i+1).Any())
+                table.supportHash != source.Layout.Support.SupportHash || table.shapesHash != ShapesHash)
                 throw new InvalidDataException("stale SkinCases");
-            this.shapes = shapes;
+            shapes = catalog.ReadShapes(export,source.MeshVersion,source.Layout.RestMesh);
+            if (shapes.Length!=10 || shapes.Where((shape,i)=>shape.Kind!=i+1).Any())
+                throw new InvalidDataException("invalid skin catalog");
             if (example.sites?.Any(s=>s.gesture=="collect")==true)
             {
                 if (!sheet || BitConverter.ToString(sha.ComputeHash(sheet.bytes)).Replace("-","").ToLowerInvariant()!=table.sheetHash)

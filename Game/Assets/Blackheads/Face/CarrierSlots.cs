@@ -33,18 +33,17 @@ namespace Blackheads.Face
         bool surfaceChanged, lowDetail;
 
         internal CarrierSlots(LoopView loop,SkinCatalog catalog,Placement[] placements)
+            : this(loop,loop.Parts,placements) { }
+
+        internal CarrierSlots(LoopView loop,SkinParts skin,Placement[] placements)
         {
             this.loop = loop;
-            skin = loop.Parts;
-            var session = skin.Session;
-            run = session.Loop.Current.Run;
-            var geometry = new NoseLayout.Surface(loop.Rest.sharedMesh);
-            foreach (var p in placements)
+            this.skin = skin;
+            run = skin.Session.Loop.Current.Run;
+            for (int i = 0; i < placements.Length; ++i)
             {
-                var target = geometry.Resolve(new NoseLayout.Binding {
-                    id = p.Id, triangle = p.Anchor.Triangle, weights = p.Anchor.Weights });
-                var site = new SkinSite(catalog,target,p.Site,p.Kind,p.Id,p.Kind == 12 && p.RadiusM == 0,
-                    p.Active ? session.Loop.ShapeFor(p.Id) : default);
+                var p = placements[i];
+                var site = skin.PreparedSite(i);
                 if (p.Active) { targets.Add(p.Id,site); radii.Add(p.Id,p.RadiusM); }
                 if (p.Kind >= 9) surfaces.Add(site);
             }
@@ -114,6 +113,11 @@ namespace Blackheads.Face
         internal ToolPose Transfer(in ToolPose pose,double activeTime)
         {
             if (carried is not PartKey key || pose.Key is not PartKey k || !key.Equals(k)) return pose;
+            return Transfer(pose,activeTime,detachedAt);
+        }
+
+        internal static ToolPose Transfer(in ToolPose pose,double activeTime,double detachedAt)
+        {
             float t = Mathf.Clamp01((float)((activeTime-detachedAt)/.105));
             if (t >= 1) return pose;
             var shift = pose.Center-pose.Points[2];
@@ -121,8 +125,30 @@ namespace Blackheads.Face
             var delta = lift*(Mathf.SmoothStep(0,1,t*1.6f)-1) +
                 (shift-lift)*(Mathf.SmoothStep(0,1,(t-.15f)/.85f)-1);
             var points = new[]{pose.Points[0]+delta,pose.Points[1]+delta,pose.Points[2],pose.Points[3]};
-            return new ToolPose(run,pose.At,pose.Tool,key,pose.Center+delta,pose.Normal,pose.Tangent,
+            return new ToolPose(pose.Run,pose.At,pose.Tool,pose.Key,pose.Center+delta,pose.Normal,pose.Tangent,
                 points,pose.Factors,pose.Speed,pose.CarrierId,true);
+        }
+
+
+        internal static SurfacePose SurfaceAt(SkinSite site,ToolPose? contact,double seconds)
+        {
+            double load = 0;
+            if (contact is ToolPose p && p.Factors.Length > 0)
+            {
+                var offset = site.Position-p.Center;
+                if (p.Blade is SpatulaSample edge)
+                {
+                    var side = (edge.Right-edge.Left).normalized;
+                    if (Mathf.Abs(Vector3.Dot(offset,side)) <= .0015f &&
+                        Mathf.Abs(Vector3.Dot(offset,edge.Direction)) <= .0006f && offset.sqrMagnitude < 4e-6f)
+                        load = edge.Force;
+                }
+                else if (p.Tool is ToolCode.Tissue or ToolCode.Loop &&
+                    offset.magnitude < (p.Tool == ToolCode.Tissue ? TissueView.Radius : .00212f))
+                    load = p.Factors[0];
+            }
+            return FragmentMotion.Surface(site.Kind,site.Pose,Mathf.Clamp01((float)load),0,
+                seconds,.045,.12);
         }
 
         internal void Hold(ToolPose? pose) => grip = pose;
@@ -149,26 +175,10 @@ namespace Blackheads.Face
             if (at <= surfaceTime) return;
             foreach (var site in surfaces)
             {
-                double load = 0;
-                if (contact is ToolPose p && p.Factors.Length > 0)
-                {
-                    var offset = site.Position-p.Center;
-                    if (p.Blade is SpatulaSample edge)
-                    {
-                        var side = (edge.Right-edge.Left).normalized;
-                        if (Mathf.Abs(Vector3.Dot(offset,side)) <= .0015f &&
-                            Mathf.Abs(Vector3.Dot(offset,edge.Direction)) <= .0006f && offset.sqrMagnitude < 4e-6f)
-                            load = edge.Force;
-                    }
-                    else if (p.Tool is ToolCode.Tissue or ToolCode.Loop &&
-                        offset.magnitude < (p.Tool == ToolCode.Tissue ? TissueView.Radius : .00212f))
-                        load = p.Factors[0];
-                }
                 var before = site.Pose;
-                site.Pose = FragmentMotion.Surface(site.Kind,site.Pose,Mathf.Clamp01((float)load),0,
-                    at-surfaceTime,.045,.12);
-                surfaceChanged |= before.Pressure != site.Pose.Pressure || before.Relief != site.Pose.Relief;
-                skin.SetSurface(site.Site,site.Kind,site.Pose);
+                var next = SurfaceAt(site,contact,at-surfaceTime);
+                surfaceChanged |= before.Pressure != next.Pressure || before.Relief != next.Relief;
+                skin.SetSurface(site.Site,site.Kind,next);
             }
             surfaceTime = at;
         }

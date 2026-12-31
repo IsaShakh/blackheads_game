@@ -101,7 +101,7 @@ namespace Blackheads.Face
         internal bool TryOpenTools(CharacterProfile source,SkinCatalog catalog,Placement[] sites,
             ScrapeLimits limits,float gap,IPathProbe probe,SkinSettings? confirmed = null)
         {
-            if (!tools) return false;
+            if (!tools || changingFace) return false;
             if (!source || !input.TryGetComponent<ToolDriver>(out var nextDriver))
                 return Refuse(0,"Нет ToolsProfile или ToolDriver");
             if (!surface.transform.localToWorldMatrix.Equals(transform.localToWorldMatrix))
@@ -109,39 +109,53 @@ namespace Blackheads.Face
 
             if (sites == null || sites.Length != 0 && (catalog == null || rim == null))
                 return Refuse(0,"Нет комплекта форм");
+            sites = (Placement[])sites.Clone();
             CharacterSession next = null;
+            var result = source.TryStart(surface,input.Router,sites,limits,gap,probe,ref next);
+            if (!result.Valid) return Refuse(result.Id,result.Reason);
             SkinParts parts = null;
+            CarrierSlots slots = null;
             FaceOrbit cameraPath;
-            if (sites.Length == 0)
+            System.Func<bool> restart = null;
+            try
             {
-                var result = source.TryStart(surface,input.Router,sites,limits,gap,probe,ref next);
-                if (!result.Valid) return Refuse(result.Id,result.Reason);
                 cameraPath = new FaceOrbit(this,next);
                 if (cameraPath.Count == 0) return Refuse(0,"Нет видимых опор");
+                if (sites.Length > 0)
+                {
+                    var shapes = confirmed.HasValue ? catalog.ForRun(sites,confirmed.Value) : catalog;
+                    parts = SkinParts.Prepare(this,shapes,next,sites);
+                    slots = new CarrierSlots(this,parts,sites);
+                    if (Appearance.LowDetail) parts.SetLowDetail(true);
+                    // Only the explicit diagnostic path owns a self-contained K7 fixture.
+                    restart = () => TryOpenTools(source,catalog,sites,limits,gap,probe,confirmed);
+                }
             }
-            else
+            catch (System.IO.InvalidDataException error)
             {
-                sites = (Placement[])sites.Clone();
-                if (!PrepareSkin(source,catalog,sites,limits,gap,probe,confirmed,out parts,out cameraPath)) return false;
-                next = parts.Session;
+                parts?.Dispose();
+                return Refuse(0,error.Message);
             }
 
-            // Nothing in the active scene is replaced until both the profile and views are valid.
+            InstallFace(source,nextDriver,next,cameraPath,parts,slots,restart,null);
+            return true;
+        }
+
+        void InstallFace(CharacterProfile source,ToolDriver nextDriver,CharacterSession next,FaceOrbit cameraPath,
+            SkinParts parts,CarrierSlots slots,System.Func<bool> restart,VacuumView preparedNozzle)
+        {
             var previous = orbit;
             bool resume = previous != null && next.Layout.Support.SupportHash == Layout.Support.SupportHash;
             Disconnect();
             ReleaseParts();
             Parts = parts;
+            carriers = slots;
+            reopen = restart;
             if (parts != null)
             {
-                // Disposing the previous F3 field restores its material switches.
-                skin.SetFloat("_Part",7);
-                hair.SetFloat("_Part",7);
                 shapeCatalog = parts.Catalog;
-                carriers = new CarrierSlots(this,shapeCatalog,sites);
+                parts.Activate();
                 parts.Receiver = Receive;
-                if (Appearance.LowDetail) parts.SetLowDetail(true);
-                reopen = () => TryOpenTools(source,catalog,sites,limits,gap,probe,confirmed);
             }
             driver = nextDriver;
             toolsProfile = source;
@@ -157,58 +171,7 @@ namespace Blackheads.Face
             if (rim != null)
             {
                 BindSession();
-                if (isActiveAndEnabled) Connect();
-            }
-            return true;
-        }
-
-        MeshFilter skinFilter, fuzzFilter;
-        Mesh originalFuzz;
-        float skinMode, fuzzMode;
-
-        // SkinParts binds the display and vellus copies as a pair. Always build from the
-        // originals, including on restart. A failed validation leaves the live pair in place.
-        bool PrepareSkin(CharacterProfile source,SkinCatalog catalog,Placement[] sites,ScrapeLimits limits,
-            float gap,IPathProbe probe,SkinSettings? confirmed,out SkinParts next,out FaceOrbit cameraPath)
-        {
-            next = null;
-            cameraPath = null;
-            if (Parts == null)
-            {
-                skinFilter = SkinFilter();
-                fuzzFilter = fibres.GetComponent<MeshFilter>();
-                originalFuzz = fuzzFilter.sharedMesh;
-                skinMode = skin.GetFloat("_Part");
-                fuzzMode = hair.GetFloat("_Part");
-            }
-            var oldSkin = skinFilter.sharedMesh;
-            var oldFuzz = fuzzFilter.sharedMesh;
-            float oldSkinMode = skin.GetFloat("_Part"), oldFuzzMode = hair.GetFloat("_Part");
-            bool accepted = false;
-            try
-            {
-                skinFilter.sharedMesh = display;
-                fuzzFilter.sharedMesh = originalFuzz;
-                skin.SetFloat("_Part",skinMode);
-                hair.SetFloat("_Part",fuzzMode);
-                var result = SkinParts.TryCreate(this,catalog,source,input.Router,sites,limits,gap,probe,out next,confirmed);
-                if (!result.Valid) return Refuse(result.Id,result.Reason);
-                cameraPath = new FaceOrbit(this,next.Session);
-                if (cameraPath.Count == 0) return Refuse(0,"Нет видимых опор");
-                accepted = true;
-                return true;
-            }
-            catch (System.IO.InvalidDataException e) { return Refuse(0,e.Message); }
-            finally
-            {
-                if (!accepted)
-                {
-                    next?.Dispose();
-                    skinFilter.sharedMesh = oldSkin;
-                    fuzzFilter.sharedMesh = oldFuzz;
-                    skin.SetFloat("_Part",oldSkinMode);
-                    hair.SetFloat("_Part",oldFuzzMode);
-                }
+                if (isActiveAndEnabled) Connect(preparedNozzle);
             }
         }
 
@@ -437,7 +400,7 @@ namespace Blackheads.Face
             Strip = null;
         }
 
-        void ConnectTools()
+        void ConnectTools(VacuumView preparedNozzle = null)
         {
             // Unbind inside Posed completes after the entire batch. TickTools retries
             // with the latest session when the old driver has released the router.
@@ -461,7 +424,8 @@ namespace Blackheads.Face
             }
             // The input owns T5. A driver-only interruption also ends the old attachment.
             ReleaseNozzle();
-            Nozzle = new VacuumView(this,nozzleShader);
+            Nozzle = preparedNozzle ?? new VacuumView(this,nozzleShader,Session);
+            Nozzle.Activate();
             var activeNozzle = Nozzle;
             driver.Vacuum.Carrier = key => connected && Nozzle == activeNozzle &&
                 Session.Current.Run == key.Run ? activeNozzle.Carrier(key) : null;

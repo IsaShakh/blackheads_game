@@ -105,6 +105,47 @@ namespace Blackheads.Face
             return sections[0].u == 0 && sections[sections.Length-1].u == 1;
         }
 
+        // SkinShapes v1 exports one five-shaft fan. Its two physical sectors
+        // supply the reference grip geometry even for a single K5 owner.
+        static readonly double[] BundleLengthsV1 = { .001, .0013, .0014, .0012, .0015 };
+
+        Shape BundleProfile()
+        {
+            if (groups?.Length != 2 || grips?.Length != 2 || lengthsM?.Length != BundleLengthsV1.Length ||
+                depthM != .001 || mouthDiameterM != .0004 || radiusM != .00034 ||
+                strandRadiusM != .000014 || visibleM != .0001 || seamSlackM != .0002)
+                throw new InvalidDataException("Incompatible bundle dimensions.");
+            for (int i = 0; i < lengthsM.Length; ++i)
+                if (lengthsM[i] != BundleLengthsV1[i])
+                    throw new InvalidDataException($"Incompatible length of bundle shaft {i}.");
+            for (int i = 0; i < groups.Length; ++i)
+            {
+                var group = groups[i];
+                int first = i == 0 ? 0 : 2;
+                int count = i == 0 ? 2 : 3;
+                if (group?.indices?.Length != count || group.depthM != depthM ||
+                    group.share != (double)count/lengthsM.Length)
+                    throw new InvalidDataException($"Invalid bundle sector {i}.");
+                for (int j = 0; j < count; ++j)
+                    if (group.indices[j] != first+j)
+                        throw new InvalidDataException($"Invalid bundle shaft in sector {i}.");
+                var grip = grips[i];
+                int shaft = group.indices[1];
+                if (grip == null || grip.part != i || grip.u != 0 ||
+                    !(lengthsM[shaft] >= depthM+visibleM) || !HairParts.MatchesGrip(this,shaft,grip))
+                    throw new InvalidDataException($"Invalid bundle grip {i}.");
+            }
+            try
+            {
+                return Shape.Bundle(lengthsM, visibleM, seamSlackM, Array.ConvertAll(groups,
+                    g => new StrandGroup(g.share, g.depthM, g.threshold, g.seconds, g.indices)));
+            }
+            catch (ArgumentException error)
+            {
+                throw new InvalidDataException("Invalid bundle export.",error);
+            }
+        }
+
         internal Shape Profile() => kind switch
         {
             1 => new Shape(depthM, hardness, false, mouthDiameterM),
@@ -117,8 +158,7 @@ namespace Blackheads.Face
             6 when !ClosedFunnel() => throw new InvalidDataException("Incomplete funnel sections."),
             6 => Shape.Funnel(depthM, threshold, tailThreshold, delay, bodySeconds, tailSeconds, tailStart, bodyWidthM),
             7 => Shape.Hair(lengthM, hiddenAM, hiddenBM, thresholdA, thresholdB),
-            8 => Shape.Bundle(lengthsM, visibleM, seamSlackM, Array.ConvertAll(groups,
-                g => new StrandGroup(g.share, g.depthM, g.threshold, g.seconds, g.indices))),
+            8 => BundleProfile(),
             9 => Shape.Filament(lengthM, portionRadiusM, threshold, flowSeconds, neckSeconds, baseRatio),
             10 => Shape.Flake(initialFree, resistance, releaseSeconds),
             _ => default // 11 and 12 are properties of the surface.
@@ -191,7 +231,10 @@ namespace Blackheads.Face
 
         // Confirm that the accepted dimensions belong to this export and
         // this settings version. Never multiply an already scaled Placement.
-        internal SkinCatalog ForRun(Placement[] sites,SkinSettings settings)
+        internal SkinCatalog ForRun(Placement[] sites,SkinSettings settings) =>
+            ForRun(sites,settings,out _);
+
+        internal SkinCatalog ForRun(Placement[] sites,SkinSettings settings,out int failedId)
         {
             if (!settings.Valid) throw new InvalidDataException("Invalid T10 settings.");
             SkinCatalog result = this;
@@ -199,6 +242,7 @@ namespace Blackheads.Face
             foreach (var s in sites)
             {
                 if (!s.Active || s.Kind is not (1 or 2 or 3)) continue;
+                failedId = s.Id;
                 var row = this[s.Kind];
                 double hardness = settings.Hardness <= .5f ? row.hardness*(2*settings.Hardness) :
                     row.hardness+(1-row.hardness)*(2*settings.Hardness-1);
@@ -220,6 +264,7 @@ namespace Blackheads.Face
                 result.profiles[s.Kind-1] = expected;
                 if (s.Kind != 1) result.DomeScale = new Vector4((float)width,(float)depth,0,0);
             }
+            failedId = 0;
             return result;
         }
 
@@ -235,9 +280,19 @@ namespace Blackheads.Face
                 shape.PortionRadiusM != model.PortionRadiusM || shape.BaseRatio != model.BaseRatio ||
                 shape.InitialFree != model.InitialFree) return false;
             if (shape.Kind != 8) return true;
-            if (shape.Groups.Count != model.Groups.Count || shape.LengthsM.Count != model.LengthsM.Count) return false;
+            if (shape.SeamSlackM != model.SeamSlackM || shape.LengthsM.Count != model.LengthsM.Count) return false;
             for (int i = 0; i < shape.LengthsM.Count; i++)
                 if (shape.LengthsM[i] != model.LengthsM[i]) return false;
+            if (shape.Groups.Count == 1)
+            {
+                var whole = shape.Groups[0];
+                if (whole.DepthM != this[8].depthM || whole.Share != 1 ||
+                    whole.Indices.Count != model.LengthsM.Count) return false;
+                for (int i = 0; i < whole.Indices.Count; ++i)
+                    if (whole.Indices[i] != i) return false;
+                return true;
+            }
+            if (shape.Groups.Count != model.Groups.Count) return false;
             for (int i = 0; i < shape.Groups.Count; i++)
             {
                 var a = shape.Groups[i];
@@ -366,8 +421,15 @@ namespace Blackheads.Face
             return ContactSurface.Create(surface.sharedMesh,markers.ToArray(),studio.bytes,variantHash,true,true,true,true);
         }
 
-        internal SkinField BindField(Mesh copy, SkinSite[] sites) =>
-            new(copy,fibres.GetComponent<MeshFilter>(),skin,hair,sites);
+        internal Material SkinAsset => variantSkin;
+
+        internal SkinField BindField(Mesh copy,SkinSite[] sites,Mesh original)
+        {
+            var filter = fibres ? fibres.GetComponent<MeshFilter>() : null;
+            if (!filter || !filter.sharedMesh || !skin || !hair)
+                throw new InvalidDataException("Missing Face02 vellus mesh or materials.");
+            return new SkinField(copy,filter,original ?? filter.sharedMesh,skin,hair,sites);
+        }
     }
 
     // One instance per validated layout. The view owner supplies snapshots, never drives or deltas.
@@ -382,13 +444,38 @@ namespace Blackheads.Face
             internal SkinSite Site;
             internal float Fold;
 
-            internal Body(LoopView view, Material material, string label)
+            internal Body(SkinParts owner, Material material, string label)
             {
-                Mesh = new Mesh { name = label };
-                Mesh.MarkDynamic();
-                Renderer = view.AddMesh(Mesh,material);
-                Renderer.enabled = false;
-                Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                GameObject obj = null;
+                try
+                {
+                    Mesh = new Mesh();
+                    Mesh.name = label;
+                    Mesh.MarkDynamic();
+                    // Do not register a renderer in the live hierarchy until activation.
+                    obj = new GameObject(label);
+                    obj.SetActive(false);
+                    var scene = owner.loop.gameObject.scene;
+                    if (scene != obj.scene) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(obj,scene);
+                    obj.AddComponent<MeshFilter>().sharedMesh = Mesh;
+                    Renderer = obj.AddComponent<MeshRenderer>();
+                    Renderer.enabled = false;
+                    Renderer.sharedMaterial = material;
+                    Renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    if (owner.activated) Activate(owner.loop);
+                }
+                catch
+                {
+                    if (obj) LoopView.Free(obj);
+                    if (Mesh) LoopView.Free(Mesh);
+                    throw;
+                }
+            }
+
+            internal void Activate(LoopView view)
+            {
+                Renderer.transform.SetParent(view.transform,false);
+                Renderer.gameObject.SetActive(true);
             }
 
             internal void Release()
@@ -433,9 +520,10 @@ namespace Blackheads.Face
         readonly List<Vector3> shell = new();
         readonly Dictionary<int,Bounds> seatedPlugs = new();
         Snapshot previous;
-        bool dirty = true, disposed;
+        bool dirty = true, disposed, activated;
 
-        public CharacterSession Session { get; private set; }
+        public CharacterSession Session { get; }
+        internal SkinSite PreparedSite(int index) => sites[index];
         internal SkinCatalog Catalog => catalog;
         internal IEnumerable<Body> Bodies => bodies.Values;
         internal Mesh Surface { get; }
@@ -462,68 +550,133 @@ namespace Blackheads.Face
             var result = source.TryStart(loop.Rest,router,sites,limits,gap,probe,ref next);
             if (!result.Valid) return result;
             if (confirmed is SkinSettings applied) catalog = catalog.ForRun(sites,applied);
-            var geometry = new NoseLayout.Surface(loop.Rest.sharedMesh);
-            var layout = new SkinSite[sites.Length];
-            for (int i = 0; i < sites.Length; ++i)
-            {
-                var s = sites[i];
-                if (s.Active && !catalog.Fits(s.Shape))
-                    throw new InvalidDataException($"Placement {s.Id} does not match the exported skin dimensions.");
-                var target = geometry.Resolve(new NoseLayout.Binding { id = s.Id, triangle = s.Anchor.Triangle,
-                    weights = s.Anchor.Weights });
-                layout[i] = new SkinSite(catalog,target,s.Site,s.Kind,s.Id,s.Kind == 12 && s.RadiusM == 0,
-                    s.Active ? next.Loop.ShapeFor(s.Id) : default);
-            }
-            skin = new SkinParts(loop,catalog,layout) { Session = next };
-            skin.Restore(next.Loop.Current);
-            skin.PrepareRelief();
+            skin = Prepare(loop,catalog,next,sites);
+            skin.Activate();
             return result;
         }
 
+        // K7 already supplied the only run. Preserve its confirmed shapes, including
+        // scrape eligibility, and keep every background placement in input order.
+        internal static SkinParts Prepare(LoopView loop,SkinCatalog catalog,CharacterSession session,Placement[] sites)
+        {
+            if (!loop || catalog == null || session?.Loop == null || sites == null)
+                throw new InvalidDataException("Missing Face02 view, catalogue, session or placements.");
+            if (!loop.Rest || !loop.Rest.sharedMesh || !loop.Rest.sharedMesh.isReadable)
+                throw new InvalidDataException("Missing readable Face02 rest geometry.");
+            NoseLayout.Surface geometry = null;
+            int activeIndex = 0;
+            var layout = new SkinSite[sites.Length];
+            for (int i = 0; i < sites.Length; ++i)
+            {
+                var s = sites[i] ?? throw new InvalidDataException($"Missing placement at index {i}.");
+                try
+                {
+                    if (s.Active && !catalog.Fits(s.Shape))
+                        throw new InvalidDataException($"Placement {s.Id} does not match the exported skin dimensions.");
+                    var target = s.Active ? session.Layout[activeIndex++] :
+                        (geometry ??= new NoseLayout.Surface(loop.Rest.sharedMesh)).Resolve(
+                            new NoseLayout.Binding { id = s.Id, triangle = s.Anchor.Triangle, weights = s.Anchor.Weights });
+                    if (target.Id != s.Id || target.Triangle != s.Anchor.Triangle || !target.Weights.Equals(s.Anchor.Weights))
+                        throw new InvalidDataException($"Placement {s.Id} does not match the confirmed anchor.");
+                    layout[i] = new SkinSite(catalog,target,s.Site,s.Kind,s.Id,s.Kind == 12 && s.RadiusM == 0,
+                        s.Active ? session.Loop.ShapeFor(s.Id) : default);
+                }
+                catch (Exception error) when (error is not InvalidDataException)
+                {
+                    throw new InvalidDataException($"Cannot prepare placement {s.Id} at site {s.Site}.",error);
+                }
+            }
+            return new SkinParts(loop,catalog,layout,session,session.Loop.Current);
+        }
+
+        // Geometry probes supply a snapshot directly. Never construct a second session.
+        internal static SkinParts PrepareGeometry(LoopView loop,SkinCatalog catalog,SkinSite[] sites,Snapshot current)
+        {
+            if (current == null) throw new InvalidDataException("Missing geometry snapshot.");
+            return new SkinParts(loop,catalog,sites,null,current);
+        }
+
+        // Direct diagnostics still own the display immediately.
         internal SkinParts(LoopView loop, SkinCatalog catalog, params SkinSite[] sites)
+            : this(loop,catalog,sites,null,null) => Activate();
+
+        SkinParts(LoopView loop,SkinCatalog catalog,SkinSite[] sites,CharacterSession session,Snapshot current)
         {
             this.loop = loop;
             this.catalog = catalog;
             this.sites = sites;
-            foreach (var site in sites)
+            Session = session;
+            try
             {
-                if (!site.Active) continue;
-                active.Add(site.Id,site);
-                partCount += site.Shape.Groups?.Count ?? 1;
-                if (site.Kind is 2 or 3) domeSlots.Add(site.Id,domeSlots.Count);
-            }
-
-            filter = loop.SkinFilter();
-            Surface = loop.RefineSkin(sites,out var template);
-            masses = new DropAndFlake(template);
-            material = new Material(loop.Skin);
-            material.SetFloat("_Part",6);
-            if (Array.Exists(sites,s => s.Kind == 10))
-            {
-                // Only the thin translucent sheet needs the underlying skin already drawn.
-                flake = new Material(material) { renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent - 1 };
-                flake.SetInt("_PartSrcBlend",(int)UnityEngine.Rendering.BlendMode.SrcAlpha);
-                flake.SetInt("_PartDstBlend",(int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
-                flake.SetInt("_PartZWrite",0);
-            }
-            field = loop.BindField(Surface,sites);
-            if (domeSlots.Count > 0)
-            {
-                wet = new Material(material);
-                wet.EnableKeyword("_VIDAL_LIGHT");
-                summits = new Vector3[domeSlots.Count];
-                spots = new Spot[domeSlots.Count];
-                responses = new Color[2*domeSlots.Count];
-                response = new Texture2D(domeSlots.Count,2,TextureFormat.RGBAFloat,false,true)
+                foreach (var site in sites)
                 {
-                    name = "Vidal response", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp
-                };
-                PrepareDomes();
+                    if (!site.Active) continue;
+                    active.Add(site.Id,site);
+                    partCount += site.Shape.Groups?.Count ?? 1;
+                    if (site.Kind is 2 or 3) domeSlots.Add(site.Id,domeSlots.Count);
+                }
+
+                // A live F3 field already occupies both filters. Only borrow its
+                // original references. RefineSkin reads the immutable collider.
+                filter = loop.Parts?.filter ?? loop.SkinFilter();
+                if (!filter || !loop.SkinAsset || !loop.Skin)
+                    throw new InvalidDataException("Missing Face02 display or portrait material.");
+                Surface = loop.RefineSkin(sites,out var template);
+                masses = new DropAndFlake(template);
+                material = new Material(loop.SkinAsset);
+                material.SetFloat("_Part",6);
+                material.SetFloat("_Reference",loop.Skin.GetFloat("_Reference"));
+                material.SetFloat("_Diagnostic",loop.Skin.GetFloat("_Diagnostic"));
+                if (Array.Exists(sites,s => s.Kind == 10))
+                {
+                    // Only the thin translucent sheet needs the underlying skin already drawn.
+                    flake = new Material(material);
+                    flake.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent - 1;
+                    flake.SetInt("_PartSrcBlend",(int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+                    flake.SetInt("_PartDstBlend",(int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                    flake.SetInt("_PartZWrite",0);
+                }
+                field = loop.BindField(Surface,sites,loop.Parts?.field.SourceFibres);
+                if (domeSlots.Count > 0)
+                {
+                    wet = new Material(material);
+                    wet.EnableKeyword("_VIDAL_LIGHT");
+                    summits = new Vector3[domeSlots.Count];
+                    spots = new Spot[domeSlots.Count];
+                    responses = new Color[2*domeSlots.Count];
+                    response = new Texture2D(domeSlots.Count,2,TextureFormat.RGBAFloat,false,true);
+                    response.name = "Vidal response";
+                    response.filterMode = FilterMode.Point;
+                    response.wrapMode = TextureWrapMode.Clamp;
+                    PrepareDomes();
+                }
+                foreach (var site in sites)
+                    if (!site.Active && site.Kind == 10 && !background.ContainsKey(site))
+                        background.Add(site,new Body(this,flake,$"Skin background {site.Site}"));
+                if (current != null)
+                {
+                    Restore(current);
+                    PrepareRelief();
+                }
             }
+            catch (Exception error)
+            {
+                Dispose();
+                if (error is InvalidDataException) throw;
+                throw new InvalidDataException($"Cannot prepare Face02 skin. {error.Message}",error);
+            }
+        }
+
+        internal void Activate()
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(SkinParts));
+            if (activated) return;
+            activated = true;
+            field.Activate();
             filter.sharedMesh = Surface;
-            foreach (var site in sites)
-                if (!site.Active && site.Kind == 10)
-                    background.Add(site,new Body(loop,flake,$"Skin background {site.Site}"));
+            BindResponse();
+            foreach (var body in background.Values) body.Activate(loop);
+            foreach (var body in bodies.Values) body.Activate(loop);
         }
 
         public BladeSection BladeProfile(PartState part, Shape shape, Vector3 direction)
@@ -635,15 +788,15 @@ namespace Blackheads.Face
         {
             internal readonly Vector3 Point, Direction;
 
-            internal Sight(LoopView view,Vector3 point)
+            internal Sight(LoopView view,Camera camera,Vector3 point)
             {
                 Point = point;
-                var pixel = view.Camera.WorldToScreenPoint(view.transform.TransformPoint(point));
-                var ray = view.Camera.ScreenPointToRay(pixel);
+                var pixel = camera.WorldToScreenPoint(view.transform.TransformPoint(point));
+                var ray = camera.ScreenPointToRay(pixel);
                 Direction = -view.transform.InverseTransformVector(ray.direction).normalized;
-                if (pixel.z <= view.Camera.nearClipPlane || pixel.z >= view.Camera.farClipPlane ||
-                    !view.Camera.pixelRect.Contains(pixel) ||
-                    view.Rest.Raycast(ray,out var hit,view.Camera.farClipPlane) &&
+                if (pixel.z <= camera.nearClipPlane || pixel.z >= camera.farClipPlane ||
+                    !camera.pixelRect.Contains(pixel) ||
+                    view.Rest.Raycast(ray,out var hit,camera.farClipPlane) &&
                     Vector3.Dot(view.transform.InverseTransformPoint(hit.point)-point,Direction) > Error)
                     Direction = default;
             }
@@ -808,10 +961,17 @@ namespace Blackheads.Face
         {
             gapM = 0;
             tests = 0;
-            if (!loop || !loop.Camera || !loop.Rest || !loop.Rest.enabled || current == null ||
-                pose.Run != current.Run || current.Run != loop.Session?.Current.Run ||
-                !VidalNeedleView.TryFrame(pose,out var tip,out var frame)) return false;
-            var skin = loop.Parts;
+            if (!loop || current == null || current.Run != loop.Session?.Current.Run) return false;
+            return ProbeNeedle(loop,loop.Camera,loop.Parts,pose,current,out gapM,out tests,measure);
+        }
+
+        internal static bool ProbeNeedle(LoopView loop,Camera camera,SkinParts skin,
+            in ToolPose pose,in Snapshot current,out float gapM,out int tests,bool measure = false)
+        {
+            gapM = 0;
+            tests = 0;
+            if (!loop || !camera || !loop.Rest || !loop.Rest.enabled || current == null ||
+                pose.Run != current.Run || !VidalNeedleView.TryFrame(pose,out var tip,out var frame)) return false;
             if (skin == null ? current.Parts.Count != 0 :
                 skin.disposed || skin.relief == null || skin.partCount != current.Parts.Count)
                 return false;
@@ -824,10 +984,10 @@ namespace Blackheads.Face
                 var s = skin.active[key.Id];
                 if ((s.Position-pose.Points[1]).sqrMagnitude > Error*Error ||
                     Vector3.Dot(s.Normal,pose.Normal) < .999f) return false;
-                apex = new Sight(loop,skin.summits[slot]);
+                apex = new Sight(loop,camera,skin.summits[slot]);
                 if (Vector3.Dot(s.Normal,apex.Direction) < .7f) return false;
             }
-            var end = new Sight(loop,tip);
+            var end = new Sight(loop,camera,tip);
             if (Vector3.Dot(pose.Normal,end.Direction) < .7f) return false;
             // Full distance reports refer to the displayed instant. For the
             // gameplay predicate include all of the supplied lateral travel.
@@ -981,22 +1141,30 @@ namespace Blackheads.Face
 
         float Blood(int index,SkinSite site,PartKey key)
         {
-            if (Session == null || loop.Parts != this) return 0;
+            if (probe == null && (Session == null || loop.Parts != this)) return 0;
             ref var spot = ref spots[index];
             if (!spot.Found)
             {
-                var history = Session.Loop.Transitions;
-                for (int j=history.Count-1;j>=0;j--)
+                if (probe != null)
                 {
-                    var e = history[j];
-                    if (e.Event != EventKind.Detached || !key.Equals(e.Key)) continue;
+                    if (!probe.TryDetached(key,out spot.Detached)) return 0;
                     spot.Found = true;
-                    spot.Detached = e.At;
-                    break;
+                }
+                else
+                {
+                    var history = Session.Loop.Transitions;
+                    for (int j=history.Count-1;j>=0;j--)
+                    {
+                        var e = history[j];
+                        if (e.Event != EventKind.Detached || !key.Equals(e.Key)) continue;
+                        spot.Found = true;
+                        spot.Detached = e.At;
+                        break;
+                    }
                 }
                 if (!spot.Found) return 0;
             }
-            float elapsed = (float)(Session.Loop.Timeline.ActiveSeconds-spot.Detached);
+            float elapsed = (float)((probe?.ActiveSeconds ?? Session.Loop.Timeline.ActiveSeconds)-spot.Detached);
             bool large = site.Kind == 3;
             float growth = VidalNeedleView.Ease(.08f,large ? .42f : .31f,elapsed);
             if (spot.Wiped || growth <= 0 || !large && (site.Id & 3)==0)
@@ -1006,7 +1174,7 @@ namespace Blackheads.Face
             }
             if (spot.Bead == null)
             {
-                spot.Bead = new Body(loop,wet,$"Blood {site.Id}");
+                spot.Bead = new Body(this,wet,$"Blood {site.Id}");
                 masses.Blood(spot.Bead.Mesh);
                 surfaceCoordinates.Clear();
                 for (int v=0;v<spot.Bead.Mesh.vertexCount;v++) surfaceCoordinates.Add(new Vector4(0,0,0,-1));
@@ -1082,8 +1250,13 @@ namespace Blackheads.Face
                 upload = true;
             }
             if (upload) response.Apply(false,false);
-            // A replacement layout is validated while the previous one is still bound.
-            if ((loop.Parts == null || loop.Parts == this) && loop.Skin.GetTexture(Response) != response)
+            BindResponse();
+        }
+
+        void BindResponse()
+        {
+            if (activated && response && (loop.Parts == null || loop.Parts == this) &&
+                loop.Skin.GetTexture(Response) != response)
             {
                 loop.Skin.SetTexture(Response,response);
                 loop.Skin.SetVector("_DomeScale",catalog.DomeScale);
@@ -1143,12 +1316,15 @@ namespace Blackheads.Face
 
             RestoreGrip(current);
             UpdateDomes(current);
-            foreach (var channel in Contact)
+            if (activated)
             {
-                var value = loop.Skin.GetVector(channel);
-                material.SetVector(channel,value);
-                if (flake) flake.SetVector(channel,value);
-                if (wet) wet.SetVector(channel,value);
+                foreach (var channel in Contact)
+                {
+                    var value = loop.Skin.GetVector(channel);
+                    material.SetVector(channel,value);
+                    if (flake) flake.SetVector(channel,value);
+                    if (wet) wet.SetVector(channel,value);
+                }
             }
             bool rebuild = dirty || !ReferenceEquals(current,previous) && !OnlyAccess(current);
             if (rebuild)
@@ -1161,6 +1337,7 @@ namespace Blackheads.Face
                 foreach (var p in current.Parts)
                 {
                     if (p.Kind != 8 || splits.Contains(new PartKey(p.Key.Run,p.Key.Id,0))) continue;
+                    if (active[p.Key.Id].Shape.Groups.Count != 2) continue;
                     var group = active[p.Key.Id].Shape.Groups[p.Key.Part];
                     seamTravel.TryGetValue(p.Key.Id,out float other);
                     seamTravel[p.Key.Id] = other + (float)(.5 * group.DepthM * p.Path);
@@ -1179,7 +1356,7 @@ namespace Blackheads.Face
                 var site = active[key.Id];
                 if (!bodies.TryGetValue(key,out var body))
                 {
-                    body = new Body(loop,site.Kind == 10 ? flake : site.Kind is 2 or 3 && wet ? wet : material,$"Skin {key.Run}/{key.Id}/{key.Part}");
+                    body = new Body(this,site.Kind == 10 ? flake : site.Kind is 2 or 3 && wet ? wet : material,$"Skin {key.Run}/{key.Id}/{key.Part}");
                     bodies.Add(key,body);
                 }
                 // Start a linked bend from the original form on every pose, including tool changes.
@@ -1206,12 +1383,12 @@ namespace Blackheads.Face
                 HairParts.Build(mesh,site,part,splits.Contains(new PartKey(k.Run,k.Id,k.Part-1)),splits.Contains(k),
                     seamTravel.TryGetValue(k.Id,out float common) ? common : -1f);
             }
-            else if (part.Kind == 10 && part.Owner == Owner.InFlight && Session != null)
+            else if (part.Kind == 10 && part.Owner == Owner.InFlight && (Session != null || probe != null))
             {
                 float fold = 1;
-                foreach (var seat in Session.Loop.ScheduledLandings)
+                foreach (var seat in probe == null ? Session.Loop.ScheduledLandings : probe.Scheduled)
                     if (seat.Key.Equals(part.Key))
-                        fold = PartFlight.RemainingFold(seat,Session.Loop.Timeline.ActiveSeconds);
+                        fold = PartFlight.RemainingFold(seat,probe?.ActiveSeconds ?? Session.Loop.Timeline.ActiveSeconds);
                 body.Fold = fold;
                 masses.Build(mesh,site,part,fold);
             }
@@ -1309,20 +1486,20 @@ namespace Blackheads.Face
             ClearSpots();
             if (response)
             {
-                if (loop && loop.Skin && loop.Skin.GetTexture(Response) == response)
+                if (activated && loop && loop.Skin && loop.Skin.GetTexture(Response) == response)
                 {
                     loop.Skin.SetTexture(Response,null);
                     loop.Skin.SetVector("_DomeScale",new Vector4(1,1,0,0));
                 }
                 LoopView.Free(response);
             }
-            masses.Dispose();
-            field.Dispose();
-            if (filter && filter.sharedMesh == Surface) filter.sharedMesh = loop.Display;
-            LoopView.Free(Surface);
+            masses?.Dispose();
+            field?.Dispose();
+            if (activated && filter && filter.sharedMesh == Surface) filter.sharedMesh = loop ? loop.Display : null;
+            if (Surface) LoopView.Free(Surface);
             if (flake) LoopView.Free(flake);
             if (wet) LoopView.Free(wet);
-            LoopView.Free(material);
+            if (material) LoopView.Free(material);
         }
     }
 }

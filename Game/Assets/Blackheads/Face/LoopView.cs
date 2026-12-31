@@ -245,10 +245,11 @@ namespace Blackheads.Face
                 input.Router, rim, metal, hair);
         }
 
-        internal MeshRenderer AddMesh(Mesh mesh, Material material)
+        internal MeshRenderer AddMesh(Mesh mesh, Material material, bool detached = false)
         {
             var obj = new GameObject(mesh.name);
-            obj.transform.SetParent(transform, false);
+            if (detached) obj.SetActive(false);
+            else obj.transform.SetParent(transform, false);
             obj.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = obj.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;
@@ -256,14 +257,14 @@ namespace Blackheads.Face
         }
 
         void OnEnable() => Connect();
-        internal void Connect()
+        internal void Connect(VacuumView preparedNozzle = null)
         {
             if (connected || (tools && Character == null)) return;
             connected = true;
             input.Router.Rotate += Orbit;
             input.Router.Zoom += Zoom;
             input.Router.Focus += Focus;
-            if (tools) { ConnectTools(); return; }
+            if (tools) { ConnectTools(preparedNozzle); return; }
             input.Router.ToolContact += Contact;
             if (Session != null) Session.Stepped += Apply;
         }
@@ -296,7 +297,7 @@ namespace Blackheads.Face
 
         void OnDestroy()
         {
-            if (tools) { ReleaseParts(); RemoveProfileControls(); }
+            if (tools) { DiscardCandidates(); ReleaseParts(); RemoveProfileControls(); }
             DisposeCopies();
         }
         internal void DisposeCopies()

@@ -184,11 +184,15 @@ namespace Blackheads.Face
         internal Shape Profile(int kind) => kind <= 10 ? profiles[kind-1] : default;
 
         public SkinCatalog(TextAsset source, string meshVersion, Mesh rest)
+            : this(rest ? new NoseLayout.Surface(rest) : null,source,meshVersion) { }
+
+        // Hash and resolve the very same immutable vertex/index snapshot.
+        internal SkinCatalog(NoseLayout.Surface rest,TextAsset source,string meshVersion)
         {
-            if (!source || !rest) throw new InvalidDataException("Missing skin export or rest mesh.");
+            if (!source || rest == null) throw new InvalidDataException("Missing skin export or rest mesh.");
             var file = JsonUtility.FromJson<Table>(source.text);
             if (file == null || file.version != 1 || string.IsNullOrEmpty(meshVersion) ||
-                file.meshVersion != meshVersion || file.unityMeshSha256 != new NoseLayout.Surface(rest).Fingerprint() ||
+                file.meshVersion != meshVersion || file.unityMeshSha256 != rest.Fingerprint() ||
                 file.shapes?.Length != 12)
                 throw new InvalidDataException("Incompatible SkinShapes.json or rest geometry.");
             data = file.shapes;
@@ -557,13 +561,13 @@ namespace Blackheads.Face
 
         // K7 already supplied the only run. Preserve its confirmed shapes, including
         // scrape eligibility, and keep every background placement in input order.
-        internal static SkinParts Prepare(LoopView loop,SkinCatalog catalog,CharacterSession session,Placement[] sites)
+        internal static SkinParts Prepare(LoopView loop,SkinCatalog catalog,CharacterSession session,
+            Placement[] sites,NoseLayout.Surface geometry = null)
         {
             if (!loop || catalog == null || session?.Loop == null || sites == null)
                 throw new InvalidDataException("Missing Face02 view, catalogue, session or placements.");
             if (!loop.Rest || !loop.Rest.sharedMesh || !loop.Rest.sharedMesh.isReadable)
                 throw new InvalidDataException("Missing readable Face02 rest geometry.");
-            NoseLayout.Surface geometry = null;
             int activeIndex = 0;
             var layout = new SkinSite[sites.Length];
             for (int i = 0; i < sites.Length; ++i)

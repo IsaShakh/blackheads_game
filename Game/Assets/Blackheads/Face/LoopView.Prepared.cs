@@ -94,7 +94,8 @@ namespace Blackheads.Face
                 var rest = surface.sharedMesh;
                 var placements = new Placement[sites.Count];
                 for (int i=0; i<placements.Length; i++) placements[i] = sites[i];
-                var catalog = ValidateLayout(session,placements,limits,gapM,out failedId);
+                var geometry = new NoseLayout.Surface(rest);
+                var catalog = ValidateLayout(session,placements,limits,gapM,geometry,out failedId);
                 var cameraPath = new FaceOrbit(this,session);
                 if (cameraPath.Count != orbit.Count || cameraPath.Count == 0)
                     throw new InvalidDataException("Face02 camera stops have no matching visible support.");
@@ -102,7 +103,7 @@ namespace Blackheads.Face
                 CarrierSlots slots = null;
                 if (placements.Length != 0)
                 {
-                    staged = SkinParts.Prepare(this,catalog,session,placements);
+                    staged = SkinParts.Prepare(this,catalog,session,placements,geometry);
                     if (Appearance.LowDetail)
                     {
                         staged.SetLowDetail(true);
@@ -169,7 +170,7 @@ namespace Blackheads.Face
         }
 
         SkinCatalog ValidateLayout(CharacterSession session,Placement[] sites,ScrapeLimits limits,float gapM,
-            out int failedId)
+            NoseLayout.Surface geometry,out int failedId)
         {
             failedId = 0;
             var layout = session.Layout;
@@ -200,7 +201,7 @@ namespace Blackheads.Face
             var parts = new Dictionary<PartKey,PartState>();
             foreach (var part in snapshot.Parts) parts.Add(part.Key,part);
             var catalog = ValidateSites(shapesExport,sites,session.AppliedSettings,
-                new NoseLayout.Surface(surface.sharedMesh),out var targets,out failedId);
+                geometry,out var targets,out failedId);
             int index = 0;
             for (int i=0; i<sites.Length; ++i)
             {
@@ -242,7 +243,7 @@ namespace Blackheads.Face
         {
             failedId = 0;
             var hash = Layout.Support.SupportHash;
-            var catalog = new SkinCatalog(export,Character.MeshVersion,surface.sharedMesh);
+            var catalog = new SkinCatalog(geometry,export,Character.MeshVersion);
             var active = new HashSet<int>();
             var seen = new Dictionary<int,Placement>();
             foreach (var p in sites)

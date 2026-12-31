@@ -16,10 +16,12 @@ namespace Blackheads.Face
             surface && surface.enabled && surface.gameObject.activeInHierarchy && surface.sharedMesh &&
             surface.transform.localToWorldMatrix.Equals(transform.localToWorldMatrix) &&
             trial && !trial.enabled && !trial.orthographic && !trial.usePhysicalProperties &&
-            trial.nearClipPlane > 0 && trial.farClipPlane > .116f && trial.aspect > 0 &&
+            trial.nearClipPlane is >0 and <.116f && trial.farClipPlane > .116f && trial.aspect > 0 &&
             trial.pixelWidth > 0 && trial.pixelHeight > 0 && view && trial != view &&
             !view.transform.IsChildOf(trial.transform) && !transform.IsChildOf(trial.transform) &&
-            !surface.transform.IsChildOf(trial.transform) && CenteredPerspective(trial.projectionMatrix);
+            !surface.transform.IsChildOf(trial.transform) && !trial.transform.IsChildOf(transform) &&
+            !trial.transform.IsChildOf(view.transform) && !trial.transform.IsChildOf(surface.transform) &&
+            CenteredPerspective(trial.projectionMatrix);
 
         // A stored asymmetric projection cannot be driven by the live orbit's FOV.
         static bool CenteredPerspective(Matrix4x4 p) => p.m33 == 0 && p.m32 == -1 &&
@@ -47,6 +49,9 @@ namespace Blackheads.Face
             {
                 if (!CanProbe(trialCamera))
                     throw new InvalidDataException("Expected a ToolsV2 portrait and an independent disabled perspective camera.");
+                foreach (var existing in probes)
+                    if (existing.Camera == trialCamera)
+                        throw new InvalidDataException("This camera already belongs to another Face02 trial.");
                 if (placements == null || !confirmed.Valid)
                     throw new InvalidDataException("Missing layout or invalid settings.");
                 if (!shapesExport) throw new InvalidDataException("Missing Face02 SkinShapes catalog.");

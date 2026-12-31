@@ -18,7 +18,7 @@ namespace Blackheads.Tests
     {
         const string Root = "Assets/Blackheads/Face/Variant02/";
         LoopView loop;
-        Camera trial;
+        Camera trial, secondCamera;
         TextAsset export;
         ToolDriver driver;
         CharacterProfile profile;
@@ -50,6 +50,7 @@ namespace Blackheads.Tests
         {
             LoopView.EditorLaunchForNextLoad = false;
             if (trial) Object.Destroy(trial.gameObject);
+            if (secondCamera) Object.Destroy(secondCamera.gameObject);
         }
 
         FaceGeometry Create(params Placement[] sites)
@@ -57,6 +58,50 @@ namespace Blackheads.Tests
             Assert.IsTrue(loop.TryCreateGeometry(export,sites,SkinSettings.Default,trial,
                 out var geometry,out int failedId,out var reason),$"{failedId}: {reason}");
             return geometry;
+        }
+
+        FaceGeometry Second(params Placement[] sites)
+        {
+            secondCamera = new GameObject("Independent K7 trial").AddComponent<Camera>();
+            secondCamera.CopyFrom(trial);
+            secondCamera.enabled = false;
+            Assert.IsTrue(loop.TryCreateGeometry(export,sites,SkinSettings.Default,secondCamera,
+                out var geometry,out int failedId,out var reason),$"{failedId}: {reason}");
+            return geometry;
+        }
+
+        [Test]
+        public void CamerasCannotBeSharedBetweenConcurrentReplays()
+        {
+            using var first = Create();
+            var a = AnchorOf(loop.Control(25));
+            Assert.IsTrue(first.TryAim(a,.016f,Vector2.zero));
+            var projection = trial.projectionMatrix;
+            var view = trial.worldToCameraMatrix;
+            Assert.IsFalse(loop.TryCreateGeometry(export,System.Array.Empty<Placement>(),SkinSettings.Default,trial,
+                out _,out _,out var reason));
+            Assert.IsNotEmpty(reason);
+            using var other = Second();
+            Assert.IsTrue(other.TryAim(AnchorOf(loop.Control(52)),.024f,Vector2.zero));
+            Assert.AreEqual(view,trial.worldToCameraMatrix);
+            Assert.AreEqual(projection,trial.projectionMatrix);
+            first.Dispose();
+            using var reuse = Create();
+            Assert.IsTrue(reuse.TryAim(a,.016f,Vector2.zero));
+        }
+
+        [Test]
+        public void RejectsProbeUnderLiveHeadOrWithClippedSupport()
+        {
+            trial.transform.SetParent(loop.SkinFilter().transform,false);
+            var view = trial.worldToCameraMatrix;
+            Assert.IsFalse(loop.TryCreateGeometry(export,System.Array.Empty<Placement>(),SkinSettings.Default,trial,
+                out _,out _,out _));
+            Assert.AreEqual(view,trial.worldToCameraMatrix);
+            trial.transform.SetParent(null);
+            trial.nearClipPlane = .2f;
+            Assert.IsFalse(loop.TryCreateGeometry(export,System.Array.Empty<Placement>(),SkinSettings.Default,trial,
+                out _,out _,out _));
         }
 
         static Anchor AnchorOf(NoseLayout.Target target) => new(target.Triangle,target.Weights);
@@ -336,7 +381,7 @@ namespace Blackheads.Tests
             var free = new Placement(4,"forehead",a,4,.0004f,Hash,catalog.Shapes()[0]);
             var occupied = new Placement(7,"forehead",AnchorOf(sibling),7,.00034f,Hash,catalog.Shapes()[7]);
             using var alone = Create(free);
-            using var pair = Create(occupied,free);
+            using var pair = Second(occupied,free);
             var t = new SessionTarget(4,1,"forehead",1,free.Shape);
             var single = LoopSession.CreateTools(new[]{t},42);
             var both = LoopSession.CreateTools(new[]{t,new SessionTarget(7,8,"forehead",2,occupied.Shape)},42);
@@ -345,6 +390,7 @@ namespace Blackheads.Tests
             var singleKey = single.Current.Parts[0].Key;
             Assert.IsTrue(alone.Reset(single.Current));
             Assert.IsTrue(pair.Reset(both.Current));
+            Assert.IsTrue(alone.TryAim(a,.024f,Vector2.zero));
             Assert.IsTrue(pair.TryAim(a,.024f,Vector2.zero));
             var x = Vector3.Cross(sibling.Normal,Vector3.up).normalized*.00025f;
             var y = Vector3.Cross(sibling.Normal,x);
@@ -416,7 +462,7 @@ namespace Blackheads.Tests
             var filter = loop.SkinFilter();
             var mesh = filter.sharedMesh;
             using var g = Create(p);
-            using var other = Create(p);
+            using var other = Second(p);
             Assert.IsTrue(g.TryAim(a,.016f,Vector2.zero));
             var grips = Grips(g);
             var initial = first.Current;

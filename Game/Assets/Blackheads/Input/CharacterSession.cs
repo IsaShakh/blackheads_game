@@ -83,7 +83,8 @@ namespace Blackheads.Gestures
 
         internal bool CanContinueAfterAccess(int id) => needleRoutes.Contains(id);
 
-        internal CharacterSession WithPlacements(Placement[] active, SessionTarget[] targets, Route[] proofs = null)
+        internal CharacterSession WithPlacements(Placement[] active, SessionTarget[] targets, Route[] proofs = null,
+            GestureRouter isolated = null, int? seed = null)
         {
             var zones = new Zone[Zones.Count];
             for (int i = 0; i < zones.Length; i++)
@@ -96,8 +97,13 @@ namespace Blackheads.Gestures
                     if (site.Zone == original.Id) bindings.Add(site.Binding);
                 zones[i] = new Zone(original.Id, original.Mask, points, bindings.ToArray());
             }
-            var session = new CharacterSession(Layout.WithPlacements(active, targets), router, zones,
+            var session = new CharacterSession(Layout.WithPlacements(active, targets, seed), isolated ?? router, zones,
                 MeshVersion, MasksVersion, ControlPointsVersion);
+            // Trial runs can attempt the entire sequence. On the live router only a
+            // successful shared proof below can ever enable the needle.
+            if (isolated != null && isolated != router)
+                foreach (var target in targets)
+                    if (target.Kind is 2 or 3) session.needleRoutes.Add(target.Id);
             // Only K7's successful shared replay proves a continuation. Do not retain
             // mutable proof arrays, cameras or author-supplied alternative routes.
             if (proofs != null)

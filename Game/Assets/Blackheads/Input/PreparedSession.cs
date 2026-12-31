@@ -1,0 +1,60 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Blackheads.Gestures
+{
+    // One K7 result for the driver and the scene owner. Sites includes background
+    // and the applied dimensions. Only Pool may be used for another T10 selection.
+    public sealed class PreparedSession
+    {
+        public readonly CharacterSession Session;
+        public readonly CharacterProfile Profile;
+        public readonly IReadOnlyList<Placement> Pool, Sites;
+        public readonly IReadOnlyList<Route> Proofs;
+        public readonly IReadOnlyList<(int Id,string Reason)> Excluded;
+        public readonly SkinSettings Settings;
+        public readonly ScrapeLimits Limits;
+        public readonly float GapM;
+        public readonly FaceRouteProbe Probe;
+        public readonly string CaseId, ShapesHash;
+        public readonly int Seed;
+        public readonly long Run;
+        public readonly TextAsset Export;
+
+        internal PreparedSession(CharacterSession session, CharacterProfile profile, Placement[] sites,
+            ScrapeLimits limits, float gap, IReadOnlyList<(int Id,string Reason)> excluded,
+            Route[] proofs, FaceRouteProbe probe)
+        {
+            Session = session;
+            Run = session.Loop.Current.Run;
+            Settings = session.AppliedSettings;
+            Profile = profile;
+            Pool = session.Template.Pool;
+            Sites = Array.AsReadOnly(sites);
+            Limits = limits;
+            GapM = gap;
+            Excluded = excluded;
+            Proofs = Array.AsReadOnly((Route[])proofs.Clone());
+            Probe = probe;
+            var input = session.Template.Face;
+            CaseId = input.CaseId;
+            Seed = input.Seed;
+            ShapesHash = input.ShapesHash;
+            Export = input.Export;
+        }
+    }
+
+    // F3 contract. Preparation must not touch the live Run. Dispose releases
+    // uncommitted copies. Commit binds views, driver and diagnostics together.
+    public interface IPreparedSessionScene
+    {
+        bool TryPrepareSession(PreparedSession candidate, out IPreparedPresentation presentation,
+            out int failedId, out string reason);
+    }
+
+    public interface IPreparedPresentation : IDisposable
+    {
+        void Commit();
+    }
+}

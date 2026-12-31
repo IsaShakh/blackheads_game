@@ -1,0 +1,77 @@
+using System;
+using Blackheads.Session;
+using UnityEngine;
+using Target = Blackheads.Gestures.NoseLayout.Target;
+using V3 = System.Numerics.Vector3;
+
+namespace Blackheads.Gestures
+{
+    // Match the F3 rest-surface seat without instantiating a mesh or flight.
+    // Register performs the final K6 check and schedules the real K3 transition.
+    internal static class FaceLanding
+    {
+        static V3 Numeric(Vector3 p) => new(p.x,p.y,p.z);
+
+        internal static bool TryLand(MeshCollider rest, ToolDriver driver, SupportQuery support,
+            FaceExamples face, Placement[] sites, Placement site, Target p, PartKey key, double at)
+        {
+            var data = face.Data(site.Kind);
+            float across = 1, depth = 1;
+            if (site.Kind<=3)
+            {
+                var original = face.Original(site.Kind);
+                across = site.Kind==1 ? (float)(site.Shape.MouthDiameterMeters/original.MouthDiameterMeters)
+                    : site.RadiusM/data.radiusM;
+                depth = (float)(site.Shape.DepthMeters/original.DepthMeters);
+                if (site.Kind==1) across = Mathf.Max(across,depth);
+            }
+            var shape = Array.ConvertAll(data.landing,v=>new Vector2(v.x*depth,v.y*across));
+            float radius = 0;
+            foreach (var vertex in shape) radius = Mathf.Max(radius,vertex.magnitude);
+            float distance = radius+Mathf.Min(.00125f,site.RadiusM)+.00008f;
+            var first = Vector3.Cross(p.Normal,Vector3.up).normalized;
+            var mesh = driver.Character.Layout.Support.Geometry;
+            var snapshot = driver.Current;
+            for (int i=0;i<16;++i)
+            {
+                float angle = 22.5f*((i+1)/2)*(i%2==0 ? -1 : 1);
+                var direction = Quaternion.AngleAxis(angle,p.Normal)*first;
+                if (!LoopSupport.Project(rest,mesh,p.Position+direction*distance,p.Normal,out var hit) ||
+                    Vector3.Dot(hit.Normal,p.Normal)<.7f || Occupied(hit.Position)) continue;
+                var tangent = Vector3.ProjectOnPlane(direction,hit.Normal).normalized;
+                var up = Vector3.Cross(hit.Normal,tangent);
+                var outline = Array.ConvertAll(shape,v=>hit.Position+tangent*v.x+up*v.y);
+                var area = new Footprint(new Anchor(hit.Triangle,hit.Weights),new[]{outline},.0002f);
+                var check = support.Check(area,driver.Camera);
+                if (!check.Valid) continue;
+                float rise = 0;
+                foreach (var sample in check.Supports)
+                    rise = Mathf.Max(rise,Vector3.Dot(sample.PointM-hit.Position,hit.Normal));
+                for (int j=0;j<outline.Length;++j) outline[j] += rise*hit.Normal;
+                if (driver.Register(new LandingData(key,at,hit.Triangle,Numeric(hit.Weights),Numeric(hit.Position),
+                    Numeric(hit.Normal),Numeric(tangent),Array.ConvertAll(outline,Numeric)))) return true;
+            }
+            return false;
+
+            bool Occupied(Vector3 point)
+            {
+                foreach (var other in snapshot.Landings)
+                {
+                    if (V3.Distance(other.PointM,Numeric(point))>radius+.01f) continue;
+                    float r = 0;
+                    foreach (var vertex in other.FootprintM) r = Mathf.Max(r,V3.Distance(vertex,other.PointM));
+                    if (V3.Distance(other.PointM,Numeric(point))<=radius+r) return true;
+                }
+                foreach (var neighbor in sites)
+                {
+                    if (neighbor.Site==site.Site || neighbor.RadiusM==0 ||
+                        Vector3.Distance(mesh.Resolve(neighbor.Binding).Position,point)>=radius+neighbor.RadiusM) continue;
+                    if (!neighbor.Active) return true;
+                    foreach (var part in snapshot.Parts)
+                        if (part.Linked && part.Key.Id==neighbor.Id) return true;
+                }
+                return false;
+            }
+        }
+    }
+}

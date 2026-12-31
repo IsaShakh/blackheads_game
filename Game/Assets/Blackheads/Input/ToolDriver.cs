@@ -65,7 +65,23 @@ namespace Blackheads.Gestures
         public ViewSample View => new(cameraView.worldToCameraMatrix, cameraView.projectionMatrix,
             head.localToWorldMatrix, cameraView.pixelRect, Screen.safeArea, Screen.dpi, offset, path?.PairGain ?? gain);
 
-        internal double Now => Math.Max(through, input.ActiveTime);
+        public PreparedSession Prepared { get; private set; }
+        internal SupportQuery Support => support;
+        internal FaceRouteProbe Geometry { get; private set; }
+
+        internal void BindGeometry(FaceRouteProbe geometry)
+        {
+            Geometry = geometry;
+            geometry.Bind(this);
+            loop.GroupCommitted += LandReleased;
+        }
+
+        void LandReleased(Snapshot snapshot) => Geometry.LandReleased(this,snapshot);
+        internal GestureInput Input => input;
+        internal MeshCollider Rest => restSurface;
+        internal Camera Camera => cameraView;
+        internal string LastRejection { get; private set; }
+        internal double Now => input.ReplayOverlay ? through : Math.Max(through, input.ActiveTime);
         internal bool InViewport(Vector2 px) => cameraView && cameraView.pixelRect.Contains(px) && Screen.safeArea.Contains(px);
         internal bool Routes(ToolKind kind) => !probe || kind is not (ToolKind.Loop or ToolKind.Tissue);
 
@@ -83,7 +99,10 @@ namespace Blackheads.Gestures
         };
 
         public void Bind(GestureInput input, CharacterSession character, MeshCollider rest,
-            Camera camera, SurfacePackage package)
+            Camera camera, SurfacePackage package) => Bind(input,character,rest,camera,package,null);
+
+        internal void Bind(GestureInput input, CharacterSession character, MeshCollider rest,
+            Camera camera, SurfacePackage package, SupportQuery replaySurface)
         {
             if (!input || !camera || !rest || character?.Loop == null || character.Router != input.Router ||
                 package == null || character.Layout.Support?.SupportHash != package.SupportHash ||
@@ -91,7 +110,7 @@ namespace Blackheads.Gestures
             Connect(input, character.Loop, rest.transform, camera);
             this.character = character;
             restSurface = rest;
-            support = new SupportQuery(rest, package);
+            support = replaySurface ?? new SupportQuery(rest, package);
             SetHandler(ToolCode.Loop, new LoopContact(input, rest, camera));
             tissue = new TissueStroke(loop, rest, camera, input, support, package.Geometry);
             SetHandler(ToolCode.Tissue, tissue);
@@ -116,11 +135,14 @@ namespace Blackheads.Gestures
         public int Forecast(in SkinSettings settings) =>
             settings.Valid ? character?.Template?.Forecast(settings) ?? 0 : 0;
 
-        public bool TryStart(in SkinSettings settings, out Validation result)
+        public bool TryStart(in SkinSettings settings, out Validation result) =>
+            TryStart(settings,character?.Template,out result);
+
+        internal bool TryStart(in SkinSettings settings, SessionLayout layout, out Validation result)
         {
             result = new Validation(0, "settings");
             if (!settings.Valid) return false;
-            if (starting || advancing || disconnecting || character?.Template == null ||
+            if (starting || advancing || disconnecting || character?.Template == null || layout == null ||
                 !input || !restSurface || !restSurface.enabled || !cameraView ||
                 !restSurface.sharedMesh || restSurface.sharedMesh != character.Layout.RestMesh)
             {
@@ -136,7 +158,7 @@ namespace Blackheads.Gestures
                 var restart = input.GetComponent<ISessionScene>()?.RestartFor(restSurface, previous);
                 // F3's rendered test bodies (including background) have a fixed catalog.
                 // V1 supplies the playable profile after F10 can rebuild those bodies.
-                if (BladeProfile != null || restart != null && !previous.Template.Empty)
+                if (BladeProfile != null || restart != null && (!previous.Template.Empty || layout.Face != null))
                 {
                     result = new Validation(0, "presentation owns layout");
                     return false;
@@ -155,14 +177,17 @@ namespace Blackheads.Gestures
                 }
                 else
                 {
-                    result = previous.Template.Prepare(requested, restSurface, input.Router, out var next);
+                    result = layout.Prepare(requested, this, out var next, out var prepared);
                     if (!result.Valid) return false;
                     if (previous != character || next.Layout.Support.SupportHash != previous.Layout.Support.SupportHash)
                     {
                         result = new Validation(0, "profile changed");
                         return false;
                     }
+                    next.AppliedSettings = requested;
                     Install(next);
+                    Prepared = prepared;
+                    if (prepared!=null) BindGeometry(prepared.Probe);
                 }
                 character.AppliedSettings = requested;
                 if (settingsView) settingsView.Applied(requested);
@@ -178,7 +203,7 @@ namespace Blackheads.Gestures
             var rest = restSurface;
             var camera = cameraView;
             var pose = Posed;
-            var tissueMount = TissueCarrier;
+            var tissueMount = Geometry==null ? TissueCarrier : null;
             var tray = BladeCarrier;
             var reservoir = Vacuum.Carrier;
             var clear = NeedleClear;
@@ -226,9 +251,11 @@ namespace Blackheads.Gestures
             input.StartClock(through);
             closed = through > 0;
             watermark = through;
-            InputSystem.onBeforeUpdate += BeforeInput;
             path = new ToolPath(input);
             input.Router.Driver = this;
+            LastRejection = null;
+            if (input.ReplayOverlay) return;
+            InputSystem.onBeforeUpdate += BeforeInput;
             input.AddPalette();
             restoreMerging = !InputSystem.settings.disableRedundantEventsMerging;
             InputSystem.settings.disableRedundantEventsMerging = true;
@@ -256,6 +283,7 @@ namespace Blackheads.Gestures
 
         internal void Record(string kind, double at, TouchSample touch = default, string zone = null)
         {
+            if (kind == "miss") LastRejection = zone;
             if (kind=="tool" && input.Router.SelectedTool!=ToolKind.Strip)
                 Strip?.Dismiss(at,!advancing && path.Pending.Count==0);
             if (kind=="zone") Strip?.ZoneChanged();
@@ -363,8 +391,11 @@ namespace Blackheads.Gestures
             try
             {
                 Advance(activeSeconds);
-                if (tissue != null) Friction();
-                if (blade != null) Slide();
+                if (!input.ReplayOverlay)
+                {
+                    if (tissue != null) Friction();
+                    if (blade != null) Slide();
+                }
             }
             finally
             {
@@ -848,7 +879,9 @@ namespace Blackheads.Gestures
             bool stopping = path.Pending.Exists(k => k.Phase == Phase.Canceled);
             Drain();
             if (!probe && !stopping) loop.Timeline.Flush(through, through);
-            InputSystem.onBeforeUpdate -= BeforeInput;
+            loop.GroupCommitted -= LandReleased;
+            Geometry = null;
+            if (!input.ReplayOverlay) InputSystem.onBeforeUpdate -= BeforeInput;
             input.Router.Driver = null;
             recorded = null;
             input.RemoveToolChoices();
@@ -888,6 +921,7 @@ namespace Blackheads.Gestures
             path = null;
             input = null;
             character = null;
+            Prepared = null;
             support = null;
             head = null;
             cameraView = null;

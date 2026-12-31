@@ -77,7 +77,7 @@ namespace Blackheads.Gestures
             nozzle.motor.playOnAwake = false;
             nozzle.motor.loop = true;
             nozzle.motor.volume = 0;
-            nozzle.motor.clip = nozzle.air = CreateAir();
+            if (!input.ReplayOverlay) nozzle.motor.clip = nozzle.air = CreateAir();
             return nozzle;
         }
 

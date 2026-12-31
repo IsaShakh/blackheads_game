@@ -39,8 +39,13 @@ namespace Blackheads.Gestures
         public GestureRouter Router => router ??= new GestureRouter(
             Screen.dpi > 0 ? Screen.dpi * 0.08f : 16f);
 
+        // A replay owns its router and clock. Read the actual overlay, never
+        // subscribe it to hardware events or create another palette.
+        internal GestureInput ReplayOverlay { get; set; }
+
         private void OnEnable()
         {
+            if (ReplayOverlay) return;
             if (router?.Driver == null) StartClock(0);
             FitControls();
             Router.SelectionChanged += RefreshButtons;
@@ -54,6 +59,7 @@ namespace Blackheads.Gestures
 
         private void OnDisable()
         {
+            if (ReplayOverlay) return;
             Router.SelectionChanged -= RefreshButtons;
             Touch.onFingerDown -= ReadTouch;
             Touch.onFingerMove -= ReadTouch;
@@ -162,6 +168,7 @@ namespace Blackheads.Gestures
         // overlap with the patch bounds even if no sampled edge crosses the control.
         internal bool CoversButton(Vector2 min, Vector2 max)
         {
+            if (ReplayOverlay) return ReplayOverlay.CoversButton(min,max);
             var graphics = GraphicRegistry.GetGraphicsForCanvas(toolButton.image.canvas);
             for (int i = 0; i < graphics.Count; i++)
             {
@@ -179,6 +186,7 @@ namespace Blackheads.Gestures
         // Clip the whole segment against the overlay, including a fast stroke across a narrow button.
         internal float FirstButton(Vector2 from, Vector2 to)
         {
+            if (ReplayOverlay) return ReplayOverlay.FirstButton(from,to);
             float first = float.PositiveInfinity;
             var delta = to - from;
             var graphics = GraphicRegistry.GetGraphicsForCanvas(toolButton.image.canvas);
@@ -207,6 +215,7 @@ namespace Blackheads.Gestures
 
         private void Update()
         {
+            if (ReplayOverlay) return;
             FitControls();
 #if UNITY_EDITOR || UNITY_STANDALONE
             var mouse = Mouse.current;

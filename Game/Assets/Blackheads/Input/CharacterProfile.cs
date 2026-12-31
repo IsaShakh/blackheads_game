@@ -68,6 +68,13 @@ namespace Blackheads.Gestures
             return empty;
         }
 
+        internal CharacterSession OpenSupported(MeshCollider surface, GestureRouter router)
+        {
+            if (mode != ProfileMode.ToolsV2 || !support || !eligibility)
+                throw new InvalidDataException("ToolsV2 requires Support.bytes and Eligibility.bytes.");
+            return OpenSupported(surface, router, support.bytes, eligibility.bytes);
+        }
+
         internal CharacterSession OpenSupported(MeshCollider surface, GestureRouter router, byte[] data, byte[] gates)
             => Open(surface, router, true, data, gates);
 

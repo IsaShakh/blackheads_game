@@ -469,6 +469,7 @@
       "row": 6,
       "caseId": "R6",
       "input": "На каждом боку Y = 8 мм, X от ±14 до ±22 мм и обратно",
+      "viewRegression": "VacuumViewTests.TwoSealsAcrossTheWing",
       "expected": "В свежих проходах проверить по порядку 9 ↔ 10 и 19 ↔ 20 с удержанием в центрах. 8 и 18 остаются / При двух полных посадках на стороне +2/2, нос и соответствующая щека по одному. Повтор 0/0 / Два раздельных импульса при двух выходах",
       "regression": "VacuumSelectionTests.Face02WingFoldAndCheek"
     },
@@ -553,6 +554,7 @@
       "row": 4,
       "caseId": "R1",
       "input": "01 на полпути, увести поперёк до срыва, снова захватить",
+      "viewRegression": "TweezersViewTests.SlipKeepsTheSideForANewGrip",
       "expected": "Скольжение относительно грани, зев пуст. На коже связанный выступ, в повторе та же часть / 0 до финала, трение стихает без импульса",
       "regression": "TweezersTests.TightPairKeepsIdUntilSlipAndRequiresNewBegin"
     },

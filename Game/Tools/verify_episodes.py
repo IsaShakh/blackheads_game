@@ -40,6 +40,8 @@ def verify_sources(report, index):
             values = [s.strip() for s in rows[n-1].split("|")[1:-1]]
             require((spec["row"], spec["input"], spec["expected"]) == (n, values[0], " / ".join(values[1:])), key)
             require(spec["regression"] in methods, (key, spec["regression"]))
+            if "viewRegression" in spec:
+                require(spec["viewRegression"] in methods, (key, spec["viewRegression"]))
             if spec["regression"] == "EpisodeReplayTests.ArticleScenario":
                 code = f"{file.name[:2]}-{n:02}"
                 require(spec["article"] == "S" + code and f'ArticleScenario("{code}")' in articles_run, key)

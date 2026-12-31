@@ -9,7 +9,7 @@ namespace Blackheads.Face
     internal static class ContactSurface
     {
         public static Mesh Create(Mesh source, PoreMotion[] pores, byte[] visibility, string meshHash,
-            bool dense = false, bool local = false, bool portrait = false, bool tools = false)
+            bool dense = false, bool local = false, bool portrait = false, bool tools = false, int fieldSites = 0)
         {
             if (visibility.Length != meshHash.Length + source.vertexCount * 4 ||
                 System.Text.Encoding.ASCII.GetString(visibility, 0, meshHash.Length) != meshHash)
@@ -46,16 +46,25 @@ namespace Blackheads.Face
                 return slot;
             }
 
-            var light = new List<Color32>(source.vertexCount);
+            // Face02 measured ~280k vertices before dense placement and ~1.6k more
+            // per 01. Reserve only within the measured range. Lists can still grow
+            // for wider openings, other exports or more sites without changing Split.
+            int capacity = source.vertexCount;
+            if (fieldSites > 0) capacity = 3*capacity + 1600*Mathf.Min(fieldSites,600);
+            var light = new List<Color32>(capacity);
             for (int i = meshHash.Length; i < visibility.Length; i += 4)
                 light.Add(new Color32(visibility[i], visibility[i+1], visibility[i+2], visibility[i+3]));
-            var v = new List<Vector3>(source.vertices);
-            var n = new List<Vector3>(source.normals);
-            var uv = new List<Vector2>(source.uv);
-            var tangents = new List<Vector4>(source.tangents);
-            var midpoints = new Dictionary<(int, int), int>();
+            var v = new List<Vector3>(capacity);
+            var n = new List<Vector3>(capacity);
+            var uv = new List<Vector2>(capacity);
+            var tangents = new List<Vector4>(capacity);
+            source.GetVertices(v);
+            source.GetNormals(n);
+            source.GetUVs(0,uv);
+            source.GetTangents(tangents);
+            var midpoints = new Dictionary<(int, int), int>(capacity-source.vertexCount);
             var original = source.triangles;
-            var triangles = new List<int>(original.Length * 2);
+            var triangles = new List<int>(fieldSites > 0 ? 6*capacity : original.Length*2);
             for (int i = 0; i < original.Length; i += 3)
                 Split(original[i], original[i + 1], original[i + 2]);
 

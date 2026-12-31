@@ -375,12 +375,16 @@ namespace Blackheads.Tests
                     Assert.That(row, Does.Contain($",NA,NA,NA,{fps},3,NA,1,1,simulated,"));
                 Assert.That(rows[1], Does.StartWith($"first,{60 * fps},{fps}.000,"));
                 Assert.That(rows[2], Does.StartWith($"last,{60 * fps},{fps}.000,"));
+                Assert.That(File.ReadAllLines(run.IntervalsPath), Has.Length.EqualTo(1));
+                Assert.That(rows[1], Does.EndWith(",0"));
+                Assert.That(rows[2], Does.EndWith(",0"));
                 Debug.Log("[Simulated performance]\n" + File.ReadAllText(run.FilePath));
             }
             finally
             {
                 run.Stop();
                 if (File.Exists(run.FilePath)) File.Delete(run.FilePath);
+                if (File.Exists(run.IntervalsPath)) File.Delete(run.IntervalsPath);
             }
         }
 

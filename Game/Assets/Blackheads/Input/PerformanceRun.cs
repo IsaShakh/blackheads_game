@@ -12,7 +12,8 @@ using UnityEngine.Profiling;
 
 namespace Blackheads.Gestures
 {
-    // A run belongs to one session. Only the two comparison windows retain frame intervals.
+    // A run belongs to one session. Keep all slow intervals, but only two
+    // comparison windows of ordinary frames. No file IO while measuring.
     internal sealed class PerformanceRun
     {
         [Serializable]
@@ -28,11 +29,15 @@ namespace Blackheads.Gestures
             private int slow, cpuCount, gpuCount;
             private double total, cpu, gpu;
 
-            public void Add(double ms, double threshold, double cpuMs, double gpuMs)
+            private int overBudget;
+            public string OverBudget => intervals.Count==0 ? "NA" : overBudget.ToString(CultureInfo.InvariantCulture);
+
+            public void Add(double ms, bool over, bool isLong, double cpuMs, double gpuMs)
             {
                 intervals.Add(ms);
                 total += ms;
-                if (ms > threshold) slow++;
+                if (isLong) slow++;
+                if (over) overBudget++;
                 if (cpuMs > 0 && double.IsFinite(cpuMs)) { cpu += cpuMs; cpuCount++; }
                 if (gpuMs > 0 && double.IsFinite(gpuMs)) { gpu += gpuMs; gpuCount++; }
             }
@@ -52,6 +57,19 @@ namespace Blackheads.Gestures
         }
 
         private readonly LoopSession session;
+        internal readonly struct Marker
+        {
+            public readonly string Name, Zone;
+            public readonly ToolKind? Tool;
+            public readonly PhaseKind? Phase;
+            public Marker(string name, string zone, ToolKind? tool, PhaseKind? phase) =>
+                (Name,Zone,Tool,Phase)=(name,zone,tool,phase);
+        }
+
+        private readonly List<(int frame,long elapsed,long duration,Marker marker,double cpu,double gpu)> slow = new();
+        private Marker previousMarker;
+        private int frame;
+        private long LongLimit => 3*Second/(2*targetFps);
         private readonly Minute first = new(), last = new();
         private readonly FrameTiming[] timing = new FrameTiming[1];
         private readonly int previousFps, targetFps;
@@ -62,6 +80,7 @@ namespace Blackheads.Gestures
         private long initial, peak;
         private bool stopped;
         public string FilePath { get; }
+        public string IntervalsPath { get; }
 
         public static PerformanceRun Start(LoopSession session, string config, string directory)
         {
@@ -74,7 +93,9 @@ namespace Blackheads.Gestures
         private PerformanceRun(LoopSession session, Settings settings, string directory)
         {
             this.session = session;
-            FilePath = Path.Combine(directory, $"performance-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.csv");
+            string id = $"{DateTime.UtcNow:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.csv";
+            FilePath = Path.Combine(directory, $"performance-{id}");
+            IntervalsPath = Path.Combine(directory, $"intervals-{id}");
             targetFps = settings.targetFps;
             var quality = QualitySettings.names[QualitySettings.GetQualityLevel()];
             metadata = string.Join(",", string.IsNullOrEmpty(settings.gitSha) ? "NA" : settings.gitSha,
@@ -84,7 +105,7 @@ namespace Blackheads.Gestures
             Application.targetFrameRate = targetFps;
         }
 
-        public void CaptureFrame()
+        public void CaptureFrame(GestureRouter router)
         {
             if (stopped) return;
             double now = Time.realtimeSinceStartupAsDouble;
@@ -99,10 +120,18 @@ namespace Blackheads.Gestures
                     gpu = timing[0].gpuFrameTime;
                 }
             }
-            Sample(now, Profiler.GetTotalAllocatedMemoryLong(), cpu, gpu);
+            var driver=router.Driver;
+            var pose=driver ? driver.LastPose : null;
+            bool camera=router.Mode==GestureMode.Camera;
+            bool contact=!camera && pose is { Valid:true } && pose.Value.Tool==ToolDriver.Code(router.SelectedTool);
+            PhaseKind? phase=contact && pose.Value.Key is PartKey key && session.TryRead(key,out var part)
+                ? part.Phase : null;
+            var marker=new Marker(camera ? "camera" : contact ? "contact" : "idle",
+                driver ? driver.Character?.ActiveZoneId : null,router.SelectedTool,phase);
+            Sample(now, Profiler.GetTotalAllocatedMemoryLong(), cpu, gpu,marker);
         }
 
-        public void Sample(double now, long bytes, double cpuMs = 0, double gpuMs = 0)
+        public void Sample(double now, long bytes, double cpuMs = 0, double gpuMs = 0, Marker marker = default)
         {
             if (stopped) return;
             // Round timestamps before subtracting. A fractional origin must not move a
@@ -113,13 +142,21 @@ namespace Blackheads.Gestures
             {
                 initial = bytes;
                 start = previous = timestamp;
+                previousMarker = marker;
                 return;
             }
             if (timestamp <= previous) return;
             // Assign each whole frame once, according to its start time.
             long elapsed = previous - start;
             Minute window = elapsed < 60 * Second ? first : elapsed >= 540 * Second ? last : null;
-            window?.Add((timestamp - previous) / 1_000_000d, 1500d / targetFps, cpuMs, gpuMs);
+            long duration = timestamp - previous;
+            // An ideal 1/30 or 1/60 alternates between two adjacent integer
+            // nanosecond durations. Accept both representations of the limit.
+            bool over = duration > (Second+targetFps-1)/targetFps;
+            window?.Add(duration/1_000_000d, over, duration>LongLimit, cpuMs, gpuMs);
+            if (over) slow.Add((frame,elapsed,duration,previousMarker,cpuMs,gpuMs));
+            frame++;
+            previousMarker = marker;
             previous = timestamp;
             if (timestamp - start < 600 * Second) return;
 
@@ -129,15 +166,32 @@ namespace Blackheads.Gestures
                 $"{seed},{session.Score},{session.CollectedCount},{metadata}";
             const string header = "minute,frames,avg_fps,p95_ms,long_frames,max_ms,cpu_avg_ms,gpu_avg_ms," +
                 "unity_start_bytes,unity_peak_bytes,unity_end_bytes,target_fps,targets,seed,detached,collected," +
-                "git_sha,version,device,os,resolution,quality,scene";
+                "git_sha,version,device,os,resolution,quality,scene,over_budget";
             try
             {
-                File.WriteAllLines(FilePath, new[] { header, "first," + first.Values() + shared, "last," + last.Values() + shared });
+                File.WriteAllLines(IntervalsPath,Intervals());
+                File.WriteAllLines(FilePath, new[] { header, "first," + first.Values() + shared + "," + first.OverBudget,
+                    "last," + last.Values() + shared + "," + last.OverBudget });
                 Debug.Log("[Performance] " + FilePath);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
                 Debug.LogError($"[Performance] {FilePath}: {e.Message}");
+            }
+        }
+
+        IEnumerable<string> Intervals()
+        {
+            yield return "run,target_fps,frame,start_ns,duration_ns,over_budget,long_frame,marker,zone,tool,phase,cpu_latest_ms,gpu_latest_ms";
+            string Metric(double value) => value>0 && double.IsFinite(value) ?
+                value.ToString("R",CultureInfo.InvariantCulture) : "NA";
+            foreach(var item in slow)
+            {
+                var m=item.marker;
+                yield return FormattableString.Invariant(
+                    $"{session.Current.Run},{targetFps},{item.frame},{item.elapsed},{item.duration},1,{(item.duration>LongLimit ? 1 : 0)},") +
+                    string.Join(",",Quote(m.Name),Quote(m.Zone),m.Tool?.ToString() ?? "NA",m.Phase?.ToString() ?? "NA",
+                        Metric(item.cpu),Metric(item.gpu));
             }
         }
 

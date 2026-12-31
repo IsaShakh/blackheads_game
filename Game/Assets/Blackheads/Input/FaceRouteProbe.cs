@@ -43,7 +43,7 @@ namespace Blackheads.Gestures
             result = null;
             if (route==null || !live || live.Prepared?.Probe!=this || !live.Camera || !live.Input ||
                 !rest || !rest.enabled || live.Rest!=rest || rest.sharedMesh!=source.Layout.RestMesh ||
-                live.HasSceneGeometry || !live.Correction.Equals(correction) ||
+                live.HasSceneGeometry || !live.Correction.Equals(correction) || !face.AssetsMatch() ||
                 !accepted.TryGetValue(route.Id,out var original) || original!=route) return false;
             using var trial = new Trial(this);
             trial.Reset();

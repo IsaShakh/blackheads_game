@@ -112,6 +112,8 @@ namespace Blackheads.Gestures
         internal readonly List<(int Id,string Reason)> Rejected = new();
         internal readonly TextAsset Export;
         internal readonly FaceCloth Cloth;
+        readonly TextAsset clothAsset;
+        readonly string clothHash;
         internal readonly string ShapesHash, CaseId;
         internal readonly int Seed;
         internal readonly ScrapeLimits Limits;
@@ -119,6 +121,15 @@ namespace Blackheads.Gestures
         internal string Gesture(int id) => gestures[id];
         internal Row Data(int kind) => rows[kind-1];
         internal Shape Original(int kind) => shapes[kind-1];
+
+        static string Hash(TextAsset asset)
+        {
+            using var sha = SHA256.Create();
+            return BitConverter.ToString(sha.ComputeHash(asset.bytes)).Replace("-","").ToLowerInvariant();
+        }
+
+        internal bool AssetsMatch() => Export && Hash(Export)==ShapesHash &&
+            (Cloth==null || clothAsset && Hash(clothAsset)==clothHash);
 
         internal void Configure(ref SkinSettings settings)
         {
@@ -134,8 +145,7 @@ namespace Blackheads.Gestures
             var table = JsonUtility.FromJson<Table>(asset.text);
             example = Array.Find(table.cases,c=>c.name==id);
             if (example == null) throw new InvalidDataException("unknown case");
-            using var sha = SHA256.Create();
-            ShapesHash = BitConverter.ToString(sha.ComputeHash(export.bytes)).Replace("-","").ToLowerInvariant();
+            ShapesHash = Hash(export);
             if (table.version != 1 || table.meshVersion != source.MeshVersion ||
                 table.masksVersion != source.MasksVersion || table.controlPointsVersion != source.ControlPointsVersion ||
                 table.supportHash != source.Layout.Support.SupportHash || table.shapesHash != ShapesHash)
@@ -145,7 +155,9 @@ namespace Blackheads.Gestures
                 throw new InvalidDataException("invalid skin catalog");
             if (example.sites?.Any(s=>s.gesture=="collect")==true)
             {
-                if (!sheet || BitConverter.ToString(sha.ComputeHash(sheet.bytes)).Replace("-","").ToLowerInvariant()!=table.sheetHash)
+                clothAsset = sheet;
+                clothHash = table.sheetHash;
+                if (!sheet || Hash(sheet)!=clothHash)
                     throw new InvalidDataException("missing or stale sheet");
                 Cloth = new FaceCloth(sheet);
             }

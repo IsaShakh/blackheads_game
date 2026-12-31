@@ -458,6 +458,29 @@ namespace Blackheads.Tests
             Assert.AreSame(before,driver.Prepared);
         }
 
+        sealed class NoContact : IToolHandler
+        {
+            public void Process(in ToolSpan span,ToolFrame output) { }
+        }
+
+        [TestCase("contact")]
+        [TestCase("profile")]
+        [TestCase("handler")]
+        public void NewStripConstraintsAreNeverLostAcrossValidation(string change)
+        {
+            var before = Start("strip",4);
+            if (change=="contact") driver.Strip.Contact = (_,_,_)=>(0,0);
+            else if (change=="profile") driver.Strip.Profile = (_,_)=>default;
+            else driver.SetHandler(ToolCode.Strip,new NoContact());
+            var old = driver.Strip;
+            Assert.IsFalse(before.Probe.Replay(before.Proofs.Single(),out _));
+            Assert.IsFalse(driver.TryStart(driver.AppliedSettings,out _));
+            Assert.AreSame(before,driver.Prepared);
+            Assert.AreSame(old,driver.Strip);
+            if (change=="contact") Assert.IsNotNull(driver.Strip.Contact);
+            if (change=="profile") Assert.IsNotNull(driver.Strip.Profile);
+        }
+
         [Test]
         public void RecordedCorrectionMatchesTheLivePointer()
         {
@@ -554,6 +577,23 @@ namespace Blackheads.Tests
                 Assert.AreSame(before,driver.Character);
             }
             finally { Object.DestroyImmediate(invalid); }
+        }
+
+        [Test]
+        public void LostExportInvalidatesTheProofAndTheNextCandidate()
+        {
+            var copy = new TextAsset(export.text);
+            try
+            {
+                var accepted = new ExampleLayouts(driver,profile,copy).Open("01");
+                Assert.IsTrue(accepted.Valid,accepted.Reason);
+                var before = driver.Prepared;
+                Object.DestroyImmediate(copy);
+                Assert.IsFalse(before.Probe.Replay(before.Proofs.Single(),out _));
+                Assert.IsFalse(driver.TryStart(driver.AppliedSettings,out _));
+                Assert.AreSame(before,driver.Prepared);
+            }
+            finally { if (copy) Object.DestroyImmediate(copy); }
         }
 
         [Test]

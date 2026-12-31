@@ -68,10 +68,12 @@ namespace Blackheads.Gestures
         public PreparedSession Prepared => character?.Prepared;
         internal (bool Fixed,Vector2 Offset,float Gain) Correction =>
             fixedCorrection ? (true,offset,gain) : (false,Vector2.zero,1f);
-        internal bool HasSceneGeometry => BladeProfile!=null || BladeCarrier!=null || NeedleClear!=null ||
+        internal bool HasSceneGeometry => customHandlers || Strip?.Contact!=null || Strip?.Profile!=null ||
+            BladeProfile!=null || BladeCarrier!=null || NeedleClear!=null ||
             Vacuum?.Carrier!=null || Tweezers?.PadClear!=null || Tweezers?.SeatClear!=null ||
             TissueCarrier!=boundCloth || Tweezers?.Profile!=boundGrips;
         BindCarrier boundCloth;
+        bool customHandlers;
         Func<PartState,Shape,JawSection> boundGrips;
         internal SupportQuery Support => support;
         internal FaceRouteProbe Geometry { get; private set; }
@@ -274,7 +276,10 @@ namespace Blackheads.Gestures
         public void SetHandler(ToolCode tool, IToolHandler handler)
         {
             if (path.Active || path.Pending.Count != 0) throw new InvalidOperationException("Active capture.");
-            handlers[tool] = handler ?? throw new ArgumentNullException(nameof(handler));
+            if (handler==null) throw new ArgumentNullException(nameof(handler));
+            if (handlers.TryGetValue(tool,out var original) && !ReferenceEquals(handler,original))
+                customHandlers = true;
+            handlers[tool] = handler;
         }
 
         public void SetCorrection(Vector2 offsetPx, float gain)
@@ -899,6 +904,7 @@ namespace Blackheads.Gestures
             input.RemoveToolChoices();
             if (restoreMerging) InputSystem.settings.disableRedundantEventsMerging = false;
             handlers.Clear();
+            customHandlers = false;
             if (Vacuum)
             {
                 Vacuum.gameObject.SetActive(false);

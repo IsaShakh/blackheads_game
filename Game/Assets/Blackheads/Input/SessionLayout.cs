@@ -128,6 +128,7 @@ namespace Blackheads.Gestures
             prepared = null;
             next = null;
             if (!profile) return new Validation(0,"missing profile");
+            if (Face!=null && !Face.AssetsMatch()) return new Validation(0,"missing or stale export");
             var excluded = new List<(int Id,string Reason)>();
             if (Face != null) excluded.AddRange(Face.Rejected);
             var indices = Select(s, out int count, excluded);

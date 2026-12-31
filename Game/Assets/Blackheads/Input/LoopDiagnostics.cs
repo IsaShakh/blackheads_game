@@ -14,6 +14,7 @@ namespace Blackheads.Gestures
 
         private GestureRouter router;
         private LoopSession session;
+        internal LoopSession Session => session;
         private PerformanceRun performance;
         private EpisodeLog episode;
         private GestureInput source;

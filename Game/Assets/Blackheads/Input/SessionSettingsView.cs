@@ -142,8 +142,17 @@ namespace Blackheads.Gestures
 
         void StartSession()
         {
-            if (!driver.TryStart(draft, out var result))
-                status.text = result.Id == 0 ? "Не удалось запустить сеанс" : $"Нет доступного пути к цели {result.Id}";
+            // Validate against the overlay the player will actually touch after
+            // start. Keep the menu and the draft on every refusal.
+            bool applied = false;
+            shade.gameObject.SetActive(false);
+            try
+            {
+                applied = driver.TryStart(draft, out var result);
+                if (!applied)
+                    status.text = result.Id == 0 ? "Не удалось запустить сеанс" : $"Нет доступного пути к цели {result.Id}";
+            }
+            finally { if (!applied && shade) shade.gameObject.SetActive(true); }
         }
 
         void Refresh()

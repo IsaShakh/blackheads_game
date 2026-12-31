@@ -39,8 +39,13 @@ namespace Blackheads.Gestures
         public GestureRouter Router => router ??= new GestureRouter(
             Screen.dpi > 0 ? Screen.dpi * 0.08f : 16f);
 
+        // A replay owns its router and clock. Read the actual overlay, never
+        // subscribe it to hardware events or create another palette.
+        internal GestureInput ReplayOverlay { get; set; }
+
         private void OnEnable()
         {
+            if (ReplayOverlay) return;
             if (router?.Driver == null) StartClock(0);
             FitControls();
             Router.SelectionChanged += RefreshButtons;
@@ -54,6 +59,7 @@ namespace Blackheads.Gestures
 
         private void OnDisable()
         {
+            if (ReplayOverlay) return;
             Router.SelectionChanged -= RefreshButtons;
             Touch.onFingerDown -= ReadTouch;
             Touch.onFingerMove -= ReadTouch;
@@ -158,11 +164,18 @@ namespace Blackheads.Gestures
             return hit && !hit.GetComponentInParent<LoopDiagnostics>();
         }
 
+        // A held tool can still drain its last samples while the canvas is being
+        // torn down. Block new contact until the overlay can be queried again.
+        Canvas ToolCanvas => toolButton && toolButton.image ? toolButton.image.canvas : null;
+
         // A small control can lie entirely inside a projected patch. Check its
         // overlap with the patch bounds even if no sampled edge crosses the control.
         internal bool CoversButton(Vector2 min, Vector2 max)
         {
-            var graphics = GraphicRegistry.GetGraphicsForCanvas(toolButton.image.canvas);
+            if (ReplayOverlay) return ReplayOverlay.CoversButton(min,max);
+            var canvas = ToolCanvas;
+            if (!canvas || !canvas.isActiveAndEnabled) return true;
+            var graphics = GraphicRegistry.GetGraphicsForCanvas(canvas);
             for (int i = 0; i < graphics.Count; i++)
             {
                 var graphic = graphics[i];
@@ -179,9 +192,12 @@ namespace Blackheads.Gestures
         // Clip the whole segment against the overlay, including a fast stroke across a narrow button.
         internal float FirstButton(Vector2 from, Vector2 to)
         {
+            if (ReplayOverlay) return ReplayOverlay.FirstButton(from,to);
             float first = float.PositiveInfinity;
             var delta = to - from;
-            var graphics = GraphicRegistry.GetGraphicsForCanvas(toolButton.image.canvas);
+            var canvas = ToolCanvas;
+            if (!canvas || !canvas.isActiveAndEnabled) return 0;
+            var graphics = GraphicRegistry.GetGraphicsForCanvas(canvas);
             for (int i = 0; i < graphics.Count; i++)
             {
                 var graphic = graphics[i];
@@ -207,6 +223,7 @@ namespace Blackheads.Gestures
 
         private void Update()
         {
+            if (ReplayOverlay) return;
             FitControls();
 #if UNITY_EDITOR || UNITY_STANDALONE
             var mouse = Mouse.current;
@@ -266,6 +283,7 @@ namespace Blackheads.Gestures
         internal void FitModes(RectTransform settings)
         {
             settingsButton = settings;
+            if (!safeAreaPanel || !cameraButton || !toolButton) return;
             float width = settings ? Mathf.Min(358, safeAreaPanel.rect.width - 12) / 3 : 166;
             void Place(Button button, float column)
             {

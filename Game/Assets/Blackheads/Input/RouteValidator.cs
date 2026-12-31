@@ -46,7 +46,7 @@ namespace Blackheads.Gestures
             this.gapM = gapM;
         }
 
-        public Validation Validate(Placement[] candidates, IPathProbe probe)
+        internal Validation CheckSites(Placement[] candidates)
         {
             if (candidates == null || !float.IsFinite(gapM) || gapM < 0)
                 return new Validation(0, "layout");
@@ -77,6 +77,13 @@ namespace Blackheads.Gestures
 
             Active = active.ToArray();
             Targets = Array.ConvertAll(Active, site => site.Definition(limits));
+            return new Validation(Array.Empty<Route>());
+        }
+
+        public Validation Validate(Placement[] candidates, IPathProbe probe)
+        {
+            var sites = CheckSites(candidates);
+            if (!sites.Valid) return sites;
             var proofs = new Route[Active.Length];
             if (Active.Length == 0) return new Validation(proofs);
             if (probe == null) return new Validation(Active[0].Id, "missing probe");

@@ -17,6 +17,8 @@ namespace Blackheads.Gestures
         readonly IPathProbe probe;
         readonly bool authored;
         readonly int blackheads;
+        internal FaceExamples Face { get; }
+        internal IReadOnlyList<Placement> Pool => Array.AsReadOnly(sites);
         internal bool Empty => sites.Length == 0;
         internal SkinSettings InitialSettings
         {
@@ -25,18 +27,20 @@ namespace Blackheads.Gestures
                 var settings = SkinSettings.Default;
                 // A pool supplied directly to K7 already has every optional 01 in play.
                 if (!authored && blackheads > 0) settings.Density = 1;
+                if (Face!=null) Face.Configure(ref settings);
                 return settings;
             }
         }
 
         internal SessionLayout(CharacterProfile profile, NoseLayout source, Placement[] accepted,
-            ScrapeLimits limits, float gap, IPathProbe probe)
+            ScrapeLimits limits, float gap, IPathProbe probe, FaceExamples face = null)
         {
+            Face = face;
             this.profile = profile;
             this.limits = limits;
             this.gap = gap;
             this.probe = probe;
-            authored = source.Count != 0;
+            authored = source.Count != 0 || face?.CaseId=="diagnostic";
             sites = (Placement[])accepted.Clone();
             positions = new Vector3[sites.Length];
             for (int i = 0; i < sites.Length; ++i)
@@ -62,7 +66,7 @@ namespace Blackheads.Gestures
 
         // Reserve background and required non-01 geometry first. Only the optional
         // blackhead samples can lose a seat before the list of required IDs is frozen.
-        List<int> Select(SkinSettings s, out int count)
+        List<int> Select(SkinSettings s, out int count, List<(int Id,string Reason)> excluded = null)
         {
             float scale = .75f + .5f * s.Size;
             var selected = new List<int>(sites.Length);
@@ -82,9 +86,14 @@ namespace Blackheads.Gestures
             }
             if (authored) return selected;
             int wanted = Mathf.FloorToInt(s.Density * blackheads + .5f);
-            for (int i = 0; i < sites.Length && wanted > 0; ++i)
+            for (int i = 0; i < sites.Length; ++i)
             {
-                if (sites[i].Kind != 1 || !Fits(i, selected, scale)) continue;
+                if (sites[i].Kind != 1) continue;
+                if (wanted == 0 || !Fits(i, selected, scale))
+                {
+                    excluded?.Add((sites[i].Id,wanted == 0 ? "density" : "clearance"));
+                    continue;
+                }
                 selected.Add(i);
                 ++count;
                 --wanted;
@@ -113,15 +122,82 @@ namespace Blackheads.Gestures
                 site.SupportHash, shape, routes);
         }
 
-        internal Validation Prepare(SkinSettings s, MeshCollider rest, GestureRouter router, out CharacterSession next)
+        // Check the exact references and reservations frozen before replay. Do
+        // not run selection or apply size a second time during the hand-off.
+        internal bool Owns(PreparedSession candidate)
         {
+            if (Face == null || candidate.Session.Template != this || candidate.Profile != profile ||
+                candidate.Export != Face.Export || candidate.Seed != Face.Seed ||
+                candidate.ShapesHash != Face.ShapesHash || !Face.AssetsMatch() ||
+                !limits.Equals(candidate.Limits) || candidate.GapM != gap ||
+                candidate.Pool.Count != sites.Length) return false;
+            var radii = candidate.Session.Layout.SiteRadiiM;
+            if (radii == null || radii.Length != candidate.Proofs.Count) return false;
+            int chosen = 0, active = 0;
+            for (int i=0;i<sites.Length;i++)
+            {
+                var original = sites[i];
+                if (candidate.Pool[i] != original) return false;
+                var p = chosen < candidate.Sites.Count ? candidate.Sites[chosen] : null;
+                if (!original.Active)
+                {
+                    if (p != original) return false;
+                }
+                else if (p == null || !p.Active || p.Id != original.Id)
+                {
+                    if (original.Kind != 1 || authored) return false;
+                    continue;
+                }
+                else
+                {
+                    if (active >= radii.Length || candidate.Proofs[active].Id != p.Id ||
+                        p.Site != original.Site || p.Kind != original.Kind || p.Zone != original.Zone ||
+                        !p.Anchor.Equals(original.Anchor) || p.SupportHash != original.SupportHash ||
+                        p.RadiusM != radii[active]) return false;
+                    active++;
+                }
+                chosen++;
+            }
+            return chosen == candidate.Sites.Count && active == radii.Length;
+        }
+
+        internal Validation Prepare(SkinSettings s, ToolDriver driver, out CharacterSession next,
+            out PreparedSession prepared)
+        {
+            prepared = null;
             next = null;
             if (!profile) return new Validation(0,"missing profile");
-            var indices = Select(s, out int count);
+            if (Face!=null && !FaceRouteProbe.SupportsView(driver.Camera)) return new Validation(0,"camera projection");
+            if (Face!=null && !Face.AssetsMatch()) return new Validation(0,"missing or stale export");
+            var excluded = new List<(int Id,string Reason)>();
+            if (Face != null) excluded.AddRange(Face.Rejected);
+            var indices = Select(s, out int count, excluded);
             if (count < 0) return new Validation(sites[indices[^1]].Id, "clearance");
             var candidates = new Placement[indices.Count];
             for (int i = 0; i < indices.Count; ++i) candidates[i] = Apply(sites[indices[i]], s);
-            var result = profile.TryStart(rest, router, candidates, limits, gap, probe, ref next);
+            if (Face != null)
+            {
+                try
+                {
+                    var source = profile.OpenSupported(driver.Rest, driver.Input.Router);
+                    if (!Face.MatchesSource(source)) return new Validation(0,"stale Face02 source");
+                    var validator = new RouteValidator(driver.Rest,source,limits,gap);
+                    var check = validator.CheckSites(candidates);
+                    if (!check.Valid) return check;
+                    var replay = new FaceRouteProbe(driver,source,validator,Face,s,candidates);
+                    var verified = replay.Validate();
+                    if (!verified.Valid) return verified;
+                    next = source.WithPlacements(validator.Active,validator.Targets,verified.Proofs,seed:Face.Seed);
+                    next.Template = this;
+                    next.AppliedSettings = s;
+                    prepared = new PreparedSession(next,profile,candidates,limits,gap,
+                        excluded.AsReadOnly(),verified.Proofs,replay);
+                    next.Prepared = prepared;
+                    return verified;
+                }
+                catch (System.IO.InvalidDataException e) { return new Validation(0,e.Message); }
+            }
+            var result = profile.TryStart(driver.Rest, driver.Input.Router, candidates, limits, gap, probe, ref next);
             if (result.Valid) next.Template = this;
             return result;
         }

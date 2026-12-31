@@ -150,9 +150,9 @@ namespace Blackheads.Gestures
             }
         }
 
-        internal NoseLayout WithPlacements(Placement[] active, SessionTarget[] approved) =>
+        internal NoseLayout WithPlacements(Placement[] active, SessionTarget[] approved, int? layoutSeed = null) =>
             new NoseLayout(rest, Support.Geometry, Array.ConvertAll(active, site => site.Binding),
-                seed?.ToString(CultureInfo.InvariantCulture), Support, approved, Array.ConvertAll(active, site => site.RadiusM));
+                (layoutSeed ?? seed)?.ToString(CultureInfo.InvariantCulture), Support, approved, Array.ConvertAll(active, site => site.RadiusM));
 
         // Same rules as FaceBinding.Pick. The caller supplies the rest collider and a world ray.
         public bool TryPick(MeshCollider collider, Ray ray, float radiusMeters, out Target target)

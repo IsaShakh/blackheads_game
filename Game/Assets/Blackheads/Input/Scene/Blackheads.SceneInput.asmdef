@@ -1,4 +1,4 @@
 {
     "name": "Blackheads.SceneInput",
-    "references": ["Blackheads.Input", "Blackheads.Face"]
+    "references": ["Blackheads.Input", "Blackheads.Face", "Blackheads.Session"]
 }

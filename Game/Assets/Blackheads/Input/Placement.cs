@@ -89,9 +89,14 @@ namespace Blackheads.Gestures
     {
         public readonly int Id;
         public readonly IReadOnlyList<RouteStep> Steps;
+        public readonly string Side;
+        public readonly ToolPose? LastValidPose;
 
         public Route(int id, params RouteStep[] steps) =>
             (Id, Steps) = (id, Array.AsReadOnly((RouteStep[])(steps ?? Array.Empty<RouteStep>()).Clone()));
+
+        internal Route(int id, string side, ToolPose? pose, params RouteStep[] steps) : this(id,steps) =>
+            (Side, LastValidPose) = (side, pose);
     }
 
     public readonly struct RouteStep
@@ -103,9 +108,22 @@ namespace Blackheads.Gestures
         public readonly Matrix4x4 ViewMatrix, Projection;
         public readonly Footprint Contact;
         public readonly Footprint? Landing;
+        public readonly ViewSample Frame;
+        public readonly IReadOnlyList<TouchSample> Samples;
+
+        internal RouteStep(ToolCode tool, int part, ViewSample frame, params TouchSample[] samples) : this()
+        {
+            Tool = tool;
+            Part = part;
+            Frame = frame;
+            ViewMatrix = frame.View;
+            Projection = frame.Projection;
+            Seconds = samples[^1].At;
+            Samples = Array.AsReadOnly((TouchSample[])samples.Clone());
+        }
 
         public RouteStep(ToolCode tool, int part, double seconds, Camera view, Footprint contact,
-            Footprint? landing = null)
+            Footprint? landing = null) : this()
         {
             (Tool, Part, Seconds, View, Contact, Landing) = (tool, part, seconds, view, contact, landing);
             ViewMatrix = view ? view.worldToCameraMatrix : default;

@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Face02 · Проверка эпизодов</title>
+<style>
+:root{color-scheme:dark;--base:#101315;--card:#171b1e;--line:#30373b;--muted:#a9b5b9;--a:#96e0cd;--alt:#ffbe8d;--on:#203d39}
+*{box-sizing:border-box}
+body{margin:0;color:#f2f4f3;background:var(--base);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+h1,h2,p{margin:0}h1{font-size:18px;font-weight:600;letter-spacing:-.3px}h2{font-size:14px;font-weight:600}
+button,input,select{min-width:0;font:inherit;color:inherit;background:#202529;border:1px solid var(--line);border-radius:6px;padding:6px 9px}
+button,select,input[type=range]{cursor:pointer}
+button:hover,a:hover{color:var(--a);border-color:#6b9990}
+:focus-visible{outline:2px solid var(--alt);outline-offset:2px}
+button:disabled,select:disabled{opacity:.52;cursor:default}
+button.on,button[aria-pressed=true]{color:var(--a);background:var(--on);border-color:#44766b}
+a{color:var(--a);text-decoration:none}a:hover{text-decoration:underline}
+.muted,small,label{color:var(--muted);font-size:12px}
+.mono,time,output{font:13px/1.4 Consolas,monospace;font-variant-numeric:tabular-nums}
+.flex,header,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.between{justify-content:space-between}
+header{height:60px;padding:0 20px;border-bottom:1px solid var(--line);background:var(--card);gap:16px}
+.brand{font-size:15px;letter-spacing:1.6px;font-weight:700;color:var(--a);display:flex;align-items:center;gap:10px}
+.mark{width:24px;height:24px;border:2px solid currentColor;border-radius:50%;display:grid;place-items:center}
+.mark:after{content:"";width:9px;height:9px;background:var(--a);border-radius:50%}
+.spacer{flex:1}.accent{color:var(--alt)}.mint{color:var(--a)}
+main{display:grid;grid-template-columns:235px minmax(0,1fr) 292px;height:calc(100dvh - 60px)}
+aside{background:var(--card);overflow:auto;padding:16px;scrollbar-width:thin}
+#left{border-right:1px solid var(--line)}#right{border-left:1px solid var(--line)}
+#episodes{margin:12px 0 16px;display:grid;gap:6px}
+.episode{display:flex;text-align:left;gap:11px;align-items:center;padding:7px;background:transparent}
+.episode img{width:45px;height:48px;object-fit:cover;border-radius:4px}
+.episode b,.episode small,label select{display:block}
+.episode b{font-size:14px;font-weight:600}
+.section{border-top:1px solid var(--line);padding-top:14px;margin-top:14px}
+.filters{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.filters>*{min-width:0}.wide{grid-column:1/-1}
+.filters select,.filters input{width:100%;margin-top:4px;color:#eee;font-size:13px}
+label select{margin-top:3px}
+.subtle{border:none;background:none;padding:4px;color:var(--a);font-size:13px}
+summary{cursor:pointer;font-weight:600}
+#work{min-height:0;display:flex;flex-direction:column;background:#101315;overflow:auto}
+.bar{padding:10px 14px;gap:6px}
+#tools{border-bottom:1px solid var(--line)}
+.bar button,.bar select{font-size:13px;min-height:32px}
+#stage{position:relative;display:flex;min-height:220px;flex:1;gap:2px;background:#0b0e10}
+.pane{display:flex;min-width:0;flex:1;flex-direction:column;align-items:stretch}
+.photo{position:relative;min-height:0;flex:1;overflow:hidden;touch-action:none;cursor:grab}
+.photo img{position:absolute;left:50%;top:50%;user-select:none;max-width:none;transform-origin:50% 50%}
+.photo:active{cursor:grabbing}
+.caption{text-align:center;padding:5px;font:12px/1.4 Consolas,monospace;color:#c0cccd;background:#15191b}
+#stage video{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+[hidden]{display:none!important}
+#info{margin:auto;color:var(--alt);padding:16px}
+#timeline{padding:12px 15px 15px;border-top:1px solid var(--line);background:var(--card)}
+#rail{position:relative;height:41px;margin:6px 7px 0}
+#marks{position:absolute;inset:1px 0 auto;height:16px}
+#marks i{position:absolute;bottom:0;background:#687578;width:1px;height:6px}
+#marks button{position:absolute;z-index:2;bottom:-2px;transform:translateX(-50%);width:10px;height:15px;border:0;border-radius:3px;background:var(--alt);padding:0}
+#scrub{position:absolute;width:calc(100% + 14px);margin:0;bottom:2px;left:-7px;padding:0;accent-color:var(--a);height:18px}
+#time{font-size:17px;color:var(--a)}#seek{width:88px;font:13px Consolas,monospace}
+#facts{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 8px;font-size:13px;margin:12px 0}
+dt{color:var(--muted)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+#counters{display:grid;grid-template-columns:repeat(3,1fr);margin:12px 0;gap:6px}
+.counter{border-left:2px solid var(--line);padding-left:9px}
+.counter strong{font:20px Consolas,monospace;display:block}
+.event{width:100%;display:flex;gap:9px;align-items:baseline;text-align:left;padding:9px 5px;border:none;border-bottom:1px solid var(--line);border-radius:0;background:none}
+.event time{color:var(--alt);font-size:12px}.event small{display:block;margin-top:3px}
+#linkage,#parts,#problems{overflow-wrap:anywhere}
+#parts p{margin:6px 0}
+dialog{background:var(--card);color:inherit;border:1px solid #536064;border-radius:12px;width:min(760px,94vw);padding:22px}
+dialog::backdrop{background:#050709c9}dialog h2{font-size:18px}
+table{width:100%;font-size:13px;border-collapse:collapse;margin:10px 0}
+td,th{padding:7px;text-align:left;border-bottom:1px solid var(--line)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0}
+#mobile{display:none}
+@media(min-width:1600px){main{grid-template-columns:264px minmax(0,1fr) 340px}aside{padding:20px}}
+@media(max-width:1150px){main{grid-template-columns:201px minmax(0,1fr) 242px}aside{padding:11px}.bar{padding:7px}header{gap:9px}#hint{display:none}}
+@media(max-width:920px){
+ header{height:auto;min-height:55px;padding:9px 12px}.desktop,header h1{display:none}
+ main{display:block;height:auto}#mobile{display:flex;width:100%;justify-content:space-between}
+ #left,#right{border:0;padding:10px 14px}#controls{display:none}#left.open #controls{display:block}
+ #episodes{grid-template-columns:repeat(3,1fr)}.episode{display:block;text-align:center}.episode img{width:100%;height:60px}
+ #stage{min-height:54svh}#work:fullscreen #stage{min-height:0}.bar{justify-content:center}
+ #work{overflow:visible}#timeline{padding:10px}.stats{grid-template-columns:repeat(2,1fr)}
+ #right{border-top:1px solid var(--line)}#facts{line-height:1.6}
+}
+@media(max-width:490px){.brand{font-size:13px}.bar button,.bar select{font-size:12px;padding:6px}#barTitle{display:none}.episode small{font-size:10px}.episode b{font-size:11px}#episodes{gap:4px}#seek{width:71px}header{gap:7px}.stats{gap:8px}.scroll{overflow:auto}}
+</style></head>
+<body>
+<header><div class="brand"><span class="mark"></span>FACE02</div><h1>Проверка эпизодов</h1>
+<span class="accent desktop">Контрольная съёмка · до V3</span><div class="spacer"></div>
+<span id="sha" class="mono muted desktop"></span><a href="frames.csv">CSV ↗</a><button id="quality">Проверка</button></header>
+<main>
+<aside id="left">
+<button id="mobile" aria-expanded="false"></button>
+<div id="controls">
+<div class="flex between"><h2>Эпизоды</h2><button class="subtle" id="reset">Сбросить</button></div>
+<nav id="episodes"></nav>
+<div class="filters section">
+<label class="wide">Поиск<input type="search" id="query" placeholder="caseId или ID"></label>
+<label class="wide">Инструмент<select id="tool"></select></label>
+<label>Вид цели<select id="kind"></select></label>
+<label>Часть<select id="part"></select></label>
+<label class="wide">Зона<select id="zone"></select></label>
+<label>Сторона<select id="side"></select></label>
+<label>Run<select id="run"></select></label>
+<label class="wide">Событие<select id="event"></select></label>
+<label class="wide">Показать<select id="status"><option value="">Все моменты</option><option value="key">Контрольные PNG</option><option value="grid">С разными ракурсами</option><option value="hidden">Скрытый груз</option><option value="reject">Отказы</option><option value="issue">Пропуски и расхождения</option></select></label>
+</div>
+<p class="section muted" id="found" aria-live="polite"></p>
+<p class="muted" id="hint">← → кадр · пробел видео<br>+ − масштаб · F весь экран<br>Перетаскивайте увеличенный кадр.</p>
+</div></aside>
+<section id="work">
+<div class="bar" id="tools">
+<button id="still" class="on">Кадр</button><button id="movie">Видео</button>
+<span class="spacer desktop"></span>
+<select id="scale" aria-label="Поле зрения"></select>
+<select id="angle" aria-label="Угол и сторона"></select>
+<select id="light" aria-label="Свет"></select>
+<select id="level" aria-label="Детализация"></select>
+</div>
+<div class="bar" id="photoTools">
+<select id="compare" aria-label="Режим сравнения">
+<option value="">Без сравнения</option><option value="prev">С предыдущим</option><option value="next">Со следующим</option>
+<option value="pair">Два вида</option></select>
+<select id="pair" aria-label="Второй вид" hidden></select>
+<span class="spacer desktop"></span>
+<button id="minus" aria-label="Уменьшить">−</button><button id="fit">Вписать</button><button id="one">1:1</button><button id="plus" aria-label="Увеличить">+</button>
+<a id="original" target="_blank" rel="noopener">PNG ↗</a>
+<button id="full" aria-label="Полный экран">⛶</button>
+</div>
+<div class="bar" id="videoTools" hidden><button id="play">Пуск</button>
+<select id="rate" aria-label="Скорость"><option>0.25</option><option>0.5</option><option selected>1</option><option>1.5</option><option>2</option></select>×
+<button id="nearest">Ближайший PNG</button><output id="delta"></output></div>
+<div id="stage"><div class="pane" id="a"><div class="photo"><img alt="Кадр Face02" draggable="false"></div><div class="caption"></div></div>
+<div class="pane" id="b" hidden><div class="photo"><img alt="Сравнение" draggable="false"></div><div class="caption"></div></div>
+<video id="film" controls muted playsinline preload="metadata" hidden></video><p id="info" hidden></p></div>
+<div id="timeline">
+<div class="flex between"><div class="flex"><button id="prev" aria-label="Назад">←</button><button id="next" aria-label="Вперёд">→</button>
+<output id="time"></output><span class="muted" id="number"></span></div>
+<div class="flex"><input type="number" step="any" min="0" id="seek" aria-label="Время в секундах"><button id="go">К секунде</button></div></div>
+<div id="rail"><div id="marks"></div><input id="scrub" aria-label="Временная шкала" type="range" min="0" value="0" max="0"></div>
+<div class="flex between"><span class="muted" id="stageName"></span><button class="subtle" id="angles" hidden></button><span class="muted" id="extent"></span></div>
+</div></section>
+<aside id="right">
+<div class="flex between"><h1 id="case"></h1><a id="journal" target="_blank" rel="noopener">JSONL ↗</a></div>
+<p class="muted" id="source"></p><div id="counters"></div>
+<div id="linkage" class="accent"></div><dl id="facts"></dl><div id="parts" class="muted"></div>
+<div class="section flex between"><h2>Переходы K8</h2><span class="muted" id="eventsN"></span></div>
+<div id="events"></div></aside>
+</main>
+<dialog id="qa"><div class="flex between"><h2>Проверка связей</h2><button id="close">Закрыть</button></div>
+<div id="metrics" class="stats"></div><p id="problems" class="accent"></p>
+<p>Снимки сделаны в Nose на контрольной раскладке. Итоговая сверка V3 ещё не проводилась.</p>
+<p class="section"><a href="validation/index.json" target="_blank">Отчёт индекса ↗</a></p><div id="logs"></div></dialog>
+<script>const data=/*DATA*/;</script><script>/*SCRIPT*/</script></body></html>

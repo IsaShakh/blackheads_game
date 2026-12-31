@@ -121,6 +121,47 @@ namespace Blackheads.Tests
             Assert.AreEqual(1,signals);
         }
 
+        [Test]
+        public void DeviceDiagnosticsFollowInputBeforeCamera()
+        {
+            static int Order(MonoBehaviour component)
+            {
+                var value = MonoImporter.GetExecutionOrder(MonoScript.FromMonoBehaviour(component));
+                return value != 0 ? value : component.GetType().GetCustomAttribute<DefaultExecutionOrder>()?.order ?? 0;
+            }
+            int diagnostics = Order(driver.GetComponentInChildren<LoopDiagnostics>());
+            Assert.Greater(diagnostics,Order(driver));
+            Assert.Less(diagnostics,Order(loop));
+        }
+
+        [Test]
+        public void DeviceDiagnosticsIdentifyRunsEvenBeforeFirstContact()
+        {
+            var diagnostics = driver.GetComponentInChildren<LoopDiagnostics>();
+            diagnostics.enabled = false;
+            diagnostics.PerformanceConfig = "{\"targetFps\":60}";
+            var lines = new System.Collections.Generic.List<string>();
+            void Capture(string message,string trace,LogType type)
+            {
+                if (message.StartsWith("[V4] run=")) lines.Add(message);
+            }
+            Application.logMessageReceived += Capture;
+            try
+            {
+                var first = driver.Current.Run;
+                diagnostics.enabled = true;
+                var next = Start("v4-jaw");
+                Assert.AreNotEqual(first,next.Run);
+                CollectionAssert.AreEqual(new[] { $"[V4] run={first} targets=0",
+                    $"[V4] run={next.Run} targets=2" },lines);
+            }
+            finally
+            {
+                Application.logMessageReceived -= Capture;
+                diagnostics.enabled = false;
+            }
+        }
+
         [TestCase("v4-face",1)]
         [TestCase("v4-vacuum",1)]
         [TestCase("v4-needle",2)]

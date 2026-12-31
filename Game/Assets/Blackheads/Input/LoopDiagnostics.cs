@@ -5,6 +5,8 @@ using UnityEngine.UI;
 namespace Blackheads.Gestures
 {
     // Opt in from a test scene. The shared Tools prefab has no diagnostics by default.
+    // Sample after ToolDriver has published this frame's pose, before LoopView (50).
+    [DefaultExecutionOrder(25)]
     public sealed class LoopDiagnostics : MonoBehaviour
     {
         private static readonly Color Mint = new Color32(96, 231, 201, 255);
@@ -98,8 +100,11 @@ namespace Blackheads.Gestures
         private void BeginMeasurement()
         {
             // Re-enabling diagnostics must not record a second run on the old counters.
-            if (session.Score == 0)
-                performance ??= PerformanceRun.Start(session, PerformanceConfig, Application.persistentDataPath);
+            if (session.Score != 0 || performance != null) return;
+            performance = PerformanceRun.Start(session, PerformanceConfig, Application.persistentDataPath);
+            if (performance != null)
+                Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, this,
+                    "[V4] run={0} targets={1}", session.Current.Run, session.InitialCount);
         }
 
         private void OnApplicationPause(bool paused)

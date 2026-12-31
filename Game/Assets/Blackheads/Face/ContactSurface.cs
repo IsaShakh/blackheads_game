@@ -16,10 +16,13 @@ namespace Blackheads.Face
                 throw new System.IO.InvalidDataException("Stale studio shadows. Rebuild from the checked mesh.");
             var grid = new Dictionary<Vector2Int,List<int>>();
             Vector2Int Cell(Vector3 v) => new(Mathf.FloorToInt(v.x*500),Mathf.FloorToInt(v.y*500));
-            if (dense)
+            Vector3 min = default, max = default;
+            if (dense && pores.Length > 0)
             {
+                var bounds = new Bounds(pores[0].Target.Position,Vector3.zero);
                 for (int i = 0; i < pores.Length; i++)
                 {
+                    bounds.Encapsulate(pores[i].Target.Position);
                     var c = Cell(pores[i].Target.Position);
                     for (int y = -1; y <= 1; y++)
                     for (int x = -1; x <= 1; x++)
@@ -29,12 +32,19 @@ namespace Blackheads.Face
                         list.Add(i);
                     }
                 }
+                // Nearest accepts only points within 2 mm. Keep a 1 mm margin on
+                // each side so the box never decides a borderline distance.
+                bounds.Expand(.006f);
+                min = bounds.min;
+                max = bounds.max;
             }
 
             int Nearest(Vector3 point, out float distance)
             {
                 int slot = -1;
                 distance = .002f*.002f;
+                if (point.x < min.x || point.x > max.x || point.y < min.y || point.y > max.y ||
+                    point.z < min.z || point.z > max.z) return slot;
                 if (!grid.TryGetValue(Cell(point),out var candidates)) return slot;
                 foreach (int i in candidates)
                 {

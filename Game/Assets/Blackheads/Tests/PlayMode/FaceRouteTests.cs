@@ -597,6 +597,42 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void SameMeshReferenceWithChangedUvsInvalidatesTheProof()
+        {
+            var original = rest.sharedMesh;
+            var mesh = Object.Instantiate(original);
+            var local = Object.Instantiate(profile);
+            try
+            {
+                driver.Unbind();
+                rest.sharedMesh = mesh;
+                using var serialized = new SerializedObject(local);
+                serialized.FindProperty("mesh").objectReferenceValue = mesh;
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                Physics.SyncTransforms();
+                var session = local.CreateSession(rest,input.Router);
+                driver.Bind(input,session,rest,camera,session.Layout.Support);
+                var accepted = new ExampleLayouts(driver,local,export).Open("01");
+                Assert.IsTrue(accepted.Valid,accepted.Reason);
+                var before = driver.Prepared;
+                var uv = mesh.uv;
+                uv[0] += new Vector2(.0001f,0);
+                mesh.uv = uv;
+                Assert.IsFalse(before.Probe.Replay(before.Proofs.Single(),out _));
+                Assert.IsFalse(driver.TryStart(driver.AppliedSettings,out _));
+                Assert.AreSame(before,driver.Prepared);
+            }
+            finally
+            {
+                driver.Unbind();
+                rest.sharedMesh = original;
+                Object.DestroyImmediate(mesh);
+                Object.DestroyImmediate(local);
+                Physics.SyncTransforms();
+            }
+        }
+
+        [Test]
         public void CameraRefusalIdentifiesTheRequiredTarget()
         {
             var before = driver.Current;
@@ -611,6 +647,21 @@ namespace Blackheads.Tests
                 Assert.AreSame(before,driver.Current);
             }
             finally { camera.farClipPlane = previous; }
+        }
+
+        [Test]
+        public void OrthographicCameraCannotUseAPerspectiveProof()
+        {
+            var before = Start("01",4);
+            camera.orthographic = true;
+            try
+            {
+                Assert.IsFalse(before.Probe.Replay(before.Proofs.Single(),out _));
+                Assert.IsFalse(driver.TryStart(driver.AppliedSettings,out _));
+                Assert.AreSame(before,driver.Prepared);
+                Assert.IsTrue(camera.orthographic);
+            }
+            finally { camera.orthographic = false; }
         }
 
         [Test]

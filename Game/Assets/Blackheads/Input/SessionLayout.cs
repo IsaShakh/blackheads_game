@@ -128,6 +128,7 @@ namespace Blackheads.Gestures
             prepared = null;
             next = null;
             if (!profile) return new Validation(0,"missing profile");
+            if (Face!=null && !FaceRouteProbe.SupportsView(driver.Camera)) return new Validation(0,"camera projection");
             if (Face!=null && !Face.AssetsMatch()) return new Validation(0,"missing or stale export");
             var excluded = new List<(int Id,string Reason)>();
             if (Face != null) excluded.AddRange(Face.Rejected);
@@ -140,6 +141,8 @@ namespace Blackheads.Gestures
                 try
                 {
                     var source = profile.OpenSupported(driver.Rest, driver.Input.Router);
+                    if (source.Layout.Support.SupportHash!=limits.SupportHash)
+                        return new Validation(0,"stale support");
                     var validator = new RouteValidator(driver.Rest,source,limits,gap);
                     var check = validator.CheckSites(candidates);
                     if (!check.Valid) return check;

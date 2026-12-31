@@ -38,22 +38,36 @@ namespace Blackheads.Gestures
             definitions = validator.Targets;
         }
 
+        // FaceOrbit changes the pose and FOV of a centred perspective camera.
+        // It cannot turn a different projection into the view used below.
+        internal static bool SupportsView(Camera camera)
+        {
+            if (!camera || camera.orthographic || camera.usePhysicalProperties) return false;
+            var p = camera.projectionMatrix;
+            return p.m33==0 && p.m32==-1 && p.m02==0 && p.m12==0 && p.m20==0 && p.m21==0;
+        }
+
         public bool Replay(Route route, out Snapshot result)
         {
             result = null;
-            if (route==null || !live || live.Prepared?.Probe!=this || !live.Camera || !live.Input ||
+            if (route==null || !live || live.Prepared?.Probe!=this || !SupportsView(live.Camera) || !live.Input ||
                 !rest || !rest.enabled || live.Rest!=rest || rest.sharedMesh!=source.Layout.RestMesh ||
                 live.HasSceneGeometry || !live.Correction.Equals(correction) || !face.AssetsMatch() ||
                 !accepted.TryGetValue(route.Id,out var original) || original!=route) return false;
-            using var trial = new Trial(this);
-            trial.Reset();
             try
             {
+                // Unity can reimport UVs or vertices in place. Recheck the
+                // package and mesh fingerprint before using stored anchors.
+                var profile = live.Prepared.Profile;
+                if (!profile || profile.OpenSupported(rest,new GestureRouter()).Layout.Support.SupportHash
+                    != source.Layout.Support.SupportHash) return false;
+                using var trial = new Trial(this);
+                trial.Reset();
                 if (trial.Play(Array.Find(active,s=>s.Id==route.Id),route)!=null) return false;
+                result = trial.Driver.Current;
+                return true;
             }
             catch (System.IO.InvalidDataException) { return false; }
-            result = trial.Driver.Current;
-            return true;
         }
 
         internal void Bind(ToolDriver driver)

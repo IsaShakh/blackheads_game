@@ -20,8 +20,60 @@ namespace Blackheads.Tests
         public void Cleanup()
         {
             run?.Stop();
+            if (File.Exists(run?.IntervalsPath)) File.Delete(run.IntervalsPath);
             if (File.Exists(run?.FilePath)) File.Delete(run.FilePath);
             Application.targetFrameRate = previous;
+        }
+
+        [Test]
+        public void IntervalBelongsToItsStartEvenAcrossAWindowBoundary()
+        {
+            run=PerformanceRun.Start(session,Config,Application.temporaryCachePath);
+            var contact=new PerformanceRun.Marker("contact","cheek",ToolKind.Tweezers,PhaseKind.Neck);
+            var idle=new PerformanceRun.Marker("idle","nose",ToolKind.Loop,null);
+            run.Sample(2,100,marker:idle);
+            run.Sample(61.99,100,marker:contact);
+            run.Sample(62.02,120,4,double.NaN,idle);
+            run.Sample(542,120,marker:contact);
+            run.Sample(542.02,120,0,1.25,idle);
+            run.Sample(602,100);
+            var rows=File.ReadAllLines(run.FilePath);
+            Assert.That(rows[1],Does.StartWith("first,2,").And.EndWith(",2"));
+            Assert.That(rows[2],Does.StartWith("last,2,").And.EndWith(",2"));
+            var intervals=File.ReadAllLines(run.IntervalsPath);
+            Assert.AreEqual(6,intervals.Length,"Also retain slow intervals between the windows");
+            StringAssert.EndsWith(",1,59990000000,30000000,1,1,\"contact\",\"cheek\",Tweezers,Neck,4,NA",intervals[2]);
+            StringAssert.Contains(",2,60020000000,479980000000,1,1,\"idle\",\"nose\",Loop,NA,",intervals[3]);
+            StringAssert.EndsWith(",3,540000000000,20000000,1,0,\"contact\",\"cheek\",Tweezers,Neck,NA,1.25",intervals[4]);
+        }
+
+        [TestCase(60,20)]
+        [TestCase(30,40)]
+        public void SeparatesBudgetFromLongFrames(int fps,int ms)
+        {
+            run=PerformanceRun.Start(session,"{\"targetFps\":"+fps+"}",Application.temporaryCachePath);
+            run.Sample(0,100);
+            run.Sample(ms*.001,100);
+            for(int t=ms+10;t<=600000;t+=10) run.Sample(t*.001,100);
+            var report=File.ReadAllLines(run.FilePath);
+            Assert.That(report[0],Does.EndWith(",over_budget"));
+            string[] first=report[1].Split(',');
+            Assert.AreEqual((1,0),(int.Parse(first[^1]),int.Parse(first[4])));
+            Assert.That(report[2],Does.EndWith(",0"));
+            string[] slow=File.ReadAllLines(run.IntervalsPath);
+            Assert.AreEqual(2,slow.Length);
+            StringAssert.Contains(",1,0,",slow[1]);
+            StringAssert.EndsWith(",NA,NA",slow[1]);
+        }
+
+        [TestCase(30)]
+        [TestCase(60)]
+        public void IdealPeriodHasNoFalseOverruns(int fps)
+        {
+            run=PerformanceRun.Start(session,"{\"targetFps\":"+fps+"}",Application.temporaryCachePath);
+            for(int i=0;i<=600*fps;i++) run.Sample(4.002+i/(double)fps,100);
+            foreach(var row in File.ReadAllLines(run.FilePath)[1..]) StringAssert.EndsWith(",0",row);
+            Assert.AreEqual(1,File.ReadAllLines(run.IntervalsPath).Length);
         }
 
         [Test]
@@ -86,6 +138,7 @@ namespace Blackheads.Tests
             run.Stop();
             run.Sample(600, 200);
             Assert.That(File.Exists(run.FilePath), Is.False);
+            Assert.That(File.Exists(run.IntervalsPath), Is.False);
             Assert.That(Application.targetFrameRate, Is.EqualTo(previous));
         }
     }

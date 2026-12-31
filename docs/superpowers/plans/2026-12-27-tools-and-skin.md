@@ -181,7 +181,7 @@ Invoke-SkinTests PlayMode
 
 ### V1 · Допуск на рабочем лице
 
-**Передача Б для совместной проверки.** [SkinCases, маршруты и условия подключения F3](../../technical/face-routes.md). Для открытия V2 требуются подготовка представления от того же проверенного Run, вариант 08 с одной группой и совместный прогон F3 через меню T10. Защита заполненного профиля сохраняется.
+**Передача Б для совместной проверки.** [SkinCases, маршруты и подключение F3](../../technical/face-routes.md). Входы А7.2.1 передают геометрию до K7 и применяют тот же Run после проверки. `FaceSessionRouteTests` проверяют запуск, отказ и повтор через меню T10. Для сцены без этого контракта сохраняется защита заполненного профиля.
 
 **Б после T10 и F10. Файлы** + `I/{FaceRouteProbe,ExampleLayouts}.cs`, ~ `I/{Placement,ToolDriver}.cs`, + `I/Resources/SkinCases.json`, + `P/FaceRouteTests.cs`. **Вход** — стабильная версия F, формы K4/K5, реальные обработчики T. **Выход** — `bool FaceRouteProbe.Replay(Route route, out Snapshot result)` и `Validation ExampleLayouts.Open(string caseId)`.
 

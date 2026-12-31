@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Blackheads.Session;
 using UnityEngine;
 
 namespace Blackheads.Gestures
@@ -56,5 +57,23 @@ namespace Blackheads.Gestures
     public interface IPreparedPresentation : IDisposable
     {
         void Commit();
+    }
+
+    // SceneInput owns the Face dependency. A trial never borrows the live camera,
+    // driver callbacks, carriers or contact history.
+    public interface IFaceSessionScene : IPreparedSessionScene
+    {
+        bool Owns(MeshCollider surface, CharacterSession current, Camera view);
+        bool TryCreateGeometry(MeshCollider surface, TextAsset export, Placement[] sites, SkinSettings settings,
+            Camera camera, out IFaceTrial trial, out int failedId, out string reason);
+    }
+
+    public interface IFaceTrial : IDisposable
+    {
+        bool TryAim(Anchor anchor, float widthM);
+        bool Reset(ToolDriver trial);
+        void Observe(ToolPose pose);
+        bool Restore(double at);
+        bool TryFindLanding(PartKey key, double at, out LandingData seat);
     }
 }

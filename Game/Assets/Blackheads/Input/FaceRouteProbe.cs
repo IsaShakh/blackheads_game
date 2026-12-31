@@ -21,6 +21,7 @@ namespace Blackheads.Gestures
         readonly SkinSettings settings;
         readonly (bool Fixed,Vector2 Offset,float Gain) correction;
         readonly Dictionary<int,Route> accepted = new();
+        internal readonly IFaceSessionScene Scene;
         public Snapshot Forward { get; private set; }
         public Snapshot Reverse { get; private set; }
 
@@ -28,6 +29,7 @@ namespace Blackheads.Gestures
             FaceExamples face, SkinSettings settings, Placement[] sites)
         {
             this.live = live;
+            Scene = live.FaceScene;
             correction = live.Correction;
             rest = live.Rest;
             this.source = source;
@@ -52,7 +54,8 @@ namespace Blackheads.Gestures
             result = null;
             if (route==null || !live || live.Prepared?.Probe!=this || !SupportsView(live.Camera) || !live.Input ||
                 !rest || !rest.enabled || live.Rest!=rest || rest.sharedMesh!=source.Layout.RestMesh ||
-                live.HasSceneGeometry || !live.Correction.Equals(correction) || !face.AssetsMatch() ||
+                Scene != live.FaceScene || (Scene == null ? live.HasSceneGeometry : live.SceneChanged) ||
+                !live.Correction.Equals(correction) || !face.AssetsMatch() ||
                 !accepted.TryGetValue(route.Id,out var original) || original!=route) return false;
             try
             {
@@ -62,6 +65,7 @@ namespace Blackheads.Gestures
                 if (!profile || profile.OpenSupported(rest,new GestureRouter()).Layout.Support.SupportHash
                     != source.Layout.Support.SupportHash) return false;
                 using var trial = new Trial(this);
+                if (!trial.CreateGeometry().Valid) return false;
                 trial.Reset();
                 if (trial.Play(Array.Find(active,s=>s.Id==route.Id),route)!=null) return false;
                 result = trial.Driver.Current;
@@ -100,6 +104,8 @@ namespace Blackheads.Gestures
         internal Validation Validate()
         {
             using var trial = new Trial(this);
+            var geometry = trial.CreateGeometry();
+            if (!geometry.Valid) return geometry;
             var proofs = new Route[active.Length];
             var alternatives = new List<Route>[active.Length];
             int i = 0;
@@ -109,7 +115,7 @@ namespace Blackheads.Gestures
                 if (!site.Active) continue;
                 var target = source.Layout.Support.Geometry.Resolve(site.Binding);
                 Route[] routes;
-                try { routes = FaceGestures.Build(trial.Camera,live,site,target,face); }
+                try { routes = FaceGestures.Build(trial.Camera,live,site,target,face,trial.Geometry); }
                 catch (System.IO.InvalidDataException e) { return new Validation(site.Id,e.Message); }
                 sites[j] = new Placement(site.Id,site.Zone,site.Anchor,site.Site,site.RadiusM,
                     site.SupportHash,site.Shape,routes);
@@ -206,6 +212,8 @@ namespace Blackheads.Gestures
             readonly SupportQuery support;
             internal readonly ToolDriver Driver;
             internal readonly Camera Camera;
+            internal IFaceTrial Geometry { get; private set; }
+            bool restored;
             internal ToolPose? LastValid { get; private set; }
 
             internal Trial(FaceRouteProbe probe)
@@ -226,9 +234,31 @@ namespace Blackheads.Gestures
                 root.SetActive(true);
             }
 
+            internal Validation CreateGeometry()
+            {
+                if (probe.Scene != null)
+                {
+                    if (!probe.Scene.TryCreateGeometry(probe.rest,probe.face.Export,probe.sites,probe.settings,
+                        Camera,out var trial,out int id,out string reason)) return new Validation(id,reason);
+                    Geometry = trial;
+                }
+                return new Validation(Array.Empty<Route>());
+            }
+
+            void Disconnect()
+            {
+                if (Driver.Character != null)
+                {
+                    Driver.Posed -= Record;
+                    Driver.Character.Loop.GroupCommitted -= Committed;
+                    Driver.BeforeQuery = null;
+                }
+                Driver.Unbind();
+            }
+
             internal void Reset()
             {
-                Driver.Unbind();
+                Disconnect();
                 input.Router.Reset();
                 var session = probe.source.WithPlacements(probe.active,probe.definitions,
                     isolated:input.Router,seed:probe.face.Seed);
@@ -238,11 +268,40 @@ namespace Blackheads.Gestures
                 if (probe.correction.Fixed) Driver.SetCorrection(probe.correction.Offset,probe.correction.Gain);
                 input.Router.SetMode(GestureMode.Tool);
                 Driver.Posed += Record;
-                Driver.BindGeometry(probe);
+                if (Geometry == null) Driver.BindGeometry(probe);
+                else
+                {
+                    probe.Bind(Driver);
+                    restored = Geometry.Reset(Driver);
+                    Driver.BeforeQuery = Restore;
+                    session.Loop.GroupCommitted += Committed;
+                }
+            }
+
+            void Restore(double at)
+            {
+                if (restored) restored = Geometry.Restore(at);
+            }
+
+            void Committed(Snapshot snapshot)
+            {
+                Restore(snapshot.At);
+                if (!restored) return;
+                // T6 already reserved its own seat in its earlier GroupCommitted
+                // callback. Ordinary flights use the same search as CarrierSlots.
+                var loop = Driver.Character.Loop;
+                foreach (var part in snapshot.Parts)
+                {
+                    if (part.Owner != Owner.InFlight || loop.ScheduledLandings.Any(s=>s.Key.Equals(part.Key))) continue;
+                    if (!Geometry.TryFindLanding(part.Key,snapshot.At+14d/60,out var seat) ||
+                        !Driver.Register(seat)) continue;
+                    Restore(snapshot.At);
+                }
             }
 
             void Record(ToolPose pose)
             {
+                Geometry?.Observe(pose);
                 if (pose.Valid) LastValid = pose;
             }
 
@@ -254,7 +313,9 @@ namespace Blackheads.Gestures
                 LastValid = null;
                 foreach (var step in route.Steps)
                 {
-                    FaceGestures.Aim(Camera,probe.rest,target,step.Tool);
+                    if (Geometry == null) FaceGestures.Aim(Camera,probe.rest,target,step.Tool);
+                    else if (!restored || !FaceGestures.AimScene(Geometry,probe.live,site,target,step.Tool))
+                        return restored ? "camera occlusion" : "F3 restore";
                     input.Router.SelectTool((ToolKind)((int)step.Tool-1));
                     double start = Driver.Now;
                     for (int i=0;i<step.Samples.Count;)
@@ -268,8 +329,11 @@ namespace Blackheads.Gestures
                         } while (i<step.Samples.Count && step.Samples[i].At==at);
                         if (at==step.Samples[0].At && !Driver.View.Equals(step.Frame)) return "changed view";
                         Driver.AdvanceTo(start+at);
+                        if (Geometry != null && !restored) return "F3 restore";
                     }
                     Driver.AdvanceTo(start+step.Seconds+.35);
+                    Restore(start+step.Seconds+.35);
+                    if (Geometry != null && !restored) return "F3 restore";
                     var current = Driver.Current;
                     var part = current.Parts.First(p=>p.Key.Id==site.Id && p.Key.Part==step.Part);
                     if (step.Tool==ToolCode.VidalNeedle)
@@ -301,9 +365,13 @@ namespace Blackheads.Gestures
 
             public void Dispose()
             {
-                Driver.Unbind();
-                root.SetActive(false);
-                Object.Destroy(root);
+                try { Disconnect(); }
+                finally
+                {
+                    Geometry?.Dispose();
+                    root.SetActive(false);
+                    Object.Destroy(root);
+                }
             }
         }
     }

@@ -66,6 +66,28 @@ namespace Blackheads.Gestures
             head.localToWorldMatrix, cameraView.pixelRect, Screen.safeArea, Screen.dpi, offset, path?.PairGain ?? gain);
 
         public PreparedSession Prepared => character?.Prepared;
+        internal IFaceSessionScene FaceScene =>
+            input && restSurface && input.GetComponent<IFaceSessionScene>() is { } scene &&
+            scene.Owns(restSurface,character,cameraView) ? scene : null;
+        PreparedSession pending;
+        CharacterSession replacing, deferredRestart;
+        object boundScene;
+
+        object SceneHandlers() => (BladeProfile,BladeCarrier,NeedleClear,Vacuum?.Carrier,
+            Tweezers?.PadClear,Tweezers?.SeatClear,Tweezers?.Profile,TissueCarrier);
+
+        internal bool SceneChanged => customHandlers || Strip?.Contact!=null || Strip?.Profile!=null ||
+            !Equals(boundScene,SceneHandlers());
+
+        // LoopView finishes wiring the tools after Bind, in OnEnable. Capture
+        // those exact callbacks before the first player request, also on rebind.
+        void Start() => RememberScene();
+
+        void RememberScene()
+        {
+            if (boundScene == null && NeedleClear != null && FaceScene != null)
+                boundScene = SceneHandlers();
+        }
         internal (bool Fixed,Vector2 Offset,float Gain) Correction =>
             fixedCorrection ? (true,offset,gain) : (false,Vector2.zero,1f);
         internal bool HasSceneGeometry => customHandlers || Strip?.Contact!=null || Strip?.Profile!=null ||
@@ -90,7 +112,7 @@ namespace Blackheads.Gestures
         void LandReleased(Transition change,Snapshot snapshot,Feedback feedback) =>
             Geometry.LandReleased(this,change);
         internal GestureInput Input => input;
-        internal MeshCollider Rest => restSurface;
+        public MeshCollider Rest => restSurface;
         internal Camera Camera => cameraView;
         internal string LastRejection { get; private set; }
         internal double Now => input.ReplayOverlay ? through : Math.Max(through, input.ActiveTime);
@@ -141,7 +163,9 @@ namespace Blackheads.Gestures
             loop.AudioStopped += SilenceTissue;
             settingsView = input.GetComponent<SessionSettingsView>();
             if (settingsView) settingsView.Bind(this, input, character.Loop);
-            if (Prepared!=null) BindGeometry(Prepared.Probe);
+            // LoopView installs F3 handlers and CarrierSlots after Bind. It is
+            // the sole owner of ordinary landings in the live Face02 scene.
+            if (Prepared!=null && Prepared.Probe.Scene==null) BindGeometry(Prepared.Probe);
             RecordZone(character.ActiveZoneId);
         }
 
@@ -155,7 +179,8 @@ namespace Blackheads.Gestures
         {
             result = new Validation(0, "settings");
             if (!settings.Valid) return false;
-            if (starting || advancing || disconnecting || character?.Template == null || layout == null ||
+            if (starting || advancing || disconnecting || unbindRequested || loop?.IsPublishing==true ||
+                character?.Template == null || layout == null ||
                 !input || !restSurface || !restSurface.enabled || !cameraView ||
                 !restSurface.sharedMesh || restSurface.sharedMesh != character.Layout.RestMesh)
             {
@@ -169,15 +194,24 @@ namespace Blackheads.Gestures
                 // Bind may reload the menu that owns the input struct.
                 var requested = settings;
                 var restart = input.GetComponent<ISessionScene>()?.RestartFor(restSurface, previous);
-                // F3's rendered test bodies (including background) have a fixed catalog.
-                // V1 supplies the playable profile after F10 can rebuild those bodies.
-                if (BladeProfile != null || restart != null && (!previous.Template.Empty || layout.Face != null) ||
+                if (layout.Face!=null && restart!=null && FaceScene is { } scene &&
+                    (previous.Template.Empty || Prepared?.Probe.Scene==scene) && !SceneChanged)
+                {
+                    result = layout.Prepare(requested,this,out _,out var candidate);
+                    if (!result.Valid) return false;
+                    if (!ApplyScene(previous,scene,candidate,out var refusal))
+                    {
+                        result = refusal;
+                        return false;
+                    }
+                }
+                else if (BladeProfile != null || restart != null && (!previous.Template.Empty || layout.Face != null) ||
                     layout.Face!=null && HasSceneGeometry)
                 {
                     result = new Validation(0, "presentation owns layout");
                     return false;
                 }
-                if (restart != null)
+                else if (restart != null)
                 {
                     // LoopView.TryOpenTools runs K7 for the empty stage 7 profile and
                     // verifies the camera before disconnecting any of the current views.
@@ -188,6 +222,7 @@ namespace Blackheads.Gestures
                         return false;
                     }
                     result = new Validation(Array.Empty<Route>());
+                    RememberScene();
                 }
                 else
                 {
@@ -207,6 +242,74 @@ namespace Blackheads.Gestures
                 return true;
             }
             finally { starting = false; }
+        }
+
+        // Only the synchronous transaction which just completed K7 can grant
+        // this permission, both before staging and immediately before commit.
+        public bool CanBindCandidate(PreparedSession candidate, GestureRouter router, MeshCollider rest)
+        {
+            if (candidate == null || pending != candidate || !starting || replacing != character ||
+                !isActiveAndEnabled || !input || !input.isActiveAndEnabled || input.Router != router ||
+                router.Driver != this || !rest || rest != restSurface || !rest.enabled || !rest.sharedMesh ||
+                advancing || disconnecting || unbindRequested || loop.IsPublishing || SceneChanged ||
+                candidate.Probe.Scene == null || candidate.Probe.Scene != FaceScene) return false;
+            var next = candidate.Session;
+            return next != character && next.Prepared == candidate && next.Router == router &&
+                next.Loop.Current.Run == candidate.Run && next.Loop.LayoutSeed == candidate.Seed &&
+                next.AppliedSettings.Equals(candidate.Settings) && next.Layout.RestMesh == rest.sharedMesh &&
+                next.Layout.Support.Rest == rest.sharedMesh && character.Layout.RestMesh == rest.sharedMesh &&
+                next.Layout.Support.SupportHash == character.Layout.Support.SupportHash &&
+                next.Template.Owns(candidate);
+        }
+
+        bool ApplyScene(CharacterSession previous, IFaceSessionScene scene, PreparedSession candidate,
+            out Validation refusal)
+        {
+            refusal = new Validation(0,"scene changed");
+            if (previous != character || candidate?.Probe.Scene != scene) return false;
+            replacing = previous;
+            pending = candidate;
+            IPreparedPresentation presentation = null;
+            try
+            {
+                if (!scene.TryPrepareSession(candidate,out presentation,out int id,out string reason))
+                {
+                    refusal = new Validation(id,reason);
+                    return false;
+                }
+                if (presentation == null || !CanBindCandidate(candidate,input.Router,restSurface)) return false;
+                presentation.Commit();
+                if (character != candidate.Session || loop != candidate.Session.Loop ||
+                    Current.Run != candidate.Run || FaceScene != scene ||
+                    input.GetComponentInChildren<LoopDiagnostics>(true)?.Session != loop)
+                    throw new InvalidOperationException("Face02 did not bind the prepared session.");
+                boundScene = SceneHandlers();
+                return true;
+            }
+            catch (InvalidOperationException e) when (character == previous && input && input.Router.Driver == this)
+            {
+                refusal = new Validation(0,e.Message);
+                return false;
+            }
+            finally
+            {
+                pending = null;
+                replacing = null;
+                presentation?.Dispose();
+            }
+        }
+
+        public bool RestartFromOriginalPool()
+        {
+            if (Prepared == null || !input || !isActiveAndEnabled) return false;
+            if (advancing || starting || disconnecting || unbindRequested || loop.IsPublishing)
+            {
+                // A restart from Posed or GroupCommitted must wait until the
+                // entire batch has drained. Coalesce only for this same run.
+                deferredRestart = character;
+                return true;
+            }
+            return TryStart(AppliedSettings,character.Template,out _);
         }
 
         void Install(CharacterSession next)
@@ -389,6 +492,13 @@ namespace Blackheads.Gestures
         void LateUpdate()
         {
             if (!input) return;
+            RememberScene();
+            if (deferredRestart != null)
+            {
+                var previous = deferredRestart;
+                deferredRestart = null;
+                if (previous == character && RestartFromOriginalPool()) return;
+            }
             if (input.Capture != null && head && cameraView && !View.Equals(recorded))
             {
                 recorded = View;
@@ -696,8 +806,11 @@ namespace Blackheads.Gestures
             output.Drives = Array.Empty<Drive>();
         }
 
+        internal Action<double> BeforeQuery;
+
         void Process(in Knot knot, bool preview = false)
         {
+            BeforeQuery?.Invoke(through);
             bool cancel = knot.Phase == Phase.Canceled;
             bool ending = cancel || knot.Phase == Phase.Ended;
             var span = Span(knot,preview);
@@ -896,6 +1009,8 @@ namespace Blackheads.Gestures
             loop.TransitionRecorded -= LandReleased;
             restSurface = null;
             Geometry = null;
+            boundScene = null;
+            deferredRestart = null;
             boundCloth = null;
             boundGrips = null;
             if (!input.ReplayOverlay) InputSystem.onBeforeUpdate -= BeforeInput;

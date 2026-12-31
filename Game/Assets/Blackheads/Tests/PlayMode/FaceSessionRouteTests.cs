@@ -1,0 +1,333 @@
+#if UNITY_EDITOR
+using System.Collections;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using Blackheads.Face;
+using Blackheads.Gestures;
+using Blackheads.Session;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+using Phase = UnityEngine.InputSystem.TouchPhase;
+
+namespace Blackheads.Tests
+{
+    // Full scene, real K7 routes. No fixture probe or second session for the presentation.
+    public sealed class FaceSessionRouteTests
+    {
+        LoopView loop;
+        ToolDriver driver;
+        ExampleLayouts examples;
+        int signals;
+        string folder, previousFolder;
+
+        static void SetLaunch(bool value) => typeof(LoopView).GetProperty("EditorLaunchForNextLoad",
+            BindingFlags.NonPublic | BindingFlags.Static).SetValue(null,value);
+
+        [UnitySetUp]
+        public IEnumerator Load()
+        {
+            previousFolder = SessionSettingsView.EditorStorageDirectory;
+            folder = Path.Combine(Application.temporaryCachePath,System.Guid.NewGuid().ToString("N"));
+            SessionSettingsView.EditorStorageDirectory = folder;
+            SetLaunch(true);
+            yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/Blackheads/Scenes/Nose.unity",
+                new LoadSceneParameters(LoadSceneMode.Single));
+            yield return null;
+            loop = Object.FindFirstObjectByType<LoopView>();
+            driver = Object.FindFirstObjectByType<ToolDriver>();
+            Physics.SyncTransforms();
+            Assert.Zero(loop.Session.InitialCount);
+            Assert.IsNotNull(loop.ShapesExport);
+            var profile = AssetDatabase.LoadAssetAtPath<CharacterProfile>("Assets/Blackheads/Face/Variant02/ToolsProfile.asset");
+            examples = new ExampleLayouts(driver,profile,loop.ShapesExport,
+                sheet:AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/Blackheads/Face/Tissue/Sheet.bytes"));
+            signals = 0;
+            driver.SettingsApplied += Applied;
+        }
+
+        void Applied(SkinSettings settings)
+        {
+            signals++;
+            var p = driver.Prepared;
+            Assert.IsNotNull(p);
+            Assert.AreSame(p.Session,driver.Character);
+            Assert.AreSame(p.Session,loop.Character);
+            Assert.AreSame(p.Session.Loop,loop.Session);
+            Assert.AreSame(driver.Current,loop.Session.Current);
+            Assert.AreEqual(p.Run,loop.Session.Current.Run);
+            Assert.AreEqual(p.Settings,settings);
+            Assert.AreEqual(settings,driver.AppliedSettings);
+        }
+
+        [TearDown]
+        public void Close()
+        {
+            SetLaunch(false);
+            if (driver) driver.SettingsApplied -= Applied;
+            SessionSettingsView.EditorStorageDirectory = previousFolder;
+            if (Directory.Exists(folder)) Directory.Delete(folder,true);
+        }
+
+        PreparedSession Start(string name)
+        {
+            var result = examples.Open(name);
+            Assert.IsTrue(result.Valid,$"{name} #{result.Id}: {result.Reason}");
+            var p = driver.Prepared;
+            CollectionAssert.AreEquivalent(p.Sites.Where(s=>s.Active).Select(s=>s.Id),p.Proofs.Select(r=>r.Id));
+            Assert.AreEqual(p.Proofs.Count,driver.Forecast(p.Settings));
+            Assert.AreEqual(p.Proofs.Count,driver.Current.RemainingCount);
+            Assert.AreEqual(0,p.Probe.Forward.RemainingCount);
+            Assert.AreEqual(0,p.Probe.Reverse.RemainingCount);
+            return p;
+        }
+
+        [TestCase("mixed")]
+        [TestCase("empty")]
+        [TestCase("background")]
+        [TestCase("04")]
+        [TestCase("05")]
+        [TestCase("06")]
+        [TestCase("07")]
+        [TestCase("10")]
+        [TestCase("alternative")]
+        [TestCase("wall-01")]
+        [TestCase("wall-08")]
+        [TestCase("wall-09")]
+        [TestCase("jaw")]
+        [TestCase("08-both")]
+        [TestCase("direct-blade")]
+        [TestCase("02")]
+        [TestCase("collect")]
+        [TestCase("strip")]
+        [TestCase("09")]
+        public void SameRunWithRealGeometry(string name)
+        {
+            var p = Start(name);
+            Assert.AreEqual(1,signals);
+            var before = driver.Current;
+            foreach (var route in p.Proofs)
+            {
+                Assert.IsTrue(p.Probe.Replay(route,out var end),name);
+                Assert.AreEqual(1,end.Score);
+                Assert.AreNotEqual(before.Run,end.Run);
+            }
+            Assert.AreSame(before,driver.Current);
+            Assert.AreEqual(1,signals);
+        }
+
+        void Play(RouteStep step,string zone,bool hold = false)
+        {
+            Assert.IsTrue(loop.SelectZone(zone));
+            var camera = loop.Camera;
+            var frame = step.Frame;
+            camera.transform.SetPositionAndRotation(frame.View.inverse.GetColumn(3),
+                Quaternion.LookRotation(-frame.View.inverse.GetColumn(2),frame.View.inverse.GetColumn(1)));
+            camera.fieldOfView = 2*Mathf.Atan(1/frame.Projection.m11)*Mathf.Rad2Deg;
+            var router = driver.Input.Router;
+            double start = driver.Now;
+            router.SetMode(GestureMode.Tool,start);
+            router.SelectTool((ToolKind)((int)step.Tool-1),start);
+            foreach (var touch in step.Samples)
+            {
+                if (hold && touch.Phase == Phase.Ended) break;
+                router.Handle(touch.Id,touch.Phase,touch.Px,start+touch.At);
+                driver.AdvanceTo(start+touch.At);
+            }
+            driver.AdvanceTo(start+step.Seconds+(hold ? 0 : .35));
+        }
+
+        [TestCase("direct-blade",Owner.Tray)]
+        [TestCase("02",Owner.Target)]
+        [TestCase("01",Owner.Landed)]
+        [TestCase("09",Owner.Reservoir)]
+        public void RefusalPreservesAccessAndCargo(string name,Owner owner)
+        {
+            var before = Start(name);
+            Play(before.Proofs.Single().Steps[0],before.Sites.Single().Zone);
+            var snapshot = driver.Current;
+            Assert.AreEqual(owner,snapshot.Parts.Single().Owner,driver.LastRejection);
+            Assert.AreEqual(name=="02",snapshot.Parts.Single().AccessB);
+            Assert.AreEqual(owner == Owner.Target ? 0 : 1,snapshot.Score);
+            if (owner == Owner.Landed) Assert.AreEqual(1,snapshot.Landings.Count);
+            if (owner is Owner.Tray or Owner.Reservoir) Assert.AreEqual(1,snapshot.Mounts.Count);
+            var matrix = loop.Camera.worldToCameraMatrix;
+            var materials = loop.GetComponentsInChildren<MeshRenderer>().Select(r=>r.sharedMaterial).ToArray();
+            var failed = examples.Open("miss");
+            Assert.IsFalse(failed.Valid);
+            Assert.AreEqual(4,failed.Id,failed.Reason);
+            Assert.AreSame(snapshot,driver.Current);
+            Assert.AreSame(snapshot,loop.Session.Current);
+            Assert.AreEqual(matrix,loop.Camera.worldToCameraMatrix);
+            CollectionAssert.AreEqual(materials,loop.GetComponentsInChildren<MeshRenderer>().Select(r=>r.sharedMaterial));
+            Assert.AreEqual(1,signals);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void HeldBundleSurvivesRefusalAndCancelsOnUnload(bool canvasFirst)
+        {
+            var before = Start("08-pair");
+            Play(before.Proofs.Single().Steps[0],"forehead",true);
+            var snapshot = driver.Current;
+            var pose = driver.LastPose;
+            Assert.AreEqual(Owner.Jaws,snapshot.Parts[0].Owner,driver.LastRejection);
+            Assert.IsTrue(snapshot.Parts[1].Linked);
+            Assert.Zero(snapshot.Score);
+            Assert.IsFalse(examples.Open("miss").Valid);
+            Assert.AreSame(snapshot,driver.Current);
+            Assert.AreEqual(pose,driver.LastPose);
+            Assert.AreEqual(1,signals);
+            var input = driver.Input;
+            var canvas = input.SafeAreaPanel.GetComponentInParent<Canvas>();
+            if (canvasFirst) canvas.enabled = false;
+            input.enabled = false;
+            if (!canvasFirst) canvas.enabled = false;
+            driver.Unbind();
+            var end = before.Session.Loop.Current;
+            Assert.IsTrue(end.Parts[1].Linked);
+            Assert.IsFalse(end.Parts.Any(p=>p.Owner==Owner.Jaws));
+            Assert.Zero(end.Score);
+            Assert.AreEqual(1,end.SplitAfter.Count);
+        }
+
+        [Test]
+        public void InitialSceneCannotBypassCustomGeometry()
+        {
+            var old = driver.Current;
+            driver.NeedleClear = _=>false;
+            var refusal = examples.Open("02");
+            Assert.IsFalse(refusal.Valid);
+            Assert.AreSame(old,driver.Current);
+            Assert.Zero(signals);
+        }
+
+        [Test]
+        public void CapacityRechecksOriginalReservationsAtEachScale()
+        {
+            var first = Start("capacity");
+            var settings = first.Settings;
+            foreach (float size in new[]{1f,0f,.5f})
+            {
+                settings.Size = settings.Depth = settings.Hardness = size;
+                int count = size==1 ? 1 : 2;
+                Assert.AreEqual(count,driver.Forecast(settings));
+                Assert.IsTrue(driver.TryStart(settings,out var result),result.Reason);
+                var accepted = driver.Prepared;
+                Assert.AreEqual(count,driver.Current.RemainingCount);
+                Assert.AreEqual(count,accepted.Proofs.Count);
+                Assert.AreEqual(2-count,accepted.Excluded.Count);
+                Assert.AreEqual(.0005f*(.75f+.5f*size),accepted.Sites[0].RadiusM,1e-8f);
+                CollectionAssert.AreEqual(first.Pool,accepted.Pool);
+            }
+            Assert.AreEqual(4,signals);
+        }
+
+        [Test]
+        public void MenuRefusalKeepsDraftAndLiveRun()
+        {
+            var first = Start("direct-blade");
+            Button Control(string name) => driver.GetComponentsInChildren<Button>().Single(b=>b.name==name);
+            Control("Session Settings").onClick.Invoke();
+            Control("Advanced").onClick.Invoke();
+            driver.GetComponentsInChildren<Slider>().Single(s=>s.name=="Depth").value = 1;
+            var button = Control("Start Session");
+            button.onClick.Invoke();
+            Assert.IsTrue(button.isActiveAndEnabled);
+            Assert.AreEqual(1,driver.GetComponent<SessionSettingsView>().Draft.Depth);
+            Assert.AreEqual(first.Settings,driver.AppliedSettings);
+            Assert.AreSame(first.Session,driver.Character);
+            Assert.AreSame(first.Session,loop.Character);
+            Assert.AreEqual(1,signals);
+        }
+
+        [Test]
+        public void CannotAuthorizeStaleOrForeignCandidate()
+        {
+            var old = Start("01");
+            var now = driver.Current;
+            var result = examples.Prepare("01",out var inspected);
+            Assert.IsTrue(result.Valid,result.Reason);
+            Assert.IsFalse(driver.CanBindCandidate(inspected,driver.Input.Router,driver.Rest));
+            Assert.IsFalse(driver.FaceScene.TryPrepareSession(inspected,out var presentation,out _,out var reason));
+            Assert.IsNull(presentation);
+            Assert.IsNotEmpty(reason);
+            var copy = new TextAsset(loop.ShapesExport.text);
+            try
+            {
+                var invalid = new ExampleLayouts(driver,old.Profile,copy);
+                var refusal = invalid.Open("01");
+                Assert.IsFalse(refusal.Valid);
+                StringAssert.Contains("export",refusal.Reason);
+            }
+            finally { Object.Destroy(copy); }
+            driver.Tweezers.PadClear = (_,_)=>false;
+            Assert.IsFalse(old.Probe.Replay(old.Proofs.Single(),out _));
+            Assert.IsFalse(driver.TryStart(driver.AppliedSettings,out _));
+            Assert.AreSame(now,driver.Current);
+            Assert.AreEqual(1,signals);
+        }
+
+        [UnityTest]
+        public IEnumerator RestartInsideContactWaitsForPublication()
+        {
+            var first = Start("01");
+            bool called = false;
+            driver.Posed += _=>
+            {
+                if (called) return;
+                called = true;
+                loop.RestartSession();
+                Assert.AreSame(first.Session,driver.Character);
+            };
+            Play(first.Proofs.Single().Steps[0],first.Sites.Single().Zone);
+            Assert.IsTrue(called);
+            yield return null;
+            yield return null;
+            Assert.AreNotEqual(first.Run,driver.Current.Run);
+            Assert.AreEqual(2,signals);
+            CollectionAssert.AreEqual(first.Pool,driver.Prepared.Pool);
+        }
+
+        [Test]
+        public void MenuReplacesOnlyOnSuccessAndRestartsFromPool()
+        {
+            var first = Start("mixed");
+            var snapshot = driver.Current;
+            var camera = loop.Camera.worldToCameraMatrix;
+            var denied = examples.Open("miss");
+            Assert.IsFalse(denied.Valid);
+            Assert.AreEqual(4,denied.Id,denied.Reason);
+            Assert.AreSame(snapshot,driver.Current);
+            Assert.AreSame(first.Session,loop.Character);
+            Assert.AreEqual(camera,loop.Camera.worldToCameraMatrix);
+            Assert.AreEqual(1,signals);
+
+            Button Control(string name) => driver.GetComponentsInChildren<Button>().Single(b=>b.name==name);
+            foreach (float density in new[]{0f,1f})
+            {
+                var old = driver.Current.Run;
+                Control("Session Settings").onClick.Invoke();
+                driver.GetComponentsInChildren<Slider>().Single(s=>s.name=="Density").value = density;
+                Canvas.ForceUpdateCanvases();
+                Control("Start Session").onClick.Invoke();
+                Assert.AreNotEqual(old,driver.Current.Run);
+                Assert.AreEqual(1+(int)density,driver.Current.RemainingCount);
+                Assert.AreEqual(1,driver.Prepared.Sites.Count(s=>!s.Active));
+                CollectionAssert.AreEqual(first.Pool,driver.Prepared.Pool);
+                Assert.AreEqual(density,driver.AppliedSettings.Density);
+            }
+            Assert.AreEqual(3,signals);
+            loop.RestartSession();
+            Assert.AreEqual(4,signals);
+            Assert.AreEqual(2,driver.Current.RemainingCount);
+            CollectionAssert.AreEqual(first.Pool,driver.Prepared.Pool);
+        }
+    }
+}
+#endif

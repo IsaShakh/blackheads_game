@@ -122,6 +122,45 @@ namespace Blackheads.Gestures
                 site.SupportHash, shape, routes);
         }
 
+        // Check the exact references and reservations frozen before replay. Do
+        // not run selection or apply size a second time during the hand-off.
+        internal bool Owns(PreparedSession candidate)
+        {
+            if (Face == null || candidate.Session.Template != this || candidate.Profile != profile ||
+                candidate.Export != Face.Export || candidate.Seed != Face.Seed ||
+                candidate.ShapesHash != Face.ShapesHash || !Face.AssetsMatch() ||
+                !limits.Equals(candidate.Limits) || candidate.GapM != gap ||
+                candidate.Pool.Count != sites.Length) return false;
+            var radii = candidate.Session.Layout.SiteRadiiM;
+            if (radii == null || radii.Length != candidate.Proofs.Count) return false;
+            int chosen = 0, active = 0;
+            for (int i=0;i<sites.Length;i++)
+            {
+                var original = sites[i];
+                if (candidate.Pool[i] != original) return false;
+                var p = chosen < candidate.Sites.Count ? candidate.Sites[chosen] : null;
+                if (!original.Active)
+                {
+                    if (p != original) return false;
+                }
+                else if (p == null || !p.Active || p.Id != original.Id)
+                {
+                    if (original.Kind != 1 || authored) return false;
+                    continue;
+                }
+                else
+                {
+                    if (active >= radii.Length || candidate.Proofs[active].Id != p.Id ||
+                        p.Site != original.Site || p.Kind != original.Kind || p.Zone != original.Zone ||
+                        !p.Anchor.Equals(original.Anchor) || p.SupportHash != original.SupportHash ||
+                        p.RadiusM != radii[active]) return false;
+                    active++;
+                }
+                chosen++;
+            }
+            return chosen == candidate.Sites.Count && active == radii.Length;
+        }
+
         internal Validation Prepare(SkinSettings s, ToolDriver driver, out CharacterSession next,
             out PreparedSession prepared)
         {

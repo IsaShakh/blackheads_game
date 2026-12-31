@@ -23,6 +23,7 @@ namespace Blackheads.Session
         // never ownership evidence. K3 still requires Landed at the actual pickup stamp.
         public IEnumerable<LandingData> ScheduledLandings => pendingLandings.Values;
         private bool notifying, draining, restarted;
+        public bool IsPublishing => notifying || draining;
         private Action afterPublication;
         private LoopState active;
         private PartLedger ledger;

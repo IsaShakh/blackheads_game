@@ -23,6 +23,7 @@
     {"name":"07","sites":[{"id":4,"kind":7,"control":25,"gesture":"jaws"}]},
     {"name":"08","sites":[{"id":4,"kind":8,"control":25,"gesture":"jaws","single":true}]},
     {"name":"08-pair","sites":[{"id":4,"kind":8,"control":25,"gesture":"jaws"}]},
+    {"name":"08-both","sites":[{"id":4,"kind":8,"control":25,"gesture":"jaws"},{"id":7,"kind":8,"control":26,"gesture":"jaws","single":true}]},
     {"name":"09","sites":[{"id":4,"kind":9,"control":25,"gesture":"vacuum","reserve":0.0021}]},
     {"name":"pair-neighbour","sites":[{"id":4,"kind":1,"control":26,"gesture":"loop"},{"id":7,"kind":8,"control":25,"gesture":"jaws"}]},
     {"name":"10","sites":[{"id":4,"kind":10,"control":25,"gesture":"jaws"}]},

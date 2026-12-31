@@ -28,7 +28,27 @@ namespace Blackheads.Gestures
             camera.fieldOfView = Camera.FocalLengthToFieldOfView(hit.distance,width/camera.aspect);
         }
 
-        internal static Route[] Build(Camera camera, ToolDriver live, Placement site, Target p, FaceExamples face)
+        internal static bool AimScene(IFaceTrial geometry,ToolDriver live,Placement site,Target p,Tool tool)
+        {
+            var anchor = site.Anchor;
+            if (tool == Tool.Strip)
+            {
+                var right = Vector3.Cross(p.Normal,Vector3.up).normalized;
+                if (!LoopSupport.Project(live.Rest,live.Character.Layout.Support.Geometry,
+                    p.Position+right*.0093f,p.Normal,out var hit)) return false;
+                anchor = new Anchor(hit.Triangle,hit.Weights);
+            }
+            float width = tool switch
+            {
+                Tool.Strip or Tool.Tissue or Tool.Vacuum => .028f,
+                Tool.VidalNeedle => .018f,
+                _ => .016f
+            };
+            return geometry.TryAim(anchor,width);
+        }
+
+        internal static Route[] Build(Camera camera, ToolDriver live, Placement site, Target p, FaceExamples face,
+            IFaceTrial geometry)
         {
             var rest = live.Rest;
             string side = site.Zone is "jaw" or "left-cheek" or "right-cheek" ?
@@ -37,7 +57,8 @@ namespace Blackheads.Gestures
             Route Make(params RouteStep[] steps) => new(site.Id,side,null,steps);
             RouteStep Step(Tool tool,int part=0)
             {
-                Aim(camera,rest,p,tool);
+                if (geometry == null) Aim(camera,rest,p,tool);
+                else if (!AimScene(geometry,live,site,p,tool)) throw new InvalidDataException("camera occlusion");
                 var correction = live.Correction;
                 var shift = correction.Fixed ? correction.Offset :
                     tool is Tool.Loop or Tool.Fingers or Tool.Tweezers or Tool.VidalNeedle or Tool.Strip ?
@@ -66,7 +87,15 @@ namespace Blackheads.Gestures
                     case Tool.Spatula:
                         return With(T(Phase.Began,.01,-2),T(Phase.Ended,.09,2));
                     case Tool.VidalNeedle:
-                        return With(T(Phase.Began,.05),T(Phase.Ended,.45));
+                        if (geometry == null) return With(T(Phase.Began,.05),T(Phase.Ended,.45));
+                        // Keep the summit visible beside the tip throughout the dwell.
+                        // These are F9's head-local offsets for the two dome profiles.
+                        var across = Vector3.Cross(p.Normal,Vector3.up).normalized;
+                        var down = Vector3.Cross(p.Normal,across);
+                        var aim = p.Position+(site.Kind==3 ? .000125f*across-.000372f*down :
+                            .00024f*across-.00015f*down);
+                        Vector2 tip = camera.WorldToScreenPoint(rest.transform.TransformPoint(aim));
+                        return With(new TouchSample(8,Phase.Began,tip,.05),new TouchSample(8,Phase.Ended,tip,.45));
                     case Tool.Fingers:
                         float inner = site.Kind switch { 3=>3.45f, 5=>3.37f, _=>3.42f };
                         return With(T(Phase.Began,.05,-4),T(Phase.Began,.05,4,2),

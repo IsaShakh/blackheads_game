@@ -11,7 +11,16 @@ namespace Blackheads.Face
         readonly HashSet<FaceGeometry> probes = new();
         internal void Forget(FaceGeometry probe) => probes.Remove(probe);
 
-        internal bool CanProbe(Camera trial) =>
+        bool Independent(Camera trial,FaceGeometry caller)
+        {
+            foreach (var other in probes)
+                if (other != caller && other.Camera &&
+                    (other.Camera.transform.IsChildOf(trial.transform) ||
+                     trial.transform.IsChildOf(other.Camera.transform))) return false;
+            return true;
+        }
+
+        internal bool CanProbe(Camera trial,FaceGeometry caller = null) =>
             tools && orbit != null && Character != null && Layout?.Support != null &&
             surface && surface.enabled && surface.gameObject.activeInHierarchy && surface.sharedMesh &&
             surface.transform.localToWorldMatrix.Equals(transform.localToWorldMatrix) &&
@@ -21,7 +30,7 @@ namespace Blackheads.Face
             !view.transform.IsChildOf(trial.transform) && !transform.IsChildOf(trial.transform) &&
             !surface.transform.IsChildOf(trial.transform) && !trial.transform.IsChildOf(transform) &&
             !trial.transform.IsChildOf(view.transform) && !trial.transform.IsChildOf(surface.transform) &&
-            CenteredPerspective(trial.projectionMatrix);
+            CenteredPerspective(trial.projectionMatrix) && Independent(trial,caller);
 
         // A stored asymmetric projection cannot be driven by the live orbit's FOV.
         static bool CenteredPerspective(Matrix4x4 p) => p.m33 == 0 && p.m32 == -1 &&
@@ -49,9 +58,6 @@ namespace Blackheads.Face
             {
                 if (!CanProbe(trialCamera))
                     throw new InvalidDataException("Expected a ToolsV2 portrait and an independent disabled perspective camera.");
-                foreach (var existing in probes)
-                    if (existing.Camera == trialCamera)
-                        throw new InvalidDataException("This camera already belongs to another Face02 trial.");
                 if (placements == null || !confirmed.Valid)
                     throw new InvalidDataException("Missing layout or invalid settings.");
                 if (!shapesExport) throw new InvalidDataException("Missing Face02 SkinShapes catalog.");
@@ -62,7 +68,7 @@ namespace Blackheads.Face
                 {
                     var p = placements[i];
                     failedId = p.Id;
-                    sites[i] = new SkinSite(catalog,targets[i],p.Site,p.Kind,p.Id,p.Kind == 12 && p.RadiusM == 0,p.Shape);
+                    sites[i] = new SkinSite(catalog,targets[i],p.Site,p.Kind,p.Id,p.Kind == 12 && p.RadiusM == 0,p.Shape,p.RadiusM);
                 }
                 failedId = 0;
                 geometry = new FaceGeometry(this,trialCamera,catalog,mesh,sites,placements);

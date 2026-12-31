@@ -198,6 +198,31 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void TrialAndLiveGripsAgreeOnTheUncommittedT6Preview()
+        {
+            var sites = new[]{Place(8,25)};
+            Install(sites);
+            proof.CopyFrom(loop.Camera);
+            proof.enabled = false;
+            Assert.IsTrue(loop.TryCreateGeometry(loop.ShapesExport,sites,driver.AppliedSettings,proof,
+                out var geometry,out _,out var reason),reason);
+            using var owned = geometry;
+            Assert.IsTrue(geometry.Reset(Now,FaceGeometryTests.Grips(geometry,proof,loop,profile)));
+            var key = Now.Parts[0].Key;
+            var timeline = loop.Session.Timeline;
+            timeline.Push(0,new Drive(key,ToolCode.Tweezers,t:1,c:1));
+            timeline.Flush(0);
+            Assert.IsTrue(geometry.Restore(Now,0));
+            var part = Now.Parts[0];
+            timeline.PreviewTweezers(0,.1,null,ref part);
+            Assert.Greater(part.Path,Now.Parts[0].Path);
+            var expected = driver.Tweezers.Profile(part,sites[0].Shape);
+            Assert.Positive(expected.LandingRadiusM);
+            Assert.AreEqual(expected,geometry.Profile(part,sites[0].Shape));
+            Assert.AreSame(Now,geometry.Current);
+        }
+
+        [Test]
         public void OwnerCanInvalidateAnAlreadyPreparedCandidate()
         {
             bool valid = true;
@@ -234,6 +259,88 @@ namespace Blackheads.Tests
             Assert.Throws<System.InvalidOperationException>(() => pending.Commit());
             geometry.Dispose();
             pending.Dispose();
+        }
+
+        [UnityTest]
+        public IEnumerator UnloadingAnotherSceneKeepsTheWholePreparedView()
+        {
+            var active = SceneManager.GetActiveScene();
+            var temp = SceneManager.CreateScene("Temporary additive scene");
+            var p = Place();
+            var next = Accept(p);
+            SceneManager.SetActiveScene(temp);
+            using var prepared = Stage(next,p);
+            SceneManager.SetActiveScene(active);
+            yield return SceneManager.UnloadSceneAsync(temp);
+            yield return null;
+            prepared.Commit();
+            Assert.AreSame(next,driver.Character);
+            Assert.AreSame(next.Loop.Current,loop.Presentation.Current);
+        }
+
+        [UnityTest]
+        public IEnumerator LostPreparedRendererCannotRetireTheLiveDriver()
+        {
+            var p = Place();
+            var live = Now;
+            var old = Resources.FindObjectsOfTypeAll<MeshRenderer>();
+            using var prepared = Stage(Accept(p),p);
+            var wall = Resources.FindObjectsOfTypeAll<MeshRenderer>().Except(old)
+                .Single(r => r.name == "Vacuum window");
+            Object.Destroy(wall.gameObject);
+            yield return null;
+            Assert.Throws<System.InvalidOperationException>(() => prepared.Commit());
+            Assert.AreSame(live,driver.Current);
+            Assert.AreSame(live,loop.Presentation.Current);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void BrokenCatalogCannotReachTheDriver(bool duplicate)
+        {
+            var p = Place();
+            var next = Accept(p);
+            var live = Now;
+            string source = loop.ShapesExport.text;
+            int first = source.IndexOf('[',source.IndexOf("\"grips\"",System.StringComparison.Ordinal))+1;
+            int end = source.IndexOf(']',first);
+            string sample = JsonUtility.ToJson(catalog[1].grips[0]);
+            var broken = new TextAsset(source.Substring(0,first)+(duplicate ? sample+","+sample : "")+
+                source.Substring(end));
+            var field = typeof(LoopView).GetField("shapesExport",BindingFlags.NonPublic|BindingFlags.Instance);
+            var good = loop.ShapesExport;
+            try
+            {
+                field.SetValue(loop,broken);
+                bool ok = loop.TryPrepareSession(next,next.Loop.Current.Run,profile,new[]{p},Limits,.0002f,
+                    CanBind,Restart,out var pending,out _,out var reason);
+                pending?.Dispose();
+                Assert.IsFalse(ok);
+                StringAssert.Contains("grip",reason);
+                Assert.AreSame(live,Now);
+            }
+            finally
+            {
+                field.SetValue(loop,good);
+                Object.Destroy(broken);
+            }
+        }
+
+        [Test]
+        public void DirectCreationCannotCoverTheInstalledField()
+        {
+            var p = Place();
+            Install(p);
+            var active = loop.Parts;
+            var live = Now;
+            Assert.Throws<System.InvalidOperationException>(() =>
+            {
+                SkinParts.TryCreate(loop,catalog,profile,router,new[]{p},Limits,.0002f,this,out var duplicate);
+                duplicate?.Dispose();
+            });
+            Assert.AreSame(live,Now);
+            Assert.AreSame(active,loop.Parts);
+            Assert.IsTrue(loop.GetComponentsInChildren<MeshFilter>().Any(f => f.sharedMesh==active.Surface));
         }
 
         [Test]

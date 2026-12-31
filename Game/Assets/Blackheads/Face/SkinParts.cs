@@ -210,15 +210,20 @@ namespace Blackheads.Face
                 double previous = -1;
                 foreach (var s in row.sections)
                 {
-                    if (!(s.u > previous && s.u >= 0 && s.u <= 1 && s.radiusM >= 0 &&
+                    if (s == null || !(s.u > previous && s.u >= 0 && s.u <= 1 && s.radiusM >= 0 &&
                         s.radiusM < .05 && Math.Abs(s.heightM) < .05 && Math.Abs(s.clearanceM) < .05))
                         throw new InvalidDataException($"Invalid section {k}.");
                     previous = s.u;
                 }
                 if (k is 1 or 9 or 10 && (row.sections.Length < 2 || row.sections[0].u != 0 || previous != 1))
                     throw new InvalidDataException($"Incomplete blade profile {k}.");
+                // T6 builds a SortedList per group in UseGrips. Validate its keys
+                // for the whole export before any run can replace the active driver.
+                if (k is 1 or 2 or 3 or 6 or 7 or 8 or 10 && row.grips.Length == 0)
+                    throw new InvalidDataException($"Missing grip {k}.");
+                var samples = new HashSet<(int part,double travel)>();
                 foreach (var grip in row.grips)
-                    if (grip.part < 0 || grip.part >= (profiles[k-1].Groups?.Count ?? 1) ||
+                    if (grip == null || !samples.Add((grip.part,grip.u)) || grip.part < 0 || grip.part >= (profiles[k-1].Groups?.Count ?? 1) ||
                         !(grip.widthM > 0 && grip.widthM < .05 && grip.u >= 0 && grip.u <= 1 &&
                         grip.center.magnitude < .05f && Mathf.Abs(grip.axis.sqrMagnitude-1) < .001f))
                         throw new InvalidDataException($"Invalid grip {k}.");
@@ -366,12 +371,13 @@ namespace Blackheads.Face
         internal readonly Quaternion Rotation;
         internal readonly Shape Shape;
         internal readonly ShapeData Data;
+        internal readonly float ReservedRadius;
         internal bool LowDetail;
         internal SurfacePose Pose;
         internal float GripLift;
 
         internal SkinSite(SkinCatalog catalog, NoseLayout.Target target, int site, int kind, int id,
-            bool flat = false, Shape approved = default)
+            bool flat = false, Shape approved = default,float? reservedRadius = null)
         {
             Id = id;
             Site = site;
@@ -379,6 +385,7 @@ namespace Blackheads.Face
             Active = id > 0;
             Flat = flat;
             Data = catalog[kind];
+            ReservedRadius = reservedRadius ?? (flat ? 0 : (float)Data.radiusM);
             Shape = approved.Kind == 0 ? catalog.Profile(kind) : approved;
             Target = target;
             Position = target.Position;
@@ -457,10 +464,7 @@ namespace Blackheads.Face
                     Mesh.name = label;
                     Mesh.MarkDynamic();
                     // Do not register a renderer in the live hierarchy until activation.
-                    obj = new GameObject(label);
-                    obj.SetActive(false);
-                    var scene = owner.loop.gameObject.scene;
-                    if (scene != obj.scene) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(obj,scene);
+                    obj = owner.loop.CreateStagedObject(label);
                     obj.AddComponent<MeshFilter>().sharedMesh = Mesh;
                     Renderer = obj.AddComponent<MeshRenderer>();
                     Renderer.enabled = false;
@@ -475,6 +479,9 @@ namespace Blackheads.Face
                     throw;
                 }
             }
+
+            internal bool Intact => Renderer && Renderer.sharedMaterial && Mesh &&
+                Renderer.TryGetComponent<MeshFilter>(out var filter) && filter.sharedMesh == Mesh;
 
             internal void Activate(LoopView view)
             {
@@ -528,6 +535,14 @@ namespace Blackheads.Face
 
         public CharacterSession Session { get; }
         internal SkinSite PreparedSite(int index) => sites[index];
+        internal bool BackgroundOccupied(int origin,Vector3 position,float radius)
+        {
+            foreach (var other in sites)
+                if (!other.Active && other.Site != origin && other.ReservedRadius > 0 &&
+                    Vector3.Distance(position,other.Position) < radius+other.ReservedRadius) return true;
+            return false;
+        }
+
         internal SkinCatalog Catalog => catalog;
         internal IEnumerable<Body> Bodies => bodies.Values;
         internal Mesh Surface { get; }
@@ -550,6 +565,8 @@ namespace Blackheads.Face
             SkinSettings? confirmed = null)
         {
             skin = null;
+            if (loop && loop.Parts != null)
+                throw new InvalidOperationException("The live Face02 field already owns the display.");
             CharacterSession next = null;
             var result = source.TryStart(loop.Rest,router,sites,limits,gap,probe,ref next);
             if (!result.Valid) return result;
@@ -583,7 +600,7 @@ namespace Blackheads.Face
                     if (target.Id != s.Id || target.Triangle != s.Anchor.Triangle || !target.Weights.Equals(s.Anchor.Weights))
                         throw new InvalidDataException($"Placement {s.Id} does not match the confirmed anchor.");
                     layout[i] = new SkinSite(catalog,target,s.Site,s.Kind,s.Id,s.Kind == 12 && s.RadiusM == 0,
-                        s.Active ? session.Loop.ShapeFor(s.Id) : default);
+                        s.Active ? session.Loop.ShapeFor(s.Id) : default,s.RadiusM);
                 }
                 catch (Exception error) when (error is not InvalidDataException)
                 {
@@ -669,6 +686,15 @@ namespace Blackheads.Face
                 if (error is InvalidDataException) throw;
                 throw new InvalidDataException($"Cannot prepare Face02 skin. {error.Message}",error);
             }
+        }
+
+        internal bool CanActivate()
+        {
+            if (disposed || activated || !filter || !material || !Surface || !field.CanActivate ||
+                domeSlots.Count > 0 && (!wet || !response)) return false;
+            foreach (var body in bodies.Values) if (!body.Intact) return false;
+            foreach (var body in background.Values) if (!body.Intact) return false;
+            return true;
         }
 
         internal void Activate()
@@ -1132,14 +1158,15 @@ namespace Blackheads.Face
             Array.Clear(spots,0,spots.Length);
         }
 
-        internal void Wipe(TissueView cloth)
+        internal void Wipe(TissueView cloth,Func<Vector3,bool> trialCovers = null)
         {
             if (spots == null) return;
             foreach (var pair in domeSlots)
             {
                 ref var spot = ref spots[pair.Value];
-                if (spot.Bead != null && spot.Bead.Renderer.enabled && cloth.Covers(active[pair.Key].Position))
-                    spot.Wiped = true;
+                if (spot.Bead == null || !spot.Bead.Renderer.enabled) continue;
+                var point = active[pair.Key].Position;
+                if (trialCovers != null ? trialCovers(point) : cloth.Covers(point)) spot.Wiped = true;
             }
         }
 

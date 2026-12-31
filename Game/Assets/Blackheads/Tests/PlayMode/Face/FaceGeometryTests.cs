@@ -122,6 +122,62 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void NestedProbeCamerasCannotMoveEachOther()
+        {
+            using var g = Create();
+            using var other = Second();
+            secondCamera.transform.SetParent(trial.transform,true);
+            var view = secondCamera.worldToCameraMatrix;
+            Assert.IsFalse(g.TryAim(AnchorOf(loop.Control(25)),.016f,Vector2.zero));
+            Assert.AreEqual(view,secondCamera.worldToCameraMatrix);
+            other.Dispose();
+            Assert.IsFalse(loop.TryCreateGeometry(export,System.Array.Empty<Placement>(),SkinSettings.Default,
+                secondCamera,out _,out _,out _));
+        }
+
+        [Test]
+        public void FixedProjectionCannotConfirmAnUnreachableWidth()
+        {
+            trial.fieldOfView = 50;
+            trial.projectionMatrix = trial.projectionMatrix;
+            using var g = Create();
+            var view = trial.worldToCameraMatrix;
+            Assert.IsFalse(g.TryAim(AnchorOf(loop.Control(25)),.016f,Vector2.zero));
+            Assert.AreEqual(view,trial.worldToCameraMatrix);
+            Assert.AreEqual(50,trial.fieldOfView,.001f);
+        }
+
+        [Test]
+        public void DropArcHasTheSameClearanceWithoutAJawRelease()
+        {
+            var point = loop.Control(25);
+            var p = new Placement(4,"forehead",AnchorOf(point),4,(float)catalog[5].radiusM,Hash,catalog.Profile(5));
+            var motion = LoopSession.CreateTools(new[]{new SessionTarget(4,5,"forehead",1,p.Shape)},42);
+            using var g = Create(p);
+            Assert.IsTrue(g.TryAim(p.Anchor,.024f,Vector2.zero));
+            Assert.IsTrue(g.Reset(motion.Current));
+            var key = motion.Current.Parts[0].Key;
+            motion.Timeline.Push(0,new Drive(key,ToolCode.Fingers,p:1,c:1));
+            motion.Timeline.Flush(3);
+            var state = motion.Current;
+            var part = state.Parts[0];
+            Assert.AreEqual(Owner.InFlight,part.Owner);
+            Assert.IsTrue(g.Restore(state,state.At));
+            Assert.IsTrue(g.TryFindLanding(key,state.At+14d/60,out var seat));
+            double at = state.At+14d/180;
+            Assert.IsTrue(g.Restore(state,at,new[]{seat}));
+            var actual = g.Field.Receiver(part,state).Value;
+            var site = g.Site(4);
+            var first = PartFlight.First(site,part);
+            var rest = PartFlight.Rest(site,part,seat);
+            var normal = new Vector3(seat.Normal.X,seat.Normal.Y,seat.Normal.Z);
+            var axis = (site.Normal+normal).normalized;
+            float peak = Mathf.Max(.00055f,.65f*(float)site.Data.landingRadiusM);
+            var expected = Vector3.Lerp(first.position,rest.position,Mathf.SmoothStep(0,1,1f/3))+axis*peak;
+            Assert.Less(Vector3.Distance(actual.position,expected),1e-7f);
+        }
+
+        [Test]
         public void CameraLimitsMatchLiveView()
         {
             Assert.IsTrue(loop.SelectZone("jaw"));
@@ -447,6 +503,86 @@ namespace Blackheads.Tests
             Assert.IsTrue(g.Restore(initial,.2));
             Assert.IsTrue(g.Reset(initial));
             Assert.IsTrue(g.Restore(initial,.05));
+        }
+
+        [Test]
+        public void FractionalPoseAndRoundedSnapshotBelongToOneStamp()
+        {
+            var p = new Placement(4,"forehead",AnchorOf(loop.Control(25)),4,.00034f,Hash,catalog.Profile(8));
+            var motion = LoopSession.CreateTools(new[]{new SessionTarget(4,8,"forehead",2,p.Shape)},42);
+            using var g = Create(p);
+            Assert.IsTrue(g.Reset(motion.Current));
+            var key = motion.Current.Parts[0].Key;
+            var pose = new ToolPose(key.Run,1d/3,ToolCode.Tweezers,key,Vector3.zero,
+                Vector3.back,Vector3.right,new Vector3[4],new[]{.5f,.2f,.3f,.0005f},0,0,true);
+            g.Observe(pose);
+            motion.Timeline.Flush(pose.At);
+            double at = motion.Timeline.ActiveSeconds;
+            Assert.Less(at,pose.At);
+            Assert.IsTrue(g.Restore(motion.Current,at,null,pose));
+            Assert.IsFalse(g.Restore(motion.Current,at-1e-9));
+        }
+
+        [Test]
+        public void ProbeRejectsRecursiveGripSampler()
+        {
+            using var g = Create();
+            var state = driver.Current;
+            Assert.IsFalse(g.Reset(state,g.Profile));
+            Assert.IsTrue(g.Reset(state));
+        }
+
+        [Test]
+        public void BackgroundReservationChangesLandingWithoutConsumingAnId()
+        {
+            var a = AnchorOf(loop.Control(25));
+            var p = new Placement(4,"forehead",a,4,.0004f,Hash,catalog.Profile(1));
+            var motion = LoopSession.CreateTools(new[]{new SessionTarget(4,1,"forehead",1,p.Shape)},42);
+            var key = motion.Current.Parts[0].Key;
+            using var clear = Create(p);
+            Assert.IsTrue(clear.Reset(motion.Current));
+            Assert.IsTrue(clear.TryAim(a,.024f,Vector2.zero));
+            Assert.IsTrue(clear.TryFindLanding(key,1,out var old));
+            var w = old.Weights;
+            var occupied = new Anchor(old.Triangle,new Vector3(w.X,w.Y,w.Z));
+            var background = new Placement(9,"forehead",occupied,8,(float)catalog[9].radiusM,Hash);
+            using var other = Second(p,background);
+            Assert.IsTrue(other.Reset(motion.Current));
+            Assert.IsTrue(other.TryAim(a,.024f,Vector2.zero));
+            Assert.IsTrue(other.TryFindLanding(key,1,out var free));
+            Assert.Greater(System.Numerics.Vector3.Distance(old.PointM,free.PointM),
+                catalog[1].landingRadiusM+background.RadiusM);
+        }
+
+        [Test]
+        public void TrialWipesOnlyCoveredBeadsAndLeavesTheLiveWoundAlone()
+        {
+            var placement = Open(3);
+            var site = loop.Site(4);
+            var point = site.Position+.000125f*site.Right-.000372f*site.Down;
+            using var g = Create(placement);
+            Assert.IsTrue(g.Reset(driver.Current));
+            Touch(Phase.Began,.01,point);
+            Touch(Phase.Ended,.42,point);
+            var key = driver.Current.Parts[0].Key;
+            Assert.IsTrue(driver.Current.Parts[0].AccessB);
+            loop.Session.Timeline.Push(.5,new Drive(key,ToolCode.Fingers,p:1,c:1));
+            driver.AdvanceTo(3);
+            loop.Tick(1f/60);
+            Assert.IsFalse(driver.Current.Parts[0].Linked);
+            Assert.IsTrue(g.Restore(driver.Current,3));
+            Assert.IsTrue(g.Restore(driver.Current,4));
+            var dots = Resources.FindObjectsOfTypeAll<MeshRenderer>().Where(r => r.name=="Blood 4").ToArray();
+            var isolated = dots.Single(r => !r.gameObject.activeInHierarchy);
+            var live = dots.Single(r => r.gameObject.activeInHierarchy);
+            Assert.IsTrue(isolated.enabled && live.enabled);
+            g.TissueCovers = _ => false;
+            Assert.IsTrue(g.Restore(driver.Current,4.1));
+            Assert.IsTrue(isolated.enabled);
+            g.TissueCovers = p => p == site.Position;
+            Assert.IsTrue(g.Restore(driver.Current,4.2));
+            Assert.IsFalse(isolated.enabled);
+            Assert.IsTrue(live.enabled);
         }
 
         [Test]

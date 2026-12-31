@@ -163,6 +163,8 @@ namespace Blackheads.Face
             if (Vector3.Dot(normal,axis) < .7f) return false;
             var point = head.InverseTransformPoint(hit.point);
             float radius = (float)site.Data.landingRadiusM;
+            var field = probe == null ? loop.Parts : probe.Field;
+            if (field != null && field.BackgroundOccupied(site.Site,point,radius)) return false;
             if (Occupied(loop,current,key,point,radius,probe)) return false;
 
             var tangent = Vector3.ProjectOnPlane(direction,normal).normalized;

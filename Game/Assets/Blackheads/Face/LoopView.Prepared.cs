@@ -122,6 +122,7 @@ namespace Blackheads.Face
                 {
                     if (!this || !ReadyForReplacement() || previous != Character ||
                         !export || shapesExport != export || toolsProfile != profile || surface.sharedMesh != rest ||
+                        !nozzle.CanActivate || staged != null && !staged.CanActivate() ||
                         initial != session.Loop.Current || !settings.Equals(session.AppliedSettings) ||
                         !canBind(session,input.Router,surface))
                         throw new InvalidOperationException("The prepared face is stale or no longer bindable.");

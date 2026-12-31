@@ -65,6 +65,8 @@ namespace Blackheads.Face
             }
         }
 
+        internal bool CanActivate => !disposed && window.Intact && bore.Intact && handle.Intact;
+
         internal void Activate()
         {
             window.Renderer.transform.SetParent(loop.transform,false);
@@ -410,6 +412,9 @@ namespace Blackheads.Face
                 mesh.SetVertices(vertices);
                 mesh.RecalculateNormals();
             }
+
+            internal bool Intact => Renderer && Material && mesh &&
+                Renderer.TryGetComponent<MeshFilter>(out var filter) && filter.sharedMesh == mesh;
 
             internal void Release()
             {

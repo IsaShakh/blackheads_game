@@ -245,11 +245,19 @@ namespace Blackheads.Face
                 input.Router, rim, metal, hair);
         }
 
+        internal GameObject CreateStagedObject(string label)
+        {
+            var obj = new GameObject(label);
+            obj.SetActive(false);
+            if (obj.scene != gameObject.scene)
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(obj,gameObject.scene);
+            return obj;
+        }
+
         internal MeshRenderer AddMesh(Mesh mesh, Material material, bool detached = false)
         {
-            var obj = new GameObject(mesh.name);
-            if (detached) obj.SetActive(false);
-            else obj.transform.SetParent(transform, false);
+            var obj = detached ? CreateStagedObject(mesh.name) : new GameObject(mesh.name);
+            if (!detached) obj.transform.SetParent(transform, false);
             obj.AddComponent<MeshFilter>().sharedMesh = mesh;
             var renderer = obj.AddComponent<MeshRenderer>();
             renderer.sharedMaterial = material;

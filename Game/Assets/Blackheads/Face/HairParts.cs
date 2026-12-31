@@ -961,6 +961,7 @@ namespace Blackheads.Face
         float previousSkin, previousHair;
         bool activated;
         internal Mesh SourceFibres => sourceFibres;
+        internal bool CanActivate => !activated && display && fibres && sourceFibres && fuzz && skin && hair;
         readonly Vector3[] rest, baseNormals, positions, normals, hairRest, hairPoints;
         readonly Vector4[] tint, finish;
         readonly Vector2[] hairUv;

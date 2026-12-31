@@ -456,7 +456,10 @@ namespace Blackheads.Face
 
         void Committed(Snapshot current)
         {
-            if (current.Run != Session.Current.Run || driver.Current?.Run != current.Run) return;
+            // Input can flush the last K3 group during scene unload, after
+            // the camera was destroyed but before LoopView.OnDisable ran.
+            if (!view || !surface || !driver || current.Run != Session.Current.Run ||
+                driver.Current?.Run != current.Run) return;
             carriers?.Observe(current,driver);
         }
 

@@ -318,7 +318,12 @@ namespace Blackheads.Face
                     distance = hit.distance;
                 view.fieldOfView = Camera.FocalLengthToFieldOfView(distance,width/view.aspect);
                 var area = new Footprint(new Anchor(point.Triangle,point.Weights),new[]{new[]{point.Position}},.0002f);
-                if (query.Check(area,view).Valid) return true;
+                // A fixed symmetric projection can ignore the FOV assignment.
+                // Require the requested scale in both axes before accepting the pose.
+                var projection = view.projectionMatrix;
+                float scale = 2*distance/width;
+                if (Mathf.Approximately(projection.m00,scale) &&
+                    Mathf.Approximately(projection.m11,scale*view.aspect) && query.Check(area,view).Valid) return true;
                 view.transform.SetPositionAndRotation(old.position,old.rotation);
                 view.fieldOfView = fov;
                 return false;

@@ -28,6 +28,7 @@ namespace Blackheads.Face
         double surfaceTime;
 
         internal Camera Camera { get; }
+        internal SkinParts Field => skin;
         internal SupportQuery Support { get; }
         internal IEnumerable<LandingData> Scheduled => scheduled;
         internal double ActiveSeconds { get; private set; }
@@ -40,6 +41,10 @@ namespace Blackheads.Face
         // Optional visible carrier pose, in head-local metres. Only K3-confirmed
         // mounts are passed here. A carrier hidden during this step has no pose.
         public Func<PartState,Mount,Pose?> MountedPose { get; set; }
+
+        // Report the trial's actual pressing tissue footprint in head-local metres.
+        // Leave unset when there is no tissue contact in the trial.
+        public Func<Vector3,bool> TissueCovers { get; set; }
 
         internal FaceGeometry(LoopView owner,Camera camera,SkinCatalog catalog,NoseLayout.Surface mesh,
             SkinSite[] sites,Placement[] placements)
@@ -60,7 +65,7 @@ namespace Blackheads.Face
             }
         }
 
-        bool Available => !disposed && owner && owner.CanProbe(Camera) && rest &&
+        bool Available => !disposed && owner && owner.CanProbe(Camera,this) && rest &&
             owner.Rest.sharedMesh == rest && owner.Layout.Support.SupportHash == hash;
 
         public bool TryAim(Anchor anchor,float widthM,Vector2 deltaDegrees)
@@ -81,6 +86,7 @@ namespace Blackheads.Face
         // and drops every knot, grip, mount, landing and blood effect of the old pass.
         public bool Reset(Snapshot initial,Func<PartState,Shape,JawSection> grips = null)
         {
+            if (grips?.Target is FaceGeometry) return false;
             Current = null;
             if (!Available || !Matches(initial,true)) return false;
             foreach (var site in sites)
@@ -129,6 +135,11 @@ namespace Blackheads.Face
             return true;
         }
 
+        // Match ContactTimeline.Stamp and ToolDriver.SameStamp. ToolPose timestamps
+        // still carry the fractional part that the K3 snapshot rounded off.
+        static bool Earlier(double a,double b) => a < b &&
+            Math.Round(a*1e9,MidpointRounding.AwayFromZero) < Math.Round(b*1e9,MidpointRounding.AwayFromZero);
+
         bool ValidKnot(in ToolPose pose)
         {
             if (Current == null || pose.Run != Current.Run || !double.IsFinite(pose.At) ||
@@ -148,7 +159,7 @@ namespace Blackheads.Face
         // snapshot can change ownership. Prefix replay begins with Reset.
         public void Observe(ToolPose pose)
         {
-            if (!ValidKnot(pose) || pose.At < surfaceTime) return;
+            if (!Available || !ValidKnot(pose) || Earlier(pose.At,surfaceTime)) return;
             AdvanceSurface(pose.At);
             previous = pose.Valid ? pose : null;
             if (pose.Tool != ToolCode.Tweezers)
@@ -176,10 +187,10 @@ namespace Blackheads.Face
             ToolPose? releasePose = null)
         {
             if (!Available || Current == null || state == null || state.Run != Current.Run ||
-                !double.IsFinite(activeSeconds) || activeSeconds < surfaceTime || activeSeconds < state.At ||
+                !double.IsFinite(activeSeconds) || Earlier(activeSeconds,surfaceTime) || Earlier(activeSeconds,state.At) ||
                 state.Sequence < Current.Sequence || !Matches(state,false)) return false;
             if (releasePose is ToolPose released && (!released.Valid || released.Tool != ToolCode.Tweezers ||
-                released.At > activeSeconds || !ValidKnot(released))) return false;
+                Earlier(activeSeconds,released.At) || !ValidKnot(released))) return false;
 
             // Never drop existing reservations on a failed restore. K3's pending
             // collection belongs to its writer and can change after the call.
@@ -188,7 +199,7 @@ namespace Blackheads.Face
                 foreach (var seat in pending)
                 {
                     if (!index.TryGetValue(seat.Key,out int i) || state.Parts[i].Owner != Owner.InFlight ||
-                        !double.IsFinite(seat.At) || seat.At < state.At ||
+                        !double.IsFinite(seat.At) || Earlier(seat.At,state.At) ||
                         seat.FootprintM == null || seat.FootprintM.Count < 3) return false;
                     foreach (var other in pendingSeats)
                         if (other.Key.Equals(seat.Key)) return false;
@@ -206,6 +217,7 @@ namespace Blackheads.Face
             Current = state;
             release = releasePose;
             AdvanceSurface(activeSeconds);
+            if (TissueCovers != null) skin.Wipe(null,TissueCovers);
             skin.Restore(state);
             return true;
         }
@@ -223,14 +235,14 @@ namespace Blackheads.Face
             if (part.Owner is Owner.InFlight or Owner.Jaws)
             {
                 var pose = part.Owner == Owner.Jaws ? held : release;
-                var first = pose is ToolPose p && p.Key is PartKey k && k.Equals(key) &&
+                Pose? first = pose is ToolPose p && p.Key is PartKey k && k.Equals(key) &&
                     detached.TryGetValue(key,out double at) && p.Points is { Length: >= 4 }
                     ? skin.HeldPose(part,CarrierSlots.Transfer(p,part.Owner == Owner.Jaws ? ActiveSeconds : p.At,at))
-                    : PartFlight.First(site,part);
+                    : null;
                 if (part.Owner == Owner.InFlight)
                     foreach (var seat in scheduled)
                         if (seat.Key.Equals(key)) return PartFlight.Scheduled(site,part,seat,first).Evaluate(ActiveSeconds);
-                return first;
+                return first ?? PartFlight.First(site,part);
             }
             if (MountedPose != null)
                 foreach (var mount in snapshot.Mounts)
@@ -238,8 +250,16 @@ namespace Blackheads.Face
             return null;
         }
 
-        bool Matches(PartState part,Shape shape) =>
-            Available && TryRead(part.Key,out var actual) && actual.Equals(part) &&
+        // T6 asks for a future linked section via PreviewTweezers before K3
+        // commits the predicted load. Never accept a rollback or new ownership.
+        static bool ForwardPreview(PartState from,PartState to) =>
+            from.Linked && to.Linked && from.Kind == to.Kind && from.Origin == to.Origin &&
+            from.AccessB == to.AccessB && to.Path >= from.Path && to.Path <= 1 &&
+            to.EndAM >= from.EndAM && to.EndBM >= from.EndBM;
+
+        bool Matches(PartState part,Shape shape,bool preview = false) =>
+            Available && TryRead(part.Key,out var actual) &&
+            (actual.Equals(part) || preview && ForwardPreview(actual,part)) &&
             shape.Kind == part.Kind && Catalog.Fits(shape) && shape.Hardness == Site(part.Key.Id).Shape.Hardness &&
             shape.Groups?.Count == Site(part.Key.Id).Shape.Groups?.Count;
 
@@ -247,7 +267,7 @@ namespace Blackheads.Face
             Matches(part,shape) ? skin.BladeProfile(part,shape,direction) : default;
 
         public JawSection Profile(PartState part,Shape shape) =>
-            Matches(part,shape) ? skin.Profile(part,shape) : default;
+            Matches(part,shape,true) ? skin.Profile(part,shape) : default;
 
         public bool PadClear(PartKey key,Vector3 tip) =>
             Available && Current != null && skin.PadClear(key,tip);
@@ -268,7 +288,7 @@ namespace Blackheads.Face
         {
             seat = default;
             return Available && TryRead(key,out var part) && part.Owner is Owner.Target or Owner.Jaws or Owner.InFlight &&
-                double.IsFinite(at) && at >= ActiveSeconds &&
+                double.IsFinite(at) && !Earlier(at,ActiveSeconds) &&
                 PartLanding.Find(owner,Site(key.Id),key,Current,at,out seat,this);
         }
 
@@ -279,6 +299,7 @@ namespace Blackheads.Face
             owner.Forget(this);
             Current = null;
             MountedPose = null;
+            TissueCovers = null;
             skin?.Dispose();
             skin = null;
         }

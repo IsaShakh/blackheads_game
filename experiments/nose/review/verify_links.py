@@ -42,8 +42,12 @@ def verify(root):
                     raise ValueError(f"duplicate transition {identity}")
                 events[identity] = record
     table = rows("frames.csv")
+    if report.get("v1Status"):
+        refs = json.loads(require("validation/v1.json").read_text(encoding="utf-8"))
+        for ref in refs:
+            require(ref["file"])
     for row in table:
-        for key in ("journal", "series", "png", "video"):
+        for key in ("journal", "series", "png", "video", "v1Comparison"):
             if row.get(key):
                 require(row[key])
         if not row.get("png"):

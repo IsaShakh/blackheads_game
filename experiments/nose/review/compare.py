@@ -42,6 +42,8 @@ def same_index(root):
                 raise ValueError("crossed session")
             if not row.get("sourceRun"):
                 row.pop("frame", None)
+            elif row["sourceRun"] == row["run"]:
+                row["sourceRun"] = "self"
             for k in ("run", "captureRun"):
                 row.pop(k, None)
         row["png"] = portable(row.get("png", ""))
@@ -61,6 +63,8 @@ def replay(root, name):
     for row in rows:
         if row.pop("run") != run:
             raise ValueError(f"{name} stale journal")
+        if row.get("sourceRun") == run:
+            row["sourceRun"] = "self"
         row.pop("arrival", None)
         if legacy:
             row.pop("frame", None)  # legacy K8 writes Time.frameCount of the editor

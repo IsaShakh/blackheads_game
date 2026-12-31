@@ -10,6 +10,7 @@ from collections import Counter
 from pathlib import Path
 
 from capture import digest
+from check_v1 import compare_v1
 from journal import FACT, VERSIONS, audit, match, r5a, read
 
 HERE = Path(__file__).parent
@@ -90,7 +91,13 @@ def menu_evidence(root):
 def import_log(path, root, csvrows, albums, sha, cases, synthetic=False):
     rel = path.relative_to(root).as_posix()
     rows = read(path)
-    _, _, _, errors = audit(rows, cases=None if synthetic else cases)
+    support = root / "sources/diagnostic.json"
+    diagnostic = (
+        json.loads(support.read_text(encoding="utf-8")) if support.is_file() else None
+    )
+    _, _, _, errors = audit(
+        rows, cases=None if synthetic else cases, diagnostic=diagnostic
+    )
     if synthetic:
         errors.extend(r5a(rows))
     header = {}
@@ -175,6 +182,11 @@ def episode(root, src, cases, case_hash, csvrows, tool=None):
     facts, checks, marks, errors = match(data, rows, cases)
     if data.get("casesHash") != case_hash:
         errors.append("version SkinCases")
+    contract = root / "sources/SkinEpisodes.json"
+    if "episodesHash" in data and (
+        not contract.is_file() or digest(contract) != data["episodesHash"]
+    ):
+        errors.append("version SkinEpisodes")
     movie = f"videos/{name}.mp4"
     if not safe(root, movie).is_file():
         errors.append("missing video " + movie)
@@ -182,7 +194,16 @@ def episode(root, src, cases, case_hash, csvrows, tool=None):
     base.update(
         subset(
             data,
-            ["unity", "platform", "gpu", "fps", "shapesHash", "sheetHash", "casesHash"],
+            [
+                "unity",
+                "platform",
+                "gpu",
+                "fps",
+                "shapesHash",
+                "sheetHash",
+                "casesHash",
+                "episodesHash",
+            ],
         )
     )
     base.update(
@@ -244,6 +265,7 @@ def episode(root, src, cases, case_hash, csvrows, tool=None):
             "snapshotAt": f["snapshotAt"],
             "lastSequence": f["lastSequence"],
             "poseIndex": f["poseIndex"] or None,
+            "poseAt": f.get("poseAt") if f["poseIndex"] else None,
             "validPose": f["validPose"],
             "stage": f["stage"],
             "tool": f["tool"],
@@ -289,7 +311,7 @@ def episode(root, src, cases, case_hash, csvrows, tool=None):
         # Snapshot values carry more precision than Unity's readable mount description.
         for event in events:
             fact = facts.get((header.get("caseId"), f["run"], event["Sequence"]))
-            if not fact or fact.get("run") != header.get("run"):
+            if not fact or fact.get("run") != header.get("run") or event.get("missing"):
                 continue
             for key, field in (("Mounts", "mount"), ("Landings", "landing")):
                 for value in (fact.get("snapshot") or {}).get(key, []):
@@ -398,6 +420,53 @@ def episode(root, src, cases, case_hash, csvrows, tool=None):
     }
 
 
+def reference_checks(root, table, problems):
+    # Recompute comparisons before publishing. A stale report must not attach
+    # to another recording, even when caseId, fps and layout look right.
+    path = root / "validation/v1.json"
+    if not path.exists():
+        return []
+    try:
+        refs = json.loads(path.read_text(encoding="utf-8"))
+        if refs != compare_v1(root, root / "official"):
+            raise ValueError("version or recording changed")
+        rel = "validation/v1.csv"
+        with safe(root, rel).open(encoding="utf-8-sig", newline="") as src:
+            if list(csv.DictReader(src)) != [
+                {
+                    k: json.dumps(v)
+                    if isinstance(v, (list, dict))
+                    else str(v)
+                    if v is not None
+                    else ""
+                    for k, v in ref.items()
+                }
+                for ref in refs
+            ]:
+                raise ValueError("CSV differs from JSON")
+    except (ValueError, KeyError, IndexError, OSError, TypeError) as error:
+        problems.append(f"V1 · {error}")
+        for row in table:
+            if row["layout"]:
+                row["v1Status"] = "error"
+        return []
+    for name in LAYOUTS:
+        statuses = {ref["status"] for ref in refs if ref["layout"] == name}
+        status = (
+            "error"
+            if "error" in statuses
+            else "different"
+            if "different" in statuses
+            else "same"
+        )
+        if status == "error":
+            problems.append(f"V1 · {name} · invalid reference")
+        for row in table:
+            if row["layout"] == name:
+                row.update(v1Status=status, v1Comparison=rel)
+    return refs
+
+
 def generate(root, imports=()):
     root = root.resolve(strict=True)
     table, logs = [], []
@@ -435,6 +504,7 @@ def generate(root, imports=()):
     problems = [f"{s['name']} · {e}" for s in series + logs for e in s["errors"]]
     if any(row.get("gameSHA", sha) != sha for row in table):
         problems.append("version mixed SHA")
+    v1 = reference_checks(root, table, problems)
     columns = list(
         dict.fromkeys(
             ["schema", *HEADER, "normalizedAt", *(k for row in table for k in row)]
@@ -470,12 +540,17 @@ def generate(root, imports=()):
     }
     validation = root / "validation"
     validation.mkdir(exist_ok=True)
-    report = {"stats": stats, "problems": problems, "sha": sha}
+    report = {
+        "stats": stats,
+        "problems": problems,
+        "sha": sha,
+        "v1Status": Counter(r["status"] for r in v1),
+    }
     (validation / "index.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8"
     )
     bundle = encode(
-        dict(**report, series=series, logs=logs, menu=menu_evidence(root))
+        dict(**report, series=series, logs=logs, v1=v1, menu=menu_evidence(root))
     ).replace("<", "\\u003c")
     html = (
         (HERE / "album.html")

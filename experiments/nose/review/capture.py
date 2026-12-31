@@ -24,6 +24,26 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def diagnostic_support():
+    # EpisodeRig.Prepare(true) uses Character.asset, distinct from ToolsProfile
+    # even when both headers say Face02. Read the versioned Support.bytes header.
+    raw = (ASSETS / "Face/Variant02/Support.bytes").read_bytes()
+    if (
+        raw[:4] != (2).to_bytes(4, "little")
+        or len(raw) < 231
+        or hashlib.sha256(raw[:-32]).digest() != raw[-32:]
+    ):
+        raise ValueError("Check diagnostic Support.bytes format, hash and Git LFS")
+    versions = {"supportHash": raw[-32:].hex()}
+    for key, offset in zip(
+        ("meshVersion", "masksVersion", "controlPointsVersion"), (4, 69, 134)
+    ):
+        if raw[offset] != 64:
+            raise ValueError("Unexpected Support.bytes header")
+        versions[key] = raw[offset + 1 : offset + 65].decode("ascii")
+    return versions
+
+
 def sources(dest):
     cases = ASSETS / "Input/Resources/SkinCases.json"
     cfg = json.loads(cases.read_text(encoding="utf-8-sig"))
@@ -37,6 +57,21 @@ def sources(dest):
             raise ValueError(path + " has changed. Check Git LFS.")
     folder = dest / "sources"
     folder.mkdir()
+    episodes = ASSETS / "Input/Resources/SkinEpisodes.json"
+    contract = json.loads(episodes.read_text(encoding="utf-8-sig"))
+    if (contract["version"], contract["diagnosticSeed"], contract["meshVersion"]) != (
+        1,
+        cfg["seed"],
+        cfg["meshVersion"],
+    ):
+        raise ValueError("Check SkinEpisodes version, seed and mesh")
+    support = diagnostic_support()
+    if support["meshVersion"] != contract["meshVersion"]:
+        raise ValueError("Check diagnostic mesh version")
+    (folder / "diagnostic.json").write_text(
+        json.dumps(support, indent=2), encoding="utf-8"
+    )
+    shutil.copyfile(episodes, folder / "SkinEpisodes.json")
     shutil.copyfile(cases, folder / "SkinCases.json")
     shutil.copyfile(ROOT / "docs/tasks/examples/k8-r5a.jsonl", folder / "k8-r5a.jsonl")
 

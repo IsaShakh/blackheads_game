@@ -68,8 +68,10 @@ dt{color:var(--muted)}dd{margin:0;text-align:right;overflow-wrap:anywhere}
 #linkage,#parts,#problems{overflow-wrap:anywhere}
 #parts p{margin:6px 0}
 dialog{background:var(--card);color:inherit;border:1px solid #536064;border-radius:12px;width:min(760px,94vw);padding:22px}
+#qa>.flex{position:sticky;top:-22px;background:var(--card);padding:10px 0;border-bottom:1px solid var(--line);z-index:1}
+#v1{scroll-margin-top:44px}
 dialog::backdrop{background:#050709c9}dialog h2{font-size:18px}
-table{width:100%;font-size:13px;border-collapse:collapse;margin:10px 0}
+.scroll{overflow:auto}#v1 td:first-child{white-space:nowrap}table{width:100%;font-size:13px;border-collapse:collapse;margin:10px 0}
 td,th{padding:7px;text-align:left;border-bottom:1px solid var(--line)}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:20px 0}
 #mobile{display:none}
@@ -83,6 +85,14 @@ td,th{padding:7px;text-align:left;border-bottom:1px solid var(--line)}
  #stage{min-height:54svh}#work:fullscreen #stage{min-height:0}.bar{justify-content:center}
  #work{overflow:visible}#timeline{padding:10px}.stats{grid-template-columns:repeat(2,1fr)}
  #right{border-top:1px solid var(--line)}#facts{line-height:1.6}
+}
+@media(max-width:690px){
+ #qa table,#qa tr,#qa tbody{display:block}
+ #qa tr:first-child{display:none}
+ #qa tr{border-top:1px solid var(--line);padding:7px 0}
+ #qa td{display:flex;gap:12px;justify-content:space-between;text-align:right;padding:3px 1px;border:none;overflow-wrap:anywhere}
+ #qa td:before{content:attr(data-heading);color:var(--muted);white-space:nowrap}
+ #qa #v1 td:first-child{white-space:normal}
 }
 @media(max-width:490px){.brand{font-size:13px}.bar button,.bar select{font-size:12px;padding:6px}#barTitle{display:none}.episode small{font-size:10px}.episode b{font-size:11px}#episodes{gap:4px}#seek{width:71px}header{gap:7px}.stats{gap:8px}.scroll{overflow:auto}}
 </style></head>
@@ -144,7 +154,7 @@ td,th{padding:7px;text-align:left;border-bottom:1px solid var(--line)}
 </div></section>
 <aside id="right">
 <div class="flex between"><h1 id="case"></h1><a id="journal" target="_blank" rel="noopener">JSONL ↗</a></div>
-<p class="muted" id="source"></p><div id="counters"></div>
+<p class="muted" id="source"></p><button id="external" class="subtle" hidden></button><div id="counters"></div>
 <div id="linkage" class="accent"></div><dl id="facts"></dl><div id="parts" class="muted"></div>
 <div class="section flex between"><h2>Переходы K8</h2><span class="muted" id="eventsN"></span></div>
 <div id="events"></div></aside>

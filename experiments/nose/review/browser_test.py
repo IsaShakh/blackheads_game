@@ -120,6 +120,18 @@ def run(root, dest, channel):
             expect(item("case")).to_have_text("mixed")
             loaded()
             screenshot("initial")
+            if p.evaluate("data.v1.length"):
+                click("external")
+                expect(item("v1")).to_be_visible()
+                expect(item("v1").locator("table a")).to_have_count(12)
+                expect(item("v1")).to_contain_text("не привязаны к PNG")
+                assert (
+                    item("v1")
+                    .locator(".scroll")
+                    .evaluate("el=>el.scrollWidth===el.clientWidth")
+                )
+                screenshot("v1")
+                click("close")
             click("quality")
             expect(item("logs")).to_contain_text("rest")
             expect(item("logs")).to_contain_text("Detached #1")

@@ -33,7 +33,7 @@ def normalized(at):
     )
 
 
-def audit(rows, expected=None, cases=None):
+def audit(rows, expected=None, cases=None, diagnostic=None):
     """Keep row order (look-ahead touches may precede earlier poses). No temporal nearest join."""
     errors, facts, decisions, markers = [], {}, [], []
     header = None
@@ -65,6 +65,13 @@ def audit(rows, expected=None, cases=None):
                     if not expected and row.get("profile") == "K7-plane"
                     else {k: cases[k] for k in VERSIONS + ["seed"]}
                 )
+                if (
+                    diagnostic
+                    and not expected
+                    and row.get("profile") == "Face02"
+                    and not str(row.get("caseId")).startswith("V1-")
+                ):
+                    versions.update({k: diagnostic[k] for k in VERSIONS})
                 for key, value in versions.items():
                     if str(row.get(key)) != str(value):
                         errors.append(f"version {key} {row.get(key)} != {value}")
@@ -154,9 +161,16 @@ def match(series, rows, cases):
             errors.append(f"run mismatch {sample}")
         if (
             frame.get("poseAt") is not None
+            and frame["poseIndex"] > 0
             and (*scope, frame["poseIndex"], frame["poseAt"]) not in pose_keys
         ):
             errors.append(f"missing pose {sample}")
+        if (
+            frame.get("poseIndex", 0) > 0
+            and frame.get("poseAt") is not None
+            and frame["poseAt"] > frame["at"] + 1e-9
+        ):
+            errors.append(f"future pose {sample}")
         if frame["events"] != [f["Sequence"] for f in frame["keys"]]:
             errors.append(f"missing key {sample}")
         views = set()

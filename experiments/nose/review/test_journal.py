@@ -167,6 +167,18 @@ class BindingTest(unittest.TestCase):
         )
         self.assertEqual([], self.errors())
 
+    def test_distinct_face_profiles(self):
+        diagnostic = {k: "support-" + k for k in VERSIONS}
+        head = dict(self.rows[0], **diagnostic, profile="Face02", caseId="R5a")
+
+        def check(head):
+            return audit([head], cases=self.cases, diagnostic=diagnostic)[-1]
+
+        self.assertFalse(check(head))
+        self.assertTrue(check(dict(head, supportHash="other")))
+        self.assertTrue(check(dict(head, caseId="V1-mixed")))
+        self.assertFalse(check(dict(head, **self.cases, caseId="V1-mixed")))
+
     def test_external_log_never_claims_images(self):
         for profile, seed in [("K7-plane", "42"), ("Face02", "731")]:
             for mode in ("normal", "skip", "gap"):

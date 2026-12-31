@@ -665,6 +665,58 @@ for (const [k, v] of Object.entries({
 }))
   $("metrics").append(counter(v, stats[k]));
 $("problems").textContent = problems.join(" · ");
+if (data.v1.length) {
+  const block = el("div", "", "section"),
+    table = el("table", ""),
+    head = el("tr", "");
+  block.id = "v1";
+  const link = (url, label) => {
+    const a = el("a", label + " ↗");
+    a.href = url;
+    a.target = "_blank";
+    a.rel = "noopener";
+    return a;
+  };
+  const labels = { same: "Совпали входы и время", different: "Есть различия", error: "Ошибка сверки" };
+  const result = data.v1Status.error ? "error" : data.v1Status.different ? "different" : "same";
+  $("external").hidden = false;
+  $("external").textContent = "V1 · " + labels[result] + " →";
+  $("external").onclick = () => {
+    $("quality").click();
+    block.scrollIntoView();
+  };
+  block.append(
+    el("h2", "Независимые прогоны V1 · " + data.v1.length),
+    el(
+      "p",
+      "Счётчик «Связано» относится к журналам самой сцены Nose. Здесь сравниваются входы, порядок и время переходов с отдельным стендом. Его записи не привязаны к PNG.",
+    ),
+    link("validation/v1.csv", "Сравнение в CSV"),
+    document.createTextNode(" · "),
+    link("validation/v1.json", "Все времена"),
+  );
+  for (const h of ["Журнал", "Run V1", "Отличия во входах", "Макс. |Δ|, мс", "Проверка"])
+    head.append(el("th", h));
+  table.append(head);
+  for (const r of data.v1) {
+    const tr = el("tr", ""),
+      cell = el("td", "");
+    cell.append(link(r.file, r.layout + " · " + r.fps + " " + r.mode));
+    tr.append(cell);
+    for (const text of [
+      r.officialRun,
+      Object.keys(r.differentInputs).join(", ") || "—",
+      r.maxAbsNs == null ? "—" : (r.maxAbsNs / 1e6).toFixed(6).replace(".", ","),
+    ])
+      tr.append(el("td", text));
+    tr.append(el("td", r.errors.join(" · ") || labels[r.status], r.status === "same" ? "" : "accent"));
+    table.append(tr);
+  }
+  const scroll = el("div", "", "scroll");
+  scroll.append(table);
+  block.append(scroll);
+  $("logs").append(block);
+}
 if (data.menu.length) {
   const block = el("div", "", "section"),
     link = el("a", "Проверка меню в Unity ↗");
@@ -731,7 +783,7 @@ for (const log of logs) {
       r.frame,
       r.At,
       r.id != null ? r.id + " / " + r.part : "—",
-      r.Event ? r.Event + " #" + r.Sequence : r.reason || r.type,
+      r.Event ? r.Event + " #" + r.Sequence : r.reason ? r.type + " · " + r.reason : r.type,
       r.After ?? "—",
     ])
       tr.append(el("td", t));
@@ -741,5 +793,10 @@ for (const log of logs) {
   scroll.append(table);
   block.append(scroll);
   $("logs").append(block);
+}
+for (const table of $("logs").querySelectorAll("table")) {
+  const [header, ...rows] = table.rows;
+  for (const row of rows)
+    [...row.cells].forEach((cell, i) => (cell.dataset.heading = header.cells[i].textContent));
 }
 refresh(0, true);

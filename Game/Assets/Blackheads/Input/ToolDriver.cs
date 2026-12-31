@@ -117,7 +117,10 @@ namespace Blackheads.Gestures
         public MeshCollider Rest => restSurface;
         internal Camera Camera => cameraView;
         internal string LastRejection { get; private set; }
-        internal double Now => input.ReplayOverlay ? through : Math.Max(through, input.ActiveTime);
+        // A replay with a real palette still advances exclusively via AdvanceTo.
+        // Capturing a normal session never changes its clock.
+        internal bool UseReplayClock { get; set; }
+        internal double Now => UseReplayClock || input.ReplayOverlay ? through : Math.Max(through, input.ActiveTime);
         internal bool InViewport(Vector2 px) => cameraView && cameraView.pixelRect.Contains(px) && Screen.safeArea.Contains(px);
         internal bool Routes(ToolKind kind) => !probe || kind is not (ToolKind.Loop or ToolKind.Tissue);
 
@@ -922,6 +925,7 @@ namespace Blackheads.Gestures
                         slideForce = sample.Force;
                 }
                 LastPose = published;
+                input.Capture?.WritePose(published);
                 Posed?.Invoke(published);
             }
             poses.Clear();

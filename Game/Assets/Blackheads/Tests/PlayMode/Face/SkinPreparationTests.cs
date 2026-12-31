@@ -86,6 +86,71 @@ namespace Blackheads.Tests
             .Concat(Resources.FindObjectsOfTypeAll<GameObject>().Where(o => o.name.StartsWith("Skin "))).ToArray();
         }
 
+        [Test]
+        public void FieldMatchesFullScanAtPatchEdgesAndAcrossLongStrands()
+        {
+            // Different orientations, both sides of x=0, plus overlapping ranges on the nose.
+            int[] controls = { 2, 2, 25, 52, 57, 17 };
+            int[] kinds = { 1, 8, 7, 3, 10, 4 };
+            var layout = controls.Select((id,i) => new SkinSite(catalog,loop.Control(id),i,kinds[i],i+1)).ToArray();
+            var patches = layout.Select((s,i) => new SkinPatch(layout,i,-1)).ToArray();
+            var points = new System.Collections.Generic.List<Vector3>();
+            var normals = new System.Collections.Generic.List<Vector3>();
+            var strips = new System.Collections.Generic.List<Vector3>();
+            foreach (var patch in patches)
+            {
+                var s = patch.Site;
+                foreach (float offset in new[] { -1.01f,-1f,-.99f,0f,.99f,1f,1.01f })
+                {
+                    points.Add(s.Position+s.Right*(offset*patch.Range));
+                    normals.Add(s.Normal);
+                }
+                // Root and tip outside the opening. The second segment crosses it.
+                var d = s.Down*.006f;
+                foreach (var p in new[] { s.Position-2*d,s.Position-d,s.Position+d })
+                {
+                    strips.Add(p);
+                    strips.Add(p);
+                }
+            }
+
+            var display = new Mesh { vertices=points.ToArray(), normals=normals.ToArray() };
+            var hair = new Mesh { vertices=strips.ToArray(), uv=new Vector2[strips.Count] };
+            var filter = new GameObject("Test strands").AddComponent<MeshFilter>();
+            try
+            {
+                using var field = new SkinField(display,filter,hair,loop.Skin,
+                    Fibres().GetComponent<MeshRenderer>().sharedMaterial,layout);
+                field.Activate();
+                for (int i=0;i<points.Count;i++)
+                {
+                    bool expected = patches.Any(p =>
+                    {
+                        var local = p.Local(points[i]);
+                        return Vector3.Dot(normals[i],p.Normal) >= .7f &&
+                            Mathf.Abs(local.z) <= .00018f+p.Range*.22f &&
+                            local.sqrMagnitude <= p.Range*p.Range;
+                    });
+                    Assert.AreEqual(expected,field.Affected(i),$"vertex {i}");
+                }
+                var uv = filter.sharedMesh.uv;
+                for (int i=0;i<strips.Count;i+=6)
+                {
+                    float expected = patches.Min(p => Mathf.Min(
+                        p.Coverage(p.Local(strips[i]),p.Local(strips[i+2])),
+                        p.Coverage(p.Local(strips[i+2]),p.Local(strips[i+4]))));
+                    Assert.Less(expected,1f);
+                    for (int j=i;j<i+6;j++) Assert.AreEqual(expected,uv[j].y,$"strand {j}");
+                }
+            }
+            finally
+            {
+                Object.Destroy(display);
+                Object.Destroy(hair);
+                Object.Destroy(filter.gameObject);
+            }
+        }
+
         [UnityTest]
         public IEnumerator RejectedSnapshotReleasesSkinFuzzDomeAndBackground()
         {

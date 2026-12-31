@@ -429,7 +429,8 @@ namespace Blackheads.Face
                 if (site.Kind == 7)
                     markers.Add(new PoreMotion(site.Target,template,site.Position+site.Right*(float)site.Data.spanM));
             }
-            return ContactSurface.Create(surface.sharedMesh,markers.ToArray(),studio.bytes,variantHash,true,true,true,true);
+            return ContactSurface.Create(surface.sharedMesh,markers.ToArray(),studio.bytes,variantHash,
+                true,true,true,true,fieldSites:sites.Length);
         }
 
         internal Material SkinAsset => variantSkin;

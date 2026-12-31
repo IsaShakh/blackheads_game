@@ -9,17 +9,20 @@ namespace Blackheads.Face
     internal static class ContactSurface
     {
         public static Mesh Create(Mesh source, PoreMotion[] pores, byte[] visibility, string meshHash,
-            bool dense = false, bool local = false, bool portrait = false, bool tools = false)
+            bool dense = false, bool local = false, bool portrait = false, bool tools = false, int fieldSites = 0)
         {
             if (visibility.Length != meshHash.Length + source.vertexCount * 4 ||
                 System.Text.Encoding.ASCII.GetString(visibility, 0, meshHash.Length) != meshHash)
                 throw new System.IO.InvalidDataException("Stale studio shadows. Rebuild from the checked mesh.");
             var grid = new Dictionary<Vector2Int,List<int>>();
             Vector2Int Cell(Vector3 v) => new(Mathf.FloorToInt(v.x*500),Mathf.FloorToInt(v.y*500));
-            if (dense)
+            Vector3 min = default, max = default;
+            if (dense && pores.Length > 0)
             {
+                var bounds = new Bounds(pores[0].Target.Position,Vector3.zero);
                 for (int i = 0; i < pores.Length; i++)
                 {
+                    bounds.Encapsulate(pores[i].Target.Position);
                     var c = Cell(pores[i].Target.Position);
                     for (int y = -1; y <= 1; y++)
                     for (int x = -1; x <= 1; x++)
@@ -29,12 +32,19 @@ namespace Blackheads.Face
                         list.Add(i);
                     }
                 }
+                // Nearest accepts only points within 2 mm. Keep a 1 mm margin on
+                // each side so the box never decides a borderline distance.
+                bounds.Expand(.006f);
+                min = bounds.min;
+                max = bounds.max;
             }
 
             int Nearest(Vector3 point, out float distance)
             {
                 int slot = -1;
                 distance = .002f*.002f;
+                if (point.x < min.x || point.x > max.x || point.y < min.y || point.y > max.y ||
+                    point.z < min.z || point.z > max.z) return slot;
                 if (!grid.TryGetValue(Cell(point),out var candidates)) return slot;
                 foreach (int i in candidates)
                 {
@@ -46,23 +56,34 @@ namespace Blackheads.Face
                 return slot;
             }
 
-            var light = new List<Color32>(source.vertexCount);
+            // Face02 measured ~280k vertices before dense placement and ~1.6k more
+            // per 01. Reserve only within the measured range. Lists can still grow
+            // for wider openings, other exports or more sites without changing Split.
+            int capacity = source.vertexCount;
+            if (fieldSites > 0) capacity = 3*capacity + 1600*Mathf.Min(fieldSites,600);
+            var light = new List<Color32>(capacity);
             for (int i = meshHash.Length; i < visibility.Length; i += 4)
                 light.Add(new Color32(visibility[i], visibility[i+1], visibility[i+2], visibility[i+3]));
-            var v = new List<Vector3>(source.vertices);
-            var n = new List<Vector3>(source.normals);
-            var uv = new List<Vector2>(source.uv);
-            var tangents = new List<Vector4>(source.tangents);
-            var midpoints = new Dictionary<(int, int), int>();
+            var v = new List<Vector3>(capacity);
+            var n = new List<Vector3>(capacity);
+            var uv = new List<Vector2>(capacity);
+            var tangents = new List<Vector4>(capacity);
+            source.GetVertices(v);
+            source.GetNormals(n);
+            source.GetUVs(0,uv);
+            source.GetTangents(tangents);
+            var midpoints = new Dictionary<(int, int), int>(capacity-source.vertexCount);
             var original = source.triangles;
-            var triangles = new List<int>(original.Length * 2);
+            var triangles = new List<int>(fieldSites > 0 ? 6*capacity : original.Length*2);
             for (int i = 0; i < original.Length; i += 3)
                 Split(original[i], original[i + 1], original[i + 2]);
 
             // Store the elliptical, slightly asymmetric radial profile and its
             // gradient in UV1. No texture seams are welded across the surface.
-            var profile = new Vector4[v.Count];
-            for (int i = 0; i < v.Count; i++)
+            // SkinField assigns rest positions to UV1 before the mesh can be shown.
+            // Only standalone render meshes consume this radial profile.
+            var profile = fieldSites > 0 ? System.Array.Empty<Vector4>() : new Vector4[v.Count];
+            for (int i = 0; i < profile.Length; i++)
             {
                 int first = dense ? Nearest(v[i],out _) : 0;
                 if (first < 0) continue;
@@ -105,7 +126,7 @@ namespace Blackheads.Face
                 mesh.SetTangents(tangents);
                 mesh.SetColors(light);
                 mesh.SetUVs(0, uv);
-                mesh.SetUVs(1, profile);
+                if (profile.Length != 0) mesh.SetUVs(1, profile);
                 mesh.SetTriangles(triangles, 0);
                 var bounds = mesh.bounds;
                 bounds.Expand(.006f);

@@ -200,7 +200,9 @@ namespace Blackheads.Tests
             var view = step.Frame;
             camera.transform.SetPositionAndRotation(view.View.inverse.GetColumn(3),
                 Quaternion.LookRotation(-view.View.inverse.GetColumn(2),view.View.inverse.GetColumn(1)));
-            camera.projectionMatrix = view.Projection;
+            camera.fieldOfView = 2*Mathf.Atan(1/view.Projection.m11)*Mathf.Rad2Deg;
+            for (int i=0;i<16;i++)
+                Assert.AreEqual(view.Projection[i],camera.projectionMatrix[i],1e-5f);
             input.Router.SetMode(GestureMode.Tool);
             input.Router.SelectTool(Enum.GetValues(typeof(ToolKind)).Cast<ToolKind>()
                 .Single(t=>ToolDriver.Code(t)==step.Tool));
@@ -654,15 +656,58 @@ namespace Blackheads.Tests
             finally { if (copy) Object.DestroyImmediate(copy); }
         }
 
+        static TextAsset WithoutControl25()
+        {
+            var source = AssetDatabase.LoadAssetAtPath<TextAsset>(Root+"Tools/Bindings.json");
+            return new TextAsset(System.Text.RegularExpressions.Regex.Replace(
+                source.text,"\"id\"\\s*:\\s*25\\b","\"id\": 125"));
+        }
+
+        [TestCase("control",true)]
+        [TestCase("control",false)]
+        [TestCase("mask",true)]
+        [TestCase("mask",false)]
+        public void StaleFaceSourceCannotReuseProofOrPool(string change,bool replay)
+        {
+            var copy = Object.Instantiate(profile);
+            var changed = WithoutControl25();
+            try
+            {
+                var test = new ExampleLayouts(driver,copy,export);
+                var opened = test.Open("01");
+                Assert.IsTrue(opened.Valid,opened.Reason);
+                var initial = test.Prepared;
+                var route = initial.Proofs.Single();
+                Assert.IsTrue(initial.Probe.Replay(route,out _));
+                using var serialized = new SerializedObject(copy);
+                if (change=="control") serialized.FindProperty("bindings").objectReferenceValue = changed;
+                else
+                {
+                    var masks = serialized.FindProperty("masks");
+                    masks.GetArrayElementAtIndex(0).objectReferenceValue = masks.GetArrayElementAtIndex(1).objectReferenceValue;
+                }
+                serialized.ApplyModifiedPropertiesWithoutUndo();
+                int updates = 0;
+                driver.SettingsApplied += _=>updates++;
+                if (replay) Assert.IsFalse(initial.Probe.Replay(route,out _));
+                else Assert.IsFalse(driver.TryStart(initial.Settings,out _));
+                Assert.AreSame(initial,driver.Prepared);
+                Assert.Zero(updates);
+            }
+            finally
+            {
+                Object.DestroyImmediate(copy);
+                Object.DestroyImmediate(changed);
+            }
+        }
+
         [TestCase("01")]
         [TestCase("stress")]
         public void MissingFaceControlRefusesWithoutReplacingTheRun(string name)
         {
             var before = driver.Character;
             var copy = Object.Instantiate(profile);
-            var source = AssetDatabase.LoadAssetAtPath<TextAsset>(Root+"Tools/Bindings.json");
-            var changed = new TextAsset(System.Text.RegularExpressions.Regex.Replace(
-                source.text,"\"id\"\\s*:\\s*25\\b","\"id\": 125"));
+            var changed = WithoutControl25();
             try
             {
                 using var serialized = new SerializedObject(copy);
@@ -731,6 +776,22 @@ namespace Blackheads.Tests
                 Assert.AreSame(before,driver.Current);
             }
             finally { camera.farClipPlane = previous; }
+        }
+
+        [Test]
+        public void FixedPerspectiveCannotReuseAnOrbitProof()
+        {
+            var before = Start("03",4);
+            var fixedView = Matrix4x4.Perspective(90,camera.aspect,camera.nearClipPlane,camera.farClipPlane);
+            camera.projectionMatrix = fixedView;
+            try
+            {
+                Assert.IsFalse(before.Probe.Replay(before.Proofs.Single(),out _));
+                Assert.IsFalse(driver.TryStart(driver.AppliedSettings,out _));
+                Assert.AreSame(before,driver.Prepared);
+                Assert.AreEqual(fixedView,camera.projectionMatrix);
+            }
+            finally { camera.ResetProjectionMatrix(); }
         }
 
         [Test]

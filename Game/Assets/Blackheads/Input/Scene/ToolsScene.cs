@@ -107,9 +107,29 @@ namespace Blackheads.Gestures
                 return true;
             }
 
-            bool TissueCovers(Vector3 point) =>
-                contact is ToolPose p && p.Tool == ToolCode.Tissue && p.Factors.Length == 4 &&
-                p.Factors[0] > .05f && p.Factors[3] < .05f && (point-p.Center).sqrMagnitude <= .0035f*.0035f;
+            bool TissueCovers(Vector3 point)
+            {
+                const float radius = .0035f;
+                if (contact is not ToolPose p || p.Tool!=ToolCode.Tissue || p.Factors.Length!=4 ||
+                    p.Factors[0]<=.05f || p.Factors[3]!=0 || (point-p.Center).sqrMagnitude>radius*radius ||
+                    geometry.Current is not Snapshot state) return false;
+                // TissueTransfer raises the pad over flights and landed bodies.
+                // No rendered bounds in a trial, so require a clear contact patch.
+                foreach (var seat in state.Landings)
+                {
+                    var q = seat.PointM;
+                    if ((new Vector3(q.X,q.Y,q.Z)-p.Center).sqrMagnitude<=radius*radius) return false;
+                }
+                foreach (var part in state.Parts)
+                {
+                    if (part.Owner!=Owner.InFlight) continue;
+                    var layout = driver.Character.Layout;
+                    for (int i=0;i<layout.Count;i++)
+                        if (layout[i].Id==part.Key.Id && (layout[i].Position-p.Center).sqrMagnitude<.015f*.015f)
+                            return false;
+                }
+                return true;
+            }
 
             Pose? MountedPose(PartState part,Mount mount)
             {

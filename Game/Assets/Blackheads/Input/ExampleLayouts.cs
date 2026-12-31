@@ -114,6 +114,9 @@ namespace Blackheads.Gestures
         internal readonly FaceCloth Cloth;
         readonly TextAsset clothAsset;
         readonly string clothHash;
+        readonly TextAsset casesAsset;
+        readonly string casesHash;
+        readonly (CharacterSession.Zone Zone,uint Update)[] zones;
         internal readonly string ShapesHash, CaseId;
         internal readonly int Seed;
         internal readonly ScrapeLimits Limits;
@@ -128,8 +131,25 @@ namespace Blackheads.Gestures
             return BitConverter.ToString(sha.ComputeHash(asset.bytes)).Replace("-","").ToLowerInvariant();
         }
 
-        internal bool AssetsMatch() => Export && Hash(Export)==ShapesHash &&
+        internal bool AssetsMatch() => Export && Hash(Export)==ShapesHash && casesAsset && Hash(casesAsset)==casesHash &&
             (Cloth==null || clothAsset && Hash(clothAsset)==clothHash);
+
+        // The support header cannot detect a changed binding under the same
+        // version, or a texture reassigned in the profile after selection.
+        internal bool MatchesSource(CharacterSession source)
+        {
+            if (source.Layout.Support.SupportHash!=Limits.SupportHash || source.Zones.Count!=zones.Length)
+                return false;
+            for (int i=0;i<zones.Length;i++)
+            {
+                var (original,update) = zones[i];
+                var current = source.Zones[i];
+                if (current.Id!=original.Id || current.Mask!=original.Mask || current.Mask.updateCount!=update ||
+                    !current.ControlPoints.SequenceEqual(original.ControlPoints) ||
+                    !current.PoreIds.SequenceEqual(original.PoreIds)) return false;
+            }
+            return true;
+        }
 
         internal void Configure(ref SkinSettings settings)
         {
@@ -142,6 +162,9 @@ namespace Blackheads.Gestures
         {
             var asset = Resources.Load<TextAsset>("SkinCases");
             if (!asset) throw new InvalidDataException("missing SkinCases");
+            casesAsset = asset;
+            casesHash = Hash(asset);
+            zones = source.Zones.Select(z=>(z,z.Mask.updateCount)).ToArray();
             var table = JsonUtility.FromJson<Table>(asset.text);
             example = Array.Find(table.cases,c=>c.name==id);
             if (example == null) throw new InvalidDataException("unknown case");

@@ -205,6 +205,20 @@ namespace Blackheads.Tests
             Assert.Greater(Mathf.Abs(System.Numerics.Quaternion.Dot(expected.Rotation,actual.Rotation)),.999999f);
         }
 
+        void WithTissueTrial(PreparedSession candidate,System.Action<IFaceTrial> check)
+        {
+            var camera = new GameObject("Tissue trial").AddComponent<Camera>();
+            try
+            {
+                camera.enabled = false;
+                camera.nearClipPlane = .001f;
+                Assert.IsTrue(driver.FaceScene.TryCreateGeometry(driver.Rest,loop.ShapesExport,
+                    candidate.Sites.ToArray(),candidate.Settings,camera,out var trial,out _,out var reason),reason);
+                using (trial) check(trial);
+            }
+            finally { Object.DestroyImmediate(camera.gameObject); }
+        }
+
         [Test]
         public void TrialTissueMountKeepsPositiveSheetYAboveCenter()
         {
@@ -213,25 +227,44 @@ namespace Blackheads.Tests
             var part = state.Parts.Single();
             var mount = new Mount(part.Key,part.CarrierId,new System.Numerics.Vector3(0,.001f,0),
                 System.Numerics.Quaternion.Identity);
-            var camera = new GameObject("Tissue trial").AddComponent<Camera>();
-            try
+            WithTissueTrial(candidate,trial=>
             {
-                camera.enabled = false;
-                camera.nearClipPlane = .001f;
-                Assert.IsTrue(driver.FaceScene.TryCreateGeometry(driver.Rest,loop.ShapesExport,
-                    candidate.Sites.ToArray(),candidate.Settings,camera,out var trial,out _,out var reason),reason);
-                using (trial)
+                trial.Observe(new ToolPose(candidate.Run,state.At,ToolCode.Tissue,part.Key,Vector3.zero,
+                    Vector3.back,Vector3.right,null,null,0,part.CarrierId,true));
+                var method = trial.GetType().GetMethod("MountedPose",BindingFlags.NonPublic | BindingFlags.Instance);
+                var pose = (Pose)method.Invoke(trial,new object[] { part,mount });
+                Assert.Less(Vector3.Distance(Vector3.up*.001f,pose.position),1e-7f);
+                Assert.Less(Vector3.Distance(Vector3.back,pose.rotation*Vector3.forward),1e-6f);
+                Assert.Less(Vector3.Distance(Vector3.right,pose.rotation*Vector3.right),1e-6f);
+            });
+        }
+
+        [Test]
+        public void TrialTissueDoesNotWipeThroughALandedBody()
+        {
+            var candidate = Start("collect");
+            WithTissueTrial(candidate,trial=>
+            {
+                const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;
+                var geometry = (FaceGeometry)trial.GetType().GetField("geometry",flags).GetValue(trial);
+                var covers = trial.GetType().GetMethod("TissueCovers",flags);
+                Assert.IsTrue(geometry.Reset(driver.Current));
+                var steps = candidate.Proofs.Single().Steps;
+                Play(steps[0],"forehead");
+                var seat = driver.Current.Landings.Single().PointM;
+                var center = new Vector3(seat.X,seat.Y,seat.Z);
+                bool Press()
                 {
-                    trial.Observe(new ToolPose(candidate.Run,state.At,ToolCode.Tissue,part.Key,Vector3.zero,
-                        Vector3.back,Vector3.right,null,null,0,part.CarrierId,true));
-                    var method = trial.GetType().GetMethod("MountedPose",BindingFlags.NonPublic | BindingFlags.Instance);
-                    var pose = (Pose)method.Invoke(trial,new object[] { part,mount });
-                    Assert.Less(Vector3.Distance(Vector3.up*.001f,pose.position),1e-7f);
-                    Assert.Less(Vector3.Distance(Vector3.back,pose.rotation*Vector3.forward),1e-6f);
-                    Assert.Less(Vector3.Distance(Vector3.right,pose.rotation*Vector3.right),1e-6f);
+                    Assert.IsTrue(geometry.Restore(driver.Current,driver.Now));
+                    trial.Observe(new ToolPose(candidate.Run,driver.Now,ToolCode.Tissue,null,center,
+                        Vector3.back,Vector3.right,null,new float[]{1,0,0,0},0,0,true));
+                    return (bool)covers.Invoke(trial,new object[] { center });
                 }
-            }
-            finally { Object.DestroyImmediate(camera.gameObject); }
+                Assert.IsFalse(Press());
+                Play(steps[1],"forehead");
+                Assert.AreEqual(Owner.Tissue,driver.Current.Parts.Single().Owner);
+                Assert.IsTrue(Press());
+            });
         }
 
         [TestCase("missing-beta",4)]

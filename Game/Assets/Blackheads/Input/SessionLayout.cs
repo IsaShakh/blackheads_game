@@ -180,8 +180,7 @@ namespace Blackheads.Gestures
                 try
                 {
                     var source = profile.OpenSupported(driver.Rest, driver.Input.Router);
-                    if (source.Layout.Support.SupportHash!=limits.SupportHash)
-                        return new Validation(0,"stale support");
+                    if (!Face.MatchesSource(source)) return new Validation(0,"stale Face02 source");
                     var validator = new RouteValidator(driver.Rest,source,limits,gap);
                     var check = validator.CheckSites(candidates);
                     if (!check.Valid) return check;

@@ -46,7 +46,10 @@ namespace Blackheads.Gestures
         {
             if (!camera || camera.orthographic || camera.usePhysicalProperties) return false;
             var p = camera.projectionMatrix;
-            return p.m33==0 && p.m32==-1 && p.m02==0 && p.m12==0 && p.m20==0 && p.m21==0;
+            var expected = Matrix4x4.Perspective(camera.fieldOfView,camera.aspect,camera.nearClipPlane,camera.farClipPlane);
+            for (int i=0;i<16;++i)
+                if (!Mathf.Approximately(p[i],expected[i])) return false;
+            return true;
         }
 
         public bool Replay(Route route, out Snapshot result)
@@ -62,8 +65,7 @@ namespace Blackheads.Gestures
                 // Unity can reimport UVs or vertices in place. Recheck the
                 // package and mesh fingerprint before using stored anchors.
                 var profile = live.Prepared.Profile;
-                if (!profile || profile.OpenSupported(rest,new GestureRouter()).Layout.Support.SupportHash
-                    != source.Layout.Support.SupportHash) return false;
+                if (!profile || !face.MatchesSource(profile.OpenSupported(rest,new GestureRouter()))) return false;
                 using var trial = new Trial(this);
                 if (!trial.CreateGeometry().Valid) return false;
                 trial.Reset();

@@ -208,6 +208,7 @@ namespace Blackheads.Tests
 
         [TestCase("03",Owner.Target,0)]
         [TestCase("direct-blade",Owner.Tray,1)]
+        [TestCase("09",Owner.Reservoir,1)]
         public void RefusalKeepsLiveAccessOrCargo(string name,Owner owner,int score)
         {
             var step = Start(name,4).Proofs.Single().Steps[0];
@@ -219,6 +220,13 @@ namespace Blackheads.Tests
             }
             var before = driver.Current;
             Assert.AreEqual((owner,score,score),(before.Parts.Single().Owner,before.Score,before.Mounts.Count));
+            if (score>0)
+            {
+                var placed = before.Mounts.Single();
+                var expected = driver.Prepared.Probe.Forward.Mounts.Single();
+                Assert.AreEqual(expected.LocalM,placed.LocalM);
+                Assert.AreEqual(expected.Rotation,placed.Rotation);
+            }
             Assert.AreEqual(name=="03",before.Parts.Single().AccessB);
             var events = driver.Character.Loop.Transitions.Count;
             Assert.IsFalse(examples.Open("missing-beta").Valid);
@@ -228,6 +236,8 @@ namespace Blackheads.Tests
 
         [TestCase("08-pair",Owner.Landed)]
         [TestCase("collect",Owner.Tissue)]
+        [TestCase("direct-blade",Owner.Tray)]
+        [TestCase("09",Owner.Reservoir)]
         public void AppliedRunUsesTheSameGripAndCarrier(string name,Owner expected)
         {
             var prepared = Start(name,4);
@@ -255,6 +265,14 @@ namespace Blackheads.Tests
             }
             Assert.AreEqual((1,0),(driver.Current.Score,driver.Current.RemainingCount));
             Assert.IsTrue(driver.Current.Parts.All(p=>p.Owner==expected));
+            if (expected!=Owner.Landed)
+            {
+                var model = prepared.Probe.Forward.Mounts.Single();
+                var attached = driver.Current.Mounts.Single();
+                // A reprojected tissue stroke can differ by a few float ULPs.
+                Assert.Less(System.Numerics.Vector3.Distance(model.LocalM,attached.LocalM),1e-8f);
+                Assert.Greater(Mathf.Abs(System.Numerics.Quaternion.Dot(model.Rotation,attached.Rotation)),.999999f);
+            }
         }
 
         [Test]

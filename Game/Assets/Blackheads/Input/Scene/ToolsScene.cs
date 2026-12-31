@@ -113,12 +113,14 @@ namespace Blackheads.Gestures
 
             Pose? MountedPose(PartState part,Mount mount)
             {
-                if (contact is not ToolPose p || p.CarrierId != mount.CarrierId ||
+                if (contact is not ToolPose p || part.CarrierId != mount.CarrierId ||
                     !part.Key.Equals(mount.Key)) return null;
                 if (part.Owner == Owner.Tissue && p.Tool == ToolCode.Tissue)
                 {
-                    var q = Quaternion.LookRotation(-p.Normal,Vector3.Cross(p.Tangent,p.Normal));
-                    return new Pose(p.Center+q*new Vector3(mount.LocalM.X,mount.LocalM.Y,mount.LocalM.Z),q);
+                    var q = Quaternion.LookRotation(p.Normal,Vector3.Cross(p.Normal,p.Tangent));
+                    var r = mount.Rotation;
+                    return new Pose(p.Center+q*new Vector3(mount.LocalM.X,mount.LocalM.Y,mount.LocalM.Z),
+                        q*new Quaternion(r.X,r.Y,r.Z,r.W));
                 }
                 return null;
             }

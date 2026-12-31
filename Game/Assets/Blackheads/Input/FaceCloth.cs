@@ -55,7 +55,9 @@ namespace Blackheads.Gestures
             return -1;
         }
 
-        internal bool TryBind(PartKey key,Vector2 point,float radius,out Mount mount)
+        // The V1 tissue stroke picks up a landed 01. Preserve its rotation
+        // relative to the reference ply, whose local +Z follows the skin normal.
+        internal bool TryBind(LandingData landing,Vector2 point,float radius,Transform head,Camera view,out Mount mount)
         {
             mount = default;
             if (!(point.magnitude<=.00350001f)) return false;
@@ -66,8 +68,14 @@ namespace Blackheads.Gestures
                 float a = i*Mathf.PI/4;
                 if (Triangle(point+radius*new Vector2(Mathf.Cos(a),Mathf.Sin(a)),out _)<0) return false;
             }
-            mount = new Mount(key,(int)ToolCode.Tissue,new V3(point.x,point.y,0),
-                System.Numerics.Quaternion.Identity,face,weights);
+            var n = new Vector3(landing.Normal.X,landing.Normal.Y,landing.Normal.Z);
+            var tangent = new Vector3(landing.Tangent.X,landing.Tangent.Y,landing.Tangent.Z);
+            var right = Vector3.Cross(n,head.InverseTransformDirection(view.transform.up)).normalized;
+            if (right==Vector3.zero) right = head.InverseTransformDirection(view.transform.right);
+            var ply = Quaternion.LookRotation(n,Vector3.Cross(n,right));
+            var q = Quaternion.Inverse(ply)*Quaternion.LookRotation(tangent,-n);
+            mount = new Mount(landing.Key,(int)ToolCode.Tissue,new V3(point.x,point.y,0),
+                new System.Numerics.Quaternion(q.x,q.y,q.z,q.w),face,weights);
             return true;
         }
     }

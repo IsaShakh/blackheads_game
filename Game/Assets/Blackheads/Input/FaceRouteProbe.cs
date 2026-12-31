@@ -79,21 +79,24 @@ namespace Blackheads.Gestures
             if (Array.Exists(active,p=>p.Kind is 7 or 8 or 10))
                 driver.Tweezers.UseGrips(face.Grips,k=>face.Data(k).landingRadiusM);
             if (face.Cloth!=null) driver.TissueCarrier = BindCloth;
-            if (driver.Input.ReplayOverlay)
-            {
-                // The two V1 pickup routes end on these carriers. Never allow
-                // the test driver's generic, unbounded identity mount.
-                driver.BladeCarrier = key=>FaceLanding.Tray(driver.Character.Loop,face,key);
-                driver.Vacuum.Carrier = key=>FaceLanding.Tank(driver.Character.Loop,face,active,key);
-            }
+            // Both the trial and the standalone driver need the same proposals.
+            // LoopView supplies the scene's carriers itself.
+            driver.BladeCarrier = key=>FaceLanding.Tray(driver.Character.Loop,face,key);
+            driver.Vacuum.Carrier = key=>FaceLanding.Tank(driver.Character.Loop,face,active,key);
 
             bool BindCloth(PartKey key,Vector2 point,out Mount mount)
             {
                 mount = default;
-                if (!driver.Current.Landings.Any(l=>l.Key.Equals(key))) return false;
-                var part = driver.Current.Parts.First(p=>p.Key.Equals(key));
-                var site = Array.Find(active,s=>s.Id==part.Key.Id);
-                return face.Cloth.TryBind(key,point,FaceLanding.Radius(face,site),out mount);
+                if (!driver.Character.Loop.TryRead(key,out var part) || part.Owner!=Owner.Landed || part.Kind!=1)
+                    return false;
+                foreach (var landing in driver.Current.Landings)
+                {
+                    if (!landing.Key.Equals(key)) continue;
+                    var site = Array.Find(active,s=>s.Id==key.Id);
+                    return face.Cloth.TryBind(landing,point,FaceLanding.Radius(face,site),
+                        driver.Rest.transform,driver.Camera,out mount);
+                }
+                return false;
             }
         }
 

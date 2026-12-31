@@ -94,13 +94,12 @@ namespace Blackheads.Gestures
 
         internal (bool Fixed,Vector2 Offset,float Gain) Correction =>
             fixedCorrection ? (true,offset,gain) : (false,Vector2.zero,1f);
-        internal bool HasSceneGeometry => customHandlers || Strip?.Contact!=null || Strip?.Profile!=null ||
+        internal bool HasSceneGeometry => Geometry!=null ? SceneChanged :
+            customHandlers || Strip?.Contact!=null || Strip?.Profile!=null ||
             BladeProfile!=null || BladeCarrier!=null || NeedleClear!=null ||
             Vacuum?.Carrier!=null || Tweezers?.PadClear!=null || Tweezers?.SeatClear!=null ||
-            TissueCarrier!=boundCloth || Tweezers?.Profile!=boundGrips;
-        BindCarrier boundCloth;
+            TissueCarrier!=null || Tweezers?.Profile!=null;
         bool customHandlers;
-        Func<PartState,Shape,JawSection> boundGrips;
         internal SupportQuery Support => support;
         internal FaceRouteProbe Geometry { get; private set; }
 
@@ -108,8 +107,7 @@ namespace Blackheads.Gestures
         {
             Geometry = geometry;
             geometry.Bind(this);
-            boundCloth = TissueCarrier;
-            boundGrips = Tweezers.Profile;
+            boundScene = SceneHandlers();
             loop.TransitionRecorded += LandReleased;
         }
 
@@ -322,8 +320,8 @@ namespace Blackheads.Gestures
             var camera = cameraView;
             var pose = Posed;
             var tissueMount = Geometry==null ? TissueCarrier : null;
-            var tray = BladeCarrier;
-            var reservoir = Vacuum.Carrier;
+            var tray = Geometry==null ? BladeCarrier : null;
+            var reservoir = Geometry==null ? Vacuum.Carrier : null;
             var clear = NeedleClear;
             var correction = (fixedCorrection, offset, gain);
             var sound = loop.SoundEnabled;
@@ -335,9 +333,12 @@ namespace Blackheads.Gestures
             Bind(source, next, rest, camera, next.Layout.Support);
             if (correction.fixedCorrection) SetCorrection(correction.offset, correction.gain);
             Posed = pose;
-            if (Prepared==null) TissueCarrier = tissueMount;
-            BladeCarrier = tray;
-            Vacuum.Carrier = reservoir;
+            if (Prepared==null)
+            {
+                TissueCarrier = tissueMount;
+                BladeCarrier = tray;
+                Vacuum.Carrier = reservoir;
+            }
             NeedleClear = clear;
             loop.SoundEnabled = sound;
             loop.HapticsEnabled = haptics;
@@ -1013,8 +1014,6 @@ namespace Blackheads.Gestures
             Geometry = null;
             boundScene = null;
             deferredRestart = null;
-            boundCloth = null;
-            boundGrips = null;
             if (!input.ReplayOverlay) InputSystem.onBeforeUpdate -= BeforeInput;
             input.Router.Driver = null;
             recorded = null;

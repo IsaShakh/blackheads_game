@@ -148,6 +148,18 @@ namespace Blackheads.Tests
         public void LiveRunEndsOnlyAfterTheLastLink(string name)
         {
             var candidate = Start(name);
+            if (name=="08-both")
+            {
+                var previous = candidate;
+                Button Control(string control) => driver.GetComponentsInChildren<Button>().Single(b=>b.name==control);
+                Control("Session Settings").onClick.Invoke();
+                Canvas.ForceUpdateCanvases();
+                Control("Start Session").onClick.Invoke();
+                candidate = driver.Prepared;
+                Assert.AreNotEqual(previous.Run,candidate.Run);
+                CollectionAssert.AreEqual(previous.Pool,candidate.Pool);
+                Assert.AreEqual(2,signals);
+            }
             int score = 0;
             foreach (var route in candidate.Proofs)
             {
@@ -173,7 +185,24 @@ namespace Blackheads.Tests
                 }
             }
             Assert.AreEqual(name=="mixed" ? 2 : 3,driver.Current.Landings.Count);
-            Assert.AreEqual(1,signals);
+            Assert.AreEqual(name=="mixed" ? 1 : 2,signals);
+        }
+
+        [Test]
+        public void TissuePickupUsesTheSameMaterialCoordinates()
+        {
+            var candidate = Start("collect");
+            foreach (var step in candidate.Proofs.Single().Steps) Play(step,"forehead");
+            var expected = candidate.Probe.Forward.Mounts.Single();
+            var actual = driver.Current.Mounts.Single();
+            Assert.AreEqual(Owner.Tissue,driver.Current.Parts.Single().Owner);
+            Assert.AreEqual((1,1,0),(driver.Current.Score,driver.Current.CollectedCount,driver.Current.RemainingCount));
+            Assert.AreEqual((expected.CarrierId,expected.Slot,expected.Triangle),
+                (actual.CarrierId,actual.Slot,actual.Triangle));
+            // The live camera is reconstructed from the recorded view matrix.
+            Assert.Less(System.Numerics.Vector3.Distance(expected.LocalM,actual.LocalM),1e-6f);
+            Assert.Less(System.Numerics.Vector3.Distance(expected.Weights,actual.Weights),.002f);
+            Assert.Greater(Mathf.Abs(System.Numerics.Quaternion.Dot(expected.Rotation,actual.Rotation)),.999999f);
         }
 
         [TestCase("missing-beta",4)]

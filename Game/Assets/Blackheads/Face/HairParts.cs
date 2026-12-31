@@ -867,13 +867,29 @@ namespace Blackheads.Face
         // opening even when the middle of its second segment crosses the rim.
         internal bool TemporaryCover => site.Kind == 10;
 
+        const float Fade = .00014f;
+
+        void CoverAxis(out float radius, out float start, out float end)
+        {
+            radius = site.Kind == 7 ? .0001f :
+                site.Kind == 10 ? (float)site.Data.widthM * .5f : (float)site.Data.radiusM;
+            start = site.Kind == 10 ? (float)site.Data.lengthM * -.5f + radius : 0;
+            end = site.Kind == 7 ? (float)site.Data.spanM : -start;
+        }
+
+        internal float CoverRange
+        {
+            get
+            {
+                CoverAxis(out float radius,out float start,out float end);
+                return Mathf.Max(Mathf.Abs(start),Mathf.Abs(end)) + radius + Fade;
+            }
+        }
+
         internal float Coverage(Vector3 a, Vector3 b)
         {
             if (site.Kind is 11 or 12 || (TemporaryCover && (!site.Active || (ready && !part.Linked)))) return 1;
-            float radius = site.Kind == 7 ? .0001f :
-                site.Kind == 10 ? (float)site.Data.widthM * .5f : (float)site.Data.radiusM;
-            float start = site.Kind == 10 ? (float)site.Data.lengthM * -.5f + radius : 0;
-            float end = site.Kind == 7 ? (float)site.Data.spanM : -start;
+            CoverAxis(out float radius,out float start,out float end);
             var d = b - a;
             // End points against the other segment, plus their 2D crossing.
             float clearance = Mathf.Min(ToAxis(a), ToAxis(b));
@@ -883,7 +899,7 @@ namespace Blackheads.Face
                 float t = -a.y/d.y;
                 if (t > 0 && t < 1) clearance = Mathf.Min(clearance, ToAxis(a+t*d));
             }
-            return PoreMotion.Ease(radius, radius + .00014f, Mathf.Sqrt(clearance));
+            return PoreMotion.Ease(radius, radius + Fade, Mathf.Sqrt(clearance));
 
             float ToPoint(float x)
             {
@@ -974,6 +990,34 @@ namespace Blackheads.Face
         internal int Revision { get; private set; }
         internal int PatchCount => patches.Count;
 
+        // Only a broad phase. Keep layout order within each cell and run the original
+        // 3D tests on every candidate, including opposite sides of a fold and UV seams.
+        static Vector2Int Cell(Vector3 p) => new(Mathf.FloorToInt(p.x*1000),Mathf.FloorToInt(p.y*1000));
+
+        Dictionary<Vector2Int,List<SkinPatch>> IndexPatches(float strandReach = 0)
+        {
+            if (patches.Count < 2) return null;
+            var index = new Dictionary<Vector2Int,List<SkinPatch>>();
+            foreach (var patch in patches)
+            {
+                // Accepted frames have squared normal length >= .99. Enlarge the
+                // projected box beyond 1/sqrt(.99) to cover normalization roundoff.
+                float radius = Mathf.Max(patch.Range,patch.CoverRange)*1.01f + strandReach;
+                if (!(radius < .02f) || !(patch.Normal.sqrMagnitude >= .99f)) return null;
+                var center = patch.Site.Position;
+                var min = Cell(center-Vector3.one*radius);
+                var max = Cell(center+Vector3.one*radius);
+                for (int y=min.y;y<=max.y;++y)
+                for (int x=min.x;x<=max.x;++x)
+                {
+                    var key = new Vector2Int(x,y);
+                    if (!index.TryGetValue(key,out var list)) index.Add(key,list = new List<SkinPatch>());
+                    list.Add(patch);
+                }
+            }
+            return index;
+        }
+
         // The cover of a 02/03 recedes before the loose body arrives. Remove
         // its contribution only, retaining the actual neighbouring relief.
         internal Vector3 WithoutCover(int index,SkinSite site)
@@ -1011,9 +1055,12 @@ namespace Blackheads.Face
             // normal. Replace the legacy UV1 slot only on the F3 render copy.
             display.SetUVs(1, rest);
             display.SetUVs(4, baseNormals);
+            var index = IndexPatches();
             for (int i = 0; i < rest.Length; ++i)
             {
-                foreach (var patch in patches)
+                var nearby = patches;
+                if (index != null && !index.TryGetValue(Cell(rest[i]),out nearby)) continue;
+                foreach (var patch in nearby)
                 {
                     if (Vector3.Dot(baseNormals[i], patch.Normal) < .7f) continue;
                     var d = patch.Local(rest[i]);
@@ -1032,10 +1079,22 @@ namespace Blackheads.Face
                 hairPoints = (Vector3[])hairRest.Clone();
                 var roots = new Vector3[hairRest.Length];
                 hairUv = fuzz.uv;
+                // A segment can cross an opening even if its root is in another cell.
+                // Bound both segments by their farthest endpoint from the root.
+                float reachSquared = 0;
+                for (int i = 0; i < hairRest.Length; i += 6)
+                {
+                    reachSquared = Mathf.Max(reachSquared,(hairRest[i+2]-hairRest[i]).sqrMagnitude);
+                    reachSquared = Mathf.Max(reachSquared,(hairRest[i+4]-hairRest[i]).sqrMagnitude);
+                }
+                index = IndexPatches(Mathf.Sqrt(reachSquared));
+                var empty = new List<SkinPatch>();
                 // FacialHair.Install stores three ascending pairs per tapered strip.
                 for (int i = 0; i < hairRest.Length; i += 6)
                 {
-                    UpdateStrip(i, true);
+                    var nearby = patches;
+                    if (index != null && !index.TryGetValue(Cell(hairRest[i]),out nearby)) nearby = empty;
+                    UpdateStrip(i,true,nearby);
                     for (int j = i; j < i+6; ++j) roots[j] = hairRest[i];
                 }
                 fuzz.uv = hairUv;
@@ -1058,11 +1117,11 @@ namespace Blackheads.Face
             hair.SetFloat("_Part", 7);
         }
 
-        void UpdateStrip(int i, bool register)
+        void UpdateStrip(int i, bool register,List<SkinPatch> candidates)
         {
             float weight = 1;
             bool temporary = false;
-            foreach (var patch in patches)
+            foreach (var patch in candidates)
             {
                 var a = patch.Local(hairRest[i]);
                 var b = patch.Local(hairRest[i+2]);
@@ -1115,7 +1174,7 @@ namespace Blackheads.Face
             {
                 // Only reconsider the few strips a movable flake could mask.
                 // A neighbouring permanent opening still takes precedence.
-                foreach (int i in flakeStrands) UpdateStrip(i, false);
+                foreach (int i in flakeStrands) UpdateStrip(i,false,patches);
                 fuzz.uv = hairUv;
             }
         }

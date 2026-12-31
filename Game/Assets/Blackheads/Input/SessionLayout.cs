@@ -27,6 +27,7 @@ namespace Blackheads.Gestures
                 var settings = SkinSettings.Default;
                 // A pool supplied directly to K7 already has every optional 01 in play.
                 if (!authored && blackheads > 0) settings.Density = 1;
+                if (Face!=null) Face.Configure(ref settings);
                 return settings;
             }
         }
@@ -39,7 +40,7 @@ namespace Blackheads.Gestures
             this.limits = limits;
             this.gap = gap;
             this.probe = probe;
-            authored = source.Count != 0;
+            authored = source.Count != 0 || face?.CaseId=="diagnostic";
             sites = (Placement[])accepted.Clone();
             positions = new Vector3[sites.Length];
             for (int i = 0; i < sites.Length; ++i)
@@ -149,6 +150,7 @@ namespace Blackheads.Gestures
                     next.AppliedSettings = s;
                     prepared = new PreparedSession(next,profile,candidates,limits,gap,
                         excluded.AsReadOnly(),verified.Proofs,replay);
+                    next.Prepared = prepared;
                     return verified;
                 }
                 catch (System.IO.InvalidDataException e) { return new Validation(0,e.Message); }

@@ -19,6 +19,7 @@ namespace Blackheads.Gestures
         readonly Placement[] active, sites;
         readonly SessionTarget[] definitions;
         readonly SkinSettings settings;
+        readonly (bool Fixed,Vector2 Offset,float Gain) correction;
         readonly Dictionary<int,Route> accepted = new();
         public Snapshot Forward { get; private set; }
         public Snapshot Reverse { get; private set; }
@@ -27,6 +28,7 @@ namespace Blackheads.Gestures
             FaceExamples face, SkinSettings settings, Placement[] sites)
         {
             this.live = live;
+            correction = live.Correction;
             rest = live.Rest;
             this.source = source;
             this.face = face;
@@ -41,10 +43,15 @@ namespace Blackheads.Gestures
             result = null;
             if (route==null || !live || live.Prepared?.Probe!=this || !live.Camera || !live.Input ||
                 !rest || !rest.enabled || live.Rest!=rest || rest.sharedMesh!=source.Layout.RestMesh ||
+                live.HasSceneGeometry || !live.Correction.Equals(correction) ||
                 !accepted.TryGetValue(route.Id,out var original) || original!=route) return false;
             using var trial = new Trial(this);
             trial.Reset();
-            if (trial.Play(Array.Find(active,s=>s.Id==route.Id),route)!=null) return false;
+            try
+            {
+                if (trial.Play(Array.Find(active,s=>s.Id==route.Id),route)!=null) return false;
+            }
+            catch (System.IO.InvalidDataException) { return false; }
             result = trial.Driver.Current;
             return true;
         }
@@ -60,39 +67,38 @@ namespace Blackheads.Gestures
                 mount = default;
                 if (!driver.Current.Landings.Any(l=>l.Key.Equals(key))) return false;
                 var part = driver.Current.Parts.First(p=>p.Key.Equals(key));
-                return face.Cloth.TryBind(key,point,face.Data(part.Kind).landingRadiusM,out mount);
+                var site = Array.Find(active,s=>s.Id==part.Key.Id);
+                return face.Cloth.TryBind(key,point,FaceLanding.Radius(face,site),out mount);
             }
         }
 
         // Tweezers already own and register their reserved seat. Free flights
         // from the loop or the finger pair use the same path on both drivers.
-        internal void LandReleased(ToolDriver driver,Snapshot current)
+        internal void LandReleased(ToolDriver driver,Transition change)
         {
-            if (driver.Input.Router.SelectedTool is not (ToolKind.Loop or ToolKind.Fingers)) return;
-            foreach (var part in current.Parts)
-            {
-                if (part.Owner!=Owner.InFlight ||
-                    driver.Character.Loop.ScheduledLandings.Any(l=>l.Key.Equals(part.Key))) continue;
-                var site = Array.Find(active,s=>s.Id==part.Key.Id);
-                var target = source.Layout.Support.Geometry.Resolve(site.Binding);
-                FaceLanding.TryLand(rest,driver,driver.Support,face,sites,site,target,part.Key,current.At+14d/60);
-            }
+            if (change.After!=Owner.InFlight || change.Before!=Owner.Target ||
+                change.Event is not (EventKind.Detached or EventKind.PartReleased)) return;
+            var site = Array.Find(active,s=>s.Id==change.Key.Id);
+            var target = source.Layout.Support.Geometry.Resolve(site.Binding);
+            FaceLanding.TryLand(driver.Rest,driver,driver.Support,face,sites,site,target,change.Key,change.At+14d/60);
         }
 
         internal Validation Validate()
         {
             using var trial = new Trial(this);
             var proofs = new Route[active.Length];
+            var alternatives = new List<Route>[active.Length];
             int i = 0;
             for (int j=0;j<sites.Length;++j)
             {
                 var site = sites[j];
                 if (!site.Active) continue;
                 var target = source.Layout.Support.Geometry.Resolve(site.Binding);
-                var routes = FaceGestures.Build(trial.Camera,rest,site,target,face);
+                var routes = FaceGestures.Build(trial.Camera,live,site,target,face);
                 sites[j] = new Placement(site.Id,site.Zone,site.Anchor,site.Site,site.RadiusM,
                     site.SupportHash,site.Shape,routes);
                 string failure = "no route";
+                var choices = new List<Route>();
                 foreach (var route in routes)
                 {
                     trial.Reset();
@@ -108,18 +114,63 @@ namespace Blackheads.Gestures
                         failure = trial.Play(site,reversed);
                         if (failure!=null) continue;
                     }
-                    proofs[i++] = proof;
-                    accepted.Add(site.Id,proof);
-                    break;
+                    choices.Add(proof);
                 }
-                if (failure!=null) return new Validation(site.Id,failure);
+                if (choices.Count==0) return new Validation(site.Id,failure);
+                alternatives[i++] = choices;
             }
+
+            // A legal isolated alternative may leave the next ID without a seat.
+            // Try complete combinations in generator order, bounded as in K7.
+            var indices = new int[active.Length];
+            for (int attempt=0;attempt<4096;attempt++)
+            {
+                for (int n=0;n<active.Length;n++) proofs[n] = alternatives[n][indices[n]];
+                var check = Shared(trial,proofs);
+                if (check.Valid)
+                {
+                    foreach (var route in proofs) accepted.Add(route.Id,route);
+                    return check;
+                }
+                int change = indices.Length-1;
+                while (change>=0 && ++indices[change]==alternatives[change].Count)
+                    indices[change--] = 0;
+                if (change<0) return check;
+            }
+            return new Validation(0,"unproved layout alternatives");
+        }
+
+        Validation Shared(Trial trial,Route[] proofs)
+        {
             foreach (bool reverse in new[]{false,true})
             {
+                int Index(int k) => reverse ? active.Length-1-k : k;
+                // Repeat both possible remainders after each prefix, including
+                // occupied seats. The empty prefix was verified in isolation.
+                for (int k=1;k<active.Length;k++)
+                {
+                    int n = Index(k);
+                    if (active[n].Shape.Groups?.Count!=2) continue;
+                    var backwards = new Route(active[n].Id,proofs[n].Steps.Reverse().ToArray());
+                    for (int prefix=1;prefix<=k;prefix++)
+                    foreach (var order in new[]{backwards,proofs[n]})
+                    {
+                        if (prefix==k && order==proofs[n]) continue; // Covered by the shared pass.
+                        trial.Reset();
+                        for (int j=0;j<prefix;j++)
+                        {
+                            int m = Index(j);
+                            var error = trial.Play(active[m],proofs[m]);
+                            if (error!=null) return new Validation(active[m].Id,error);
+                        }
+                        var failure = trial.Play(active[n],order);
+                        if (failure!=null) return new Validation(active[n].Id,"group order: "+failure);
+                    }
+                }
                 trial.Reset();
                 for (int k=0;k<active.Length;k++)
                 {
-                    int n = reverse ? active.Length-1-k : k;
+                    int n = Index(k);
                     var error = trial.Play(active[n],proofs[n]);
                     if (error!=null) return new Validation(active[n].Id,(reverse ? "reverse: " : "shared: ")+error);
                 }
@@ -149,8 +200,8 @@ namespace Blackheads.Gestures
                 root.SetActive(false);
                 Camera = root.AddComponent<Camera>();
                 Camera.enabled = false;
-                Camera.nearClipPlane = .001f;
-                Camera.farClipPlane = .4f;
+                Camera.nearClipPlane = probe.live.Camera.nearClipPlane;
+                Camera.farClipPlane = probe.live.Camera.farClipPlane;
                 Camera.pixelRect = probe.live.Camera.pixelRect;
                 Camera.aspect = probe.live.Camera.aspect;
                 input = root.AddComponent<GestureInput>();
@@ -168,7 +219,7 @@ namespace Blackheads.Gestures
                 session.AppliedSettings = probe.settings;
                 session.Loop.SoundEnabled = session.Loop.HapticsEnabled = false;
                 Driver.Bind(input,session,probe.rest,Camera,session.Layout.Support,support);
-                Driver.SetCorrection(Vector2.zero,1);
+                if (probe.correction.Fixed) Driver.SetCorrection(probe.correction.Offset,probe.correction.Gain);
                 input.Router.SetMode(GestureMode.Tool);
                 Driver.Posed += Record;
                 Driver.BindGeometry(probe);
@@ -188,7 +239,6 @@ namespace Blackheads.Gestures
                 foreach (var step in route.Steps)
                 {
                     FaceGestures.Aim(Camera,probe.rest,target,step.Tool);
-                    if (!Driver.View.Equals(step.Frame)) return "changed view";
                     input.Router.SelectTool((ToolKind)((int)step.Tool-1));
                     double start = Driver.Now;
                     for (int i=0;i<step.Samples.Count;)
@@ -200,6 +250,7 @@ namespace Blackheads.Gestures
                             if (!Driver.InViewport(s.Px) || input.BlockingUi(s.Px)) return "input outside view";
                             input.Router.Handle(s.Id,s.Phase,s.Px,start+s.At,s.Ui);
                         } while (i<step.Samples.Count && step.Samples[i].At==at);
+                        if (at==step.Samples[0].At && !Driver.View.Equals(step.Frame)) return "changed view";
                         Driver.AdvanceTo(start+at);
                     }
                     Driver.AdvanceTo(start+step.Seconds+.35);

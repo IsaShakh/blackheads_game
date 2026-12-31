@@ -48,6 +48,7 @@ namespace Blackheads.Gestures
 
         internal GestureRouter Router => router;
         internal SessionLayout Template { get; set; }
+        internal PreparedSession Prepared { get; set; }
         public SkinSettings AppliedSettings { get; internal set; } = SkinSettings.Default;
         public LoopSession Loop { get; }
         public NoseLayout Layout { get; }
@@ -118,6 +119,13 @@ namespace Blackheads.Gestures
         {
             if (zoneId == null || !zonesById.ContainsKey(zoneId)) return false;
             if (zoneId == ActiveZoneId) return true;
+            // A candidate awaiting scene commit shares the destination router,
+            // but only the bound session owns its contacts and diagnostics.
+            if (router.Driver && router.Driver.Character!=this)
+            {
+                ActiveZoneId = zoneId;
+                return true;
+            }
             router.Cancel();
             // The queued prefix, including the cancellation boundary, still
             // belongs to the old skin patch and its camera.

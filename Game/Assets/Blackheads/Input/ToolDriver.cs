@@ -65,7 +65,14 @@ namespace Blackheads.Gestures
         public ViewSample View => new(cameraView.worldToCameraMatrix, cameraView.projectionMatrix,
             head.localToWorldMatrix, cameraView.pixelRect, Screen.safeArea, Screen.dpi, offset, path?.PairGain ?? gain);
 
-        public PreparedSession Prepared { get; private set; }
+        public PreparedSession Prepared => character?.Prepared;
+        internal (bool Fixed,Vector2 Offset,float Gain) Correction =>
+            fixedCorrection ? (true,offset,gain) : (false,Vector2.zero,1f);
+        internal bool HasSceneGeometry => BladeProfile!=null || BladeCarrier!=null || NeedleClear!=null ||
+            Vacuum?.Carrier!=null || Tweezers?.PadClear!=null || Tweezers?.SeatClear!=null ||
+            TissueCarrier!=boundCloth || Tweezers?.Profile!=boundGrips;
+        BindCarrier boundCloth;
+        Func<PartState,Shape,JawSection> boundGrips;
         internal SupportQuery Support => support;
         internal FaceRouteProbe Geometry { get; private set; }
 
@@ -73,10 +80,13 @@ namespace Blackheads.Gestures
         {
             Geometry = geometry;
             geometry.Bind(this);
-            loop.GroupCommitted += LandReleased;
+            boundCloth = TissueCarrier;
+            boundGrips = Tweezers.Profile;
+            loop.TransitionRecorded += LandReleased;
         }
 
-        void LandReleased(Snapshot snapshot) => Geometry.LandReleased(this,snapshot);
+        void LandReleased(Transition change,Snapshot snapshot,Feedback feedback) =>
+            Geometry.LandReleased(this,change);
         internal GestureInput Input => input;
         internal MeshCollider Rest => restSurface;
         internal Camera Camera => cameraView;
@@ -129,6 +139,7 @@ namespace Blackheads.Gestures
             loop.AudioStopped += SilenceTissue;
             settingsView = input.GetComponent<SessionSettingsView>();
             if (settingsView) settingsView.Bind(this, input, character.Loop);
+            if (Prepared!=null) BindGeometry(Prepared.Probe);
             RecordZone(character.ActiveZoneId);
         }
 
@@ -158,7 +169,8 @@ namespace Blackheads.Gestures
                 var restart = input.GetComponent<ISessionScene>()?.RestartFor(restSurface, previous);
                 // F3's rendered test bodies (including background) have a fixed catalog.
                 // V1 supplies the playable profile after F10 can rebuild those bodies.
-                if (BladeProfile != null || restart != null && (!previous.Template.Empty || layout.Face != null))
+                if (BladeProfile != null || restart != null && (!previous.Template.Empty || layout.Face != null) ||
+                    layout.Face!=null && HasSceneGeometry)
                 {
                     result = new Validation(0, "presentation owns layout");
                     return false;
@@ -177,7 +189,7 @@ namespace Blackheads.Gestures
                 }
                 else
                 {
-                    result = layout.Prepare(requested, this, out var next, out var prepared);
+                    result = layout.Prepare(requested, this, out var next, out _);
                     if (!result.Valid) return false;
                     if (previous != character || next.Layout.Support.SupportHash != previous.Layout.Support.SupportHash)
                     {
@@ -186,8 +198,6 @@ namespace Blackheads.Gestures
                     }
                     next.AppliedSettings = requested;
                     Install(next);
-                    Prepared = prepared;
-                    if (prepared!=null) BindGeometry(prepared.Probe);
                 }
                 character.AppliedSettings = requested;
                 if (settingsView) settingsView.Applied(requested);
@@ -217,7 +227,7 @@ namespace Blackheads.Gestures
             Bind(source, next, rest, camera, next.Layout.Support);
             if (correction.fixedCorrection) SetCorrection(correction.offset, correction.gain);
             Posed = pose;
-            TissueCarrier = tissueMount;
+            if (Prepared==null) TissueCarrier = tissueMount;
             BladeCarrier = tray;
             Vacuum.Carrier = reservoir;
             NeedleClear = clear;
@@ -879,8 +889,10 @@ namespace Blackheads.Gestures
             bool stopping = path.Pending.Exists(k => k.Phase == Phase.Canceled);
             Drain();
             if (!probe && !stopping) loop.Timeline.Flush(through, through);
-            loop.GroupCommitted -= LandReleased;
+            loop.TransitionRecorded -= LandReleased;
             Geometry = null;
+            boundCloth = null;
+            boundGrips = null;
             if (!input.ReplayOverlay) InputSystem.onBeforeUpdate -= BeforeInput;
             input.Router.Driver = null;
             recorded = null;
@@ -921,7 +933,6 @@ namespace Blackheads.Gestures
             path = null;
             input = null;
             character = null;
-            Prepared = null;
             support = null;
             head = null;
             cameraView = null;

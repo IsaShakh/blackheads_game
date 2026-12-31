@@ -22,11 +22,15 @@ namespace Blackheads.Gestures
             var pivot = rest.transform.TransformPoint(p.Position);
             if (tool==Tool.Strip) pivot += rotation*Vector3.right*.0093f;
             camera.transform.SetPositionAndRotation(pivot-rotation*Vector3.forward*distance,rotation);
-            camera.fieldOfView = Camera.FocalLengthToFieldOfView(distance,width/camera.aspect);
+            var ray = new Ray(camera.transform.position,camera.transform.forward);
+            if (!rest.Raycast(ray,out var hit,camera.farClipPlane) ||
+                Vector3.Dot(hit.normal,-ray.direction)<.7f) throw new InvalidDataException("camera occlusion");
+            camera.fieldOfView = Camera.FocalLengthToFieldOfView(hit.distance,width/camera.aspect);
         }
 
-        internal static Route[] Build(Camera camera, MeshCollider rest, Placement site, Target p, FaceExamples face)
+        internal static Route[] Build(Camera camera, ToolDriver live, Placement site, Target p, FaceExamples face)
         {
+            var rest = live.Rest;
             string side = site.Zone is "jaw" or "left-cheek" or "right-cheek" ?
                 (p.Position.x>0 ? "left" : "right") : "center";
             var gesture = face.Gesture(site.Id);
@@ -34,13 +38,29 @@ namespace Blackheads.Gestures
             RouteStep Step(Tool tool,int part=0)
             {
                 Aim(camera,rest,p,tool);
-                var frame = new ViewSample(camera.worldToCameraMatrix,camera.projectionMatrix,
-                    rest.transform.localToWorldMatrix,camera.pixelRect,Screen.safeArea,Screen.dpi,Vector2.zero,1);
+                var correction = live.Correction;
+                var shift = correction.Fixed ? correction.Offset :
+                    tool is Tool.Loop or Tool.Fingers or Tool.Tweezers or Tool.VidalNeedle or Tool.Strip ?
+                    LoopContact.Offset(camera.pixelRect,Screen.dpi) : Vector2.zero;
                 var origin = rest.transform.TransformPoint(p.Position);
                 Vector2 Px(float x,float y=0) => camera.WorldToScreenPoint(origin+
                     camera.transform.rotation*new Vector3(x,y,0)*.001f);
                 TouchSample T(Phase phase,double at,float x=0,int id=8) => new(id,phase,Px(x),at);
-                RouteStep With(params TouchSample[] samples) => new(tool,part,frame,samples);
+                RouteStep With(params TouchSample[] samples)
+                {
+                    for (int i=0;i<samples.Length;i++)
+                    {
+                        var s = samples[i];
+                        samples[i] = new TouchSample(s.Id,s.Phase,s.Px-shift,s.At);
+                    }
+                    float gain = correction.Gain;
+                    if (tool==Tool.Fingers)
+                        gain = correction.Fixed ? Mathf.Min(1,gain) :
+                            new FingerPairInput(live.Input,rest,camera).Gain(samples[0].Px,samples[1].Px);
+                    var frame = new ViewSample(camera.worldToCameraMatrix,camera.projectionMatrix,
+                        rest.transform.localToWorldMatrix,camera.pixelRect,Screen.safeArea,Screen.dpi,shift,gain);
+                    return new RouteStep(tool,part,frame,samples);
+                }
                 switch (tool)
                 {
                     case Tool.Spatula:
@@ -61,7 +81,6 @@ namespace Blackheads.Gestures
                         TouchSample Pull(Phase phase,double at,float portion)
                         {
                             var px = (Vector2)camera.WorldToScreenPoint(start+camera.transform.up*(travel*portion));
-                            if (gesture=="missing-beta" && part==1) px = Px(3);
                             return new TouchSample(8,phase,px,at);
                         }
                         return With(Pull(Phase.Began,.1,0),Pull(Phase.Moved,.3,0),Pull(Phase.Moved,.6,.45f),
@@ -90,7 +109,7 @@ namespace Blackheads.Gestures
                 "pair" => new[]{Make(Step(Tool.Fingers))},
                 "vacuum" => new[]{Make(Step(Tool.Vacuum))},
                 "strip" => new[]{Make(Step(Tool.Strip))},
-                "jaws" or "missing-beta" => new[]{Make(Enumerable.Range(0,site.Shape.Groups?.Count ?? 1)
+                "jaws" => new[]{Make(Enumerable.Range(0,site.Shape.Groups?.Count ?? 1)
                     .Select(i=>Step(Tool.Tweezers,i)).ToArray())},
                 _ => throw new InvalidDataException("unknown gesture")
             };

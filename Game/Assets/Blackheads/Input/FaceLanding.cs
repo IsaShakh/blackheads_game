@@ -12,8 +12,7 @@ namespace Blackheads.Gestures
     {
         static V3 Numeric(Vector3 p) => new(p.x,p.y,p.z);
 
-        internal static bool TryLand(MeshCollider rest, ToolDriver driver, SupportQuery support,
-            FaceExamples face, Placement[] sites, Placement site, Target p, PartKey key, double at)
+        static Vector2[] Contour(FaceExamples face, Placement site)
         {
             var data = face.Data(site.Kind);
             float across = 1, depth = 1;
@@ -25,9 +24,23 @@ namespace Blackheads.Gestures
                 depth = (float)(site.Shape.DepthMeters/original.DepthMeters);
                 if (site.Kind==1) across = Mathf.Max(across,depth);
             }
-            var shape = Array.ConvertAll(data.landing,v=>new Vector2(v.x*depth,v.y*across));
+            return Array.ConvertAll(data.landing,v=>new Vector2(v.x*depth,v.y*across));
+        }
+
+        internal static float Radius(FaceExamples face,Placement site) => Radius(Contour(face,site));
+
+        static float Radius(Vector2[] shape)
+        {
             float radius = 0;
             foreach (var vertex in shape) radius = Mathf.Max(radius,vertex.magnitude);
+            return radius;
+        }
+
+        internal static bool TryLand(MeshCollider rest, ToolDriver driver, SupportQuery support,
+            FaceExamples face, Placement[] sites, Placement site, Target p, PartKey key, double at)
+        {
+            var shape = Contour(face,site);
+            float radius = Radius(shape);
             float distance = radius+Mathf.Min(.00125f,site.RadiusM)+.00008f;
             var first = Vector3.Cross(p.Normal,Vector3.up).normalized;
             var mesh = driver.Character.Layout.Support.Geometry;
@@ -55,13 +68,14 @@ namespace Blackheads.Gestures
 
             bool Occupied(Vector3 point)
             {
-                foreach (var other in snapshot.Landings)
+                bool Overlaps(LandingData other)
                 {
-                    if (V3.Distance(other.PointM,Numeric(point))>radius+.01f) continue;
                     float r = 0;
                     foreach (var vertex in other.FootprintM) r = Mathf.Max(r,V3.Distance(vertex,other.PointM));
-                    if (V3.Distance(other.PointM,Numeric(point))<=radius+r) return true;
+                    return V3.Distance(other.PointM,Numeric(point))<=radius+r;
                 }
+                foreach (var other in snapshot.Landings) if (Overlaps(other)) return true;
+                foreach (var other in driver.Character.Loop.ScheduledLandings) if (Overlaps(other)) return true;
                 foreach (var neighbor in sites)
                 {
                     if (neighbor.Site==site.Site || neighbor.RadiusM==0 ||

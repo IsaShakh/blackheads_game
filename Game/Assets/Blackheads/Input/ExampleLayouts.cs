@@ -9,23 +9,28 @@ using Target = Blackheads.Gestures.NoseLayout.Target;
 
 namespace Blackheads.Gestures
 {
+    // The prefab's scene adapter can construct SkinCatalog without a circular
+    // dependency. Never trust a second, caller-supplied array of shapes.
+    public interface IFaceShapeSource
+    {
+        Shape[] ReadShapes(TextAsset export, string meshVersion, Mesh mesh);
+    }
+
     // Explicit control inputs. Loading the normal scene never opts into a case.
     public sealed class ExampleLayouts
     {
         readonly ToolDriver driver;
         readonly CharacterProfile profile, diagnostic;
         readonly TextAsset export, sheet;
-        readonly Shape[] shapes;
         public PreparedSession Prepared => driver.Prepared;
 
         public ExampleLayouts(ToolDriver driver, CharacterProfile profile, TextAsset export,
-            Shape[] shapes, CharacterProfile diagnostic = null, TextAsset sheet = null)
+            CharacterProfile diagnostic = null, TextAsset sheet = null)
         {
             this.driver = driver;
             this.profile = profile;
             this.export = export;
             this.sheet = sheet;
-            this.shapes = (Shape[])shapes.Clone();
             this.diagnostic = diagnostic;
         }
 
@@ -44,6 +49,9 @@ namespace Blackheads.Gestures
             try
             {
                 var source = profile.OpenSupported(driver.Rest,driver.Input.Router);
+                var catalog = driver.Input.GetComponent<IFaceShapeSource>();
+                if (catalog==null) return new Validation(0,"missing catalog");
+                var shapes = catalog.ReadShapes(export,source.MeshVersion,driver.Rest.sharedMesh);
                 var face = new FaceExamples(caseId,source,export,shapes,sheet);
                 var sites = face.Generate(source,driver,diagnostic);
                 var layout = new SessionLayout(profile,source.Layout,sites,face.Limits,face.Gap,null,face);
@@ -77,7 +85,7 @@ namespace Blackheads.Gestures
         {
             public int id, control;
             public byte kind;
-            public float x, y, reserve, offset;
+            public float x, y, reserve, offset, across;
             public bool flat, deep, hard, single;
             public string gesture;
         }
@@ -112,6 +120,13 @@ namespace Blackheads.Gestures
         internal string Gesture(int id) => gestures[id];
         internal Row Data(int kind) => rows[kind-1];
         internal Shape Original(int kind) => shapes[kind-1];
+
+        internal void Configure(ref SkinSettings settings)
+        {
+            if (example.sites==null) return;
+            if (example.sites.Any(s=>s.deep)) settings.Depth = 1;
+            if (example.sites.Any(s=>s.hard)) settings.Hardness = 1;
+        }
 
         internal FaceExamples(string id, CharacterSession source, TextAsset export, Shape[] shapes, TextAsset sheet)
         {
@@ -165,8 +180,8 @@ namespace Blackheads.Gestures
             var query = new SupportQuery(rest,support);
             var camera = new GameObject("V1 sample").AddComponent<Camera>();
             camera.enabled = false;
-            camera.nearClipPlane = .001f;
-            camera.farClipPlane = .4f;
+            camera.nearClipPlane = driver.Camera.nearClipPlane;
+            camera.farClipPlane = driver.Camera.farClipPlane;
             camera.pixelRect = driver.Camera.pixelRect;
             camera.aspect = driver.Camera.aspect;
             int attempt = 0;
@@ -261,8 +276,9 @@ namespace Blackheads.Gestures
                 {
                     p = controls[spec.control];
                     var right = Vector3.Cross(p.Normal,Vector3.up).normalized;
-                    if (spec.offset!=0 && !LoopSupport.Project(rest,support.Geometry,
-                        p.Position+spec.offset*.001f*right,p.Normal,out p)) throw new InvalidDataException("offset");
+                    var shift = spec.offset*right+spec.across*Vector3.Cross(p.Normal,right);
+                    if (shift!=Vector3.zero && !LoopSupport.Project(rest,support.Geometry,
+                        p.Position+shift*.001f,p.Normal,out p)) throw new InvalidDataException("offset");
                 }
                 else
                 {
@@ -283,8 +299,6 @@ namespace Blackheads.Gestures
                 if (spec.single)
                     shape = Shape.Bundle(shape.LengthsM.ToArray(),Data(8).visibleM,shape.SeamSlackM,
                         new StrandGroup(1,.001,.25,.4,Enumerable.Range(0,shape.LengthsM.Count).ToArray()));
-                if (spec.deep || spec.hard)
-                    shape = shape.WithPlugProperties(1,spec.deep ? 1.5 : 1,spec.hard ? 1 : shape.Hardness);
                 gestures.Add(spec.id,spec.gesture);
                 sites.Add(new Placement(spec.id,Zone(p),anchor,site,radius,support.SupportHash,shape));
             }

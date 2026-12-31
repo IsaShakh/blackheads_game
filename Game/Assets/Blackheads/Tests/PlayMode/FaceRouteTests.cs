@@ -2,12 +2,13 @@
 using System;
 using System.IO;
 using System.Linq;
-using Blackheads.Face;
 using Blackheads.Gestures;
 using Blackheads.Session;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using Object = UnityEngine.Object;
 using Phase = UnityEngine.InputSystem.TouchPhase;
 
@@ -25,7 +26,6 @@ namespace Blackheads.Tests
         ExampleLayouts examples;
         string folder, previousFolder;
         TextAsset export;
-        Shape[] shapes;
 
         [OneTimeSetUp]
         public void Face()
@@ -46,7 +46,6 @@ namespace Blackheads.Tests
             Assert.AreEqual(61,source.Zones.Sum(z=>z.ControlPoints.Count));
             Assert.IsNull(source.Loop.LayoutSeed);
             export = AssetDatabase.LoadAssetAtPath<TextAsset>(Root+"SkinShapes.json");
-            shapes = new SkinCatalog(export,source.MeshVersion,rest.sharedMesh).Shapes();
         }
 
         [OneTimeTearDown]
@@ -67,7 +66,7 @@ namespace Blackheads.Tests
             driver = input.GetComponent<ToolDriver>();
             var current = profile.CreateSession(rest,input.Router);
             driver.Bind(input,current,rest,camera,current.Layout.Support);
-            examples = new ExampleLayouts(driver,profile,export,shapes,
+            examples = new ExampleLayouts(driver,profile,export,
                 AssetDatabase.LoadAssetAtPath<CharacterProfile>(Root+"Character.asset"),
                 AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/Blackheads/Face/Tissue/Sheet.bytes"));
         }
@@ -148,7 +147,8 @@ namespace Blackheads.Tests
             Assert.AreEqual(failedId,result.Id,result.Reason);
             Assert.IsNotEmpty(result.Reason);
             if (name=="no-finger-support") StringAssert.Contains("Fingers/0: support",result.Reason);
-            if (name=="missing-beta") StringAssert.Contains("Tweezers/1:",result.Reason);
+            if (name=="missing-beta") StringAssert.Contains("Tweezers/1: landing",result.Reason);
+            if (name=="one-unreachable") StringAssert.Contains("Fingers/0: support",result.Reason);
             if (name=="only-needle") Assert.AreEqual("last link",result.Reason);
             Assert.IsEmpty(result.Proofs);
             Assert.AreSame(before.Session,driver.Character);
@@ -180,6 +180,7 @@ namespace Blackheads.Tests
             var route = prepared.Proofs.Single();
             var current = driver.Current;
             Assert.AreEqual(finish,route.Steps.Last().Tool);
+            if (kind==9) Assert.GreaterOrEqual(prepared.Sites.Single().RadiusM,.0021f);
             if (kind is 2 or 3) Assert.AreEqual(ToolCode.VidalNeedle,route.Steps[0].Tool);
             Assert.IsTrue(prepared.Probe.Replay(route,out var end));
             Assert.AreNotEqual(current.Run,end.Run);
@@ -199,7 +200,6 @@ namespace Blackheads.Tests
             camera.transform.SetPositionAndRotation(view.View.inverse.GetColumn(3),
                 Quaternion.LookRotation(-view.View.inverse.GetColumn(2),view.View.inverse.GetColumn(1)));
             camera.projectionMatrix = view.Projection;
-            driver.SetCorrection(view.OffsetPx,view.Gain);
             input.Router.SetMode(GestureMode.Tool);
             input.Router.SelectTool(Enum.GetValues(typeof(ToolKind)).Cast<ToolKind>()
                 .Single(t=>ToolDriver.Code(t)==step.Tool));
@@ -230,6 +230,12 @@ namespace Blackheads.Tests
         public void AppliedRunUsesTheSameGripAndCarrier(string name,Owner expected)
         {
             var prepared = Start(name,4);
+            int calls = 0;
+            driver.SettingsApplied += _=>calls++;
+            driver.Unbind();
+            driver.Bind(input,prepared.Session,rest,camera,prepared.Session.Layout.Support);
+            Assert.AreSame(prepared,driver.Prepared);
+            Assert.Zero(calls);
             foreach (var step in prepared.Proofs.Single().Steps)
             {
                 SetView(step);
@@ -251,9 +257,21 @@ namespace Blackheads.Tests
         }
 
         [Test]
+        public void PairWithOccupiedNeighbourMustClearBothGroupOrders()
+        {
+            var candidate = Start("pair-neighbour",4,7);
+            Assert.AreEqual(2,candidate.Proofs.Single(p=>p.Id==7).Steps.Count);
+            Assert.AreEqual(3,candidate.Probe.Forward.Landings.Count);
+            Assert.AreEqual(3,candidate.Probe.Reverse.Landings.Count);
+        }
+
+        [Test]
         public void FailedBladePassKeepsRequiredTarget()
         {
             var alternate = Start("alternative",4);
+            Assert.AreEqual(1,alternate.Settings.Depth);
+            Assert.AreEqual(.001,alternate.Pool.Single().Shape.DepthMeters,1e-10);
+            Assert.AreEqual(.0015,alternate.Sites.Single().Shape.DepthMeters,1e-10);
             var pass = alternate.Sites.Single().Routes.First().Steps.Single();
             Assert.AreEqual(ToolCode.Spatula,pass.Tool);
             SetView(pass);
@@ -262,6 +280,33 @@ namespace Blackheads.Tests
             Assert.AreEqual((0,1),(driver.Current.Score,driver.Current.RemainingCount));
             Assert.IsTrue(driver.Current.Parts.Single().Linked);
             Assert.IsFalse(driver.Character.IsComplete);
+        }
+
+        [Test]
+        public void StartThroughMenuIgnoresOnlyTheTemporarySettingsOverlay()
+        {
+            var before = Start("01",4);
+            var system = EventSystem.current ? null : new GameObject("V1 events",typeof(EventSystem));
+            Button Control(string name) => input.GetComponentsInChildren<Button>().Single(b=>b.name==name);
+            try
+            {
+                int calls = 0;
+                driver.SettingsApplied += _=>calls++;
+                Control("Session Settings").onClick.Invoke();
+                Canvas.ForceUpdateCanvases();
+                var button = Control("Start Session");
+                driver.BladeProfile = (_,_,_)=>default;
+                button.onClick.Invoke();
+                Assert.AreSame(before,driver.Prepared);
+                Assert.IsTrue(button.isActiveAndEnabled);
+                Assert.Zero(calls);
+                driver.BladeProfile = null;
+                button.onClick.Invoke();
+                Assert.AreEqual(1,calls);
+                Assert.AreNotEqual(before.Run,driver.Current.Run);
+                Assert.AreEqual(1,driver.Current.RemainingCount);
+            }
+            finally { if (system) Object.DestroyImmediate(system); }
         }
 
         [Test]
@@ -292,6 +337,7 @@ namespace Blackheads.Tests
             var p = Start(name,4);
             var active = p.Sites.Single(s=>s.Active);
             Assert.AreEqual(kind,active.Kind);
+            if (kind==9) Assert.GreaterOrEqual(active.RadiusM,.0021f);
             var wall = p.Sites.Single(s=>s.Kind==11);
             Assert.AreEqual(active.Site,wall.Site);
             Assert.AreEqual(active.Anchor,wall.Anchor);
@@ -358,6 +404,10 @@ namespace Blackheads.Tests
             Assert.That(before.Parts.Single().Path,Is.InRange(.01,.99));
             int signals = 0;
             driver.SettingsApplied += _=>signals++;
+            var validation = examples.Prepare("mixed",out var candidate);
+            Assert.IsTrue(validation.Valid,validation.Reason);
+            Assert.IsTrue(candidate.Session.SelectZone("jaw"));
+            Assert.AreSame(before,driver.Current);
             var denied = examples.Open("miss");
             Assert.IsFalse(denied.Valid);
             Assert.AreSame(before,driver.Current);
@@ -367,6 +417,52 @@ namespace Blackheads.Tests
             Assert.AreEqual(1,driver.Current.Score);
             input.Router.Handle(touch.Id,Phase.Ended,touch.Px,2.6);
             driver.AdvanceTo(2.6);
+        }
+
+        [TestCase("03")]
+        [TestCase("09")]
+        [TestCase("direct-blade")]
+        public void PresentationVetoCannotBeIgnoredByStandaloneProbe(string name)
+        {
+            var before = driver.Character;
+            if (name=="03") driver.NeedleClear = _=>false;
+            else if (name=="09") driver.Vacuum.Carrier = _=>null;
+            else driver.BladeCarrier = _=>null;
+            var refusal = examples.Open(name);
+            Assert.IsFalse(refusal.Valid);
+            Assert.AreSame(before,driver.Character);
+        }
+
+        [Test]
+        public void ReplacingAGripOnTheLiveRunInvalidatesItsProof()
+        {
+            var before = Start("08",4);
+            driver.Tweezers.Profile = (_,_)=>default;
+            Assert.IsFalse(before.Probe.Replay(before.Proofs.Single(),out _));
+            Assert.IsFalse(driver.TryStart(driver.AppliedSettings,out _));
+            Assert.AreSame(before,driver.Prepared);
+        }
+
+        [Test]
+        public void RecordedCorrectionMatchesTheLivePointer()
+        {
+            var route = Start("01",4).Proofs.Single();
+            var step = route.Steps.Single();
+            SetView(step);
+            var touch = step.Samples.First();
+            input.Router.Handle(touch.Id,touch.Phase,touch.Px,touch.At);
+            Assert.AreEqual(step.Frame.OffsetPx,driver.View.OffsetPx);
+            Assert.AreEqual(step.Frame.Gain,driver.View.Gain);
+            driver.AdvanceTo(3);
+            Assert.AreEqual(1,driver.Current.Score);
+            input.Router.Handle(touch.Id,Phase.Ended,touch.Px,4);
+            driver.AdvanceTo(4);
+            driver.SetCorrection(new Vector2(5,6),.95f);
+            Assert.IsFalse(driver.Prepared.Probe.Replay(route,out _));
+            var adjusted = Start("01",4).Proofs.Single();
+            Assert.AreEqual(new Vector2(5,6),adjusted.Steps.Single().Frame.OffsetPx);
+            Assert.AreEqual(.95f,adjusted.Steps.Single().Frame.Gain);
+            Assert.IsTrue(driver.Prepared.Probe.Replay(adjusted,out _));
         }
 
         [Test]
@@ -412,6 +508,10 @@ namespace Blackheads.Tests
             var route = p.Proofs.Single();
             var snapshot = driver.Current;
             Assert.IsFalse(examples.Open("not-a-case").Valid);
+            var oldFar = camera.farClipPlane;
+            camera.farClipPlane -= .01f;
+            try { Assert.IsFalse(p.Probe.Replay(route,out _)); }
+            finally { camera.farClipPlane = oldFar; }
             rest.transform.position += Vector3.right*.003f;
             Physics.SyncTransforms();
             try
@@ -424,6 +524,19 @@ namespace Blackheads.Tests
                 rest.transform.position = Vector3.zero;
                 Physics.SyncTransforms();
             }
+        }
+
+        [Test]
+        public void LateToolSelectionDoesNotLoseQueuedFlight()
+        {
+            var step = Start("collect",4).Proofs.Single().Steps[0];
+            SetView(step);
+            foreach (var touch in step.Samples)
+                input.Router.Handle(touch.Id,touch.Phase,touch.Px,touch.At);
+            input.Router.SelectTool(ToolKind.Tissue);
+            driver.AdvanceTo(step.Seconds+.35);
+            Assert.AreEqual(1,driver.Current.Score);
+            Assert.AreEqual(Owner.Landed,driver.Current.Parts.Single().Owner);
         }
 
         [Test]
@@ -440,6 +553,42 @@ namespace Blackheads.Tests
                 Assert.AreEqual(1,site.Kind);
                 Assert.AreEqual(new Anchor(point.Triangle,point.Weights),site.Anchor);
             }
+            var sparse = driver.AppliedSettings;
+            sparse.Density = 0;
+            Assert.AreEqual(22,driver.Forecast(sparse),"Authored bindings stay mandatory");
+            Assert.IsTrue(driver.TryStart(sparse,out var restart),restart.Reason);
+            CollectionAssert.AreEquivalent(p.Proofs.Select(r=>r.Id),restart.Proofs.Select(r=>r.Id));
+        }
+
+        [Test]
+        public void AllSevenFieldsTravelWithTheSelectedRoster()
+        {
+            var start = Start("capacity",4,7);
+            var settings = start.Settings;
+            settings.Density = .375f;
+            settings.Size = .125f;
+            settings.Depth = .25f;
+            settings.Hardness = .75f;
+            settings.Elasticity = .625f;
+            settings.Oil = .875f;
+            settings.Tone = 1;
+            int calls = 0;
+            driver.SettingsApplied += applied=>
+            {
+                Assert.AreEqual(settings,applied);
+                Assert.AreEqual(settings,driver.Prepared.Settings);
+                Assert.AreSame(driver.Character,driver.Prepared.Session);
+                Assert.AreEqual(driver.Current.Run,driver.Prepared.Run);
+                calls++;
+            };
+            Assert.AreEqual(1,driver.Forecast(settings));
+            Assert.IsTrue(driver.TryStart(settings,out var result),result.Reason);
+            Assert.AreEqual(1,calls);
+            Assert.AreEqual(4,result.Proofs.Single().Id);
+            var shape = driver.Character.Loop.ShapeFor(4);
+            Assert.AreEqual(.00065,shape.MouthDiameterMeters,1e-10);
+            Assert.AreEqual(.00075,shape.DepthMeters,1e-10);
+            Assert.AreEqual(.75,shape.Hardness,1e-10);
         }
 
         [TestCase("02",0f)]
@@ -472,6 +621,8 @@ namespace Blackheads.Tests
             CollectionAssert.IsSubsetOf(new[]{"nose","left-cheek","right-cheek","forehead","glabella","chin","jaw"},
                 p.Sites.Select(s=>s.Zone).Distinct().ToArray());
             Assert.AreEqual(600,p.Probe.Forward.Score);
+            CollectionAssert.AreEquivalent(new[]{"left","right"},p.Proofs.Where(r=>
+                p.Sites.Any(s=>s.Id==r.Id && s.Zone=="jaw")).Select(r=>r.Side).Distinct());
             Assert.AreEqual(600,p.Probe.Reverse.Score);
             Assert.AreEqual(0,p.Probe.Forward.RemainingCount);
             Assert.IsTrue(p.Probe.Forward.Parts.All(t=>!t.Linked));

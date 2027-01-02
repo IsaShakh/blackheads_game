@@ -5,6 +5,8 @@ using UnityEngine.UI;
 namespace Blackheads.Gestures
 {
     // Opt in from a test scene. The shared Tools prefab has no diagnostics by default.
+    // Sample after ToolDriver has published this frame's pose, before LoopView (50).
+    [DefaultExecutionOrder(25)]
     public sealed class LoopDiagnostics : MonoBehaviour
     {
         private static readonly Color Mint = new Color32(96, 231, 201, 255);
@@ -15,6 +17,8 @@ namespace Blackheads.Gestures
         private GestureRouter router;
         private LoopSession session;
         internal LoopSession Session => session;
+        internal bool PerformanceEnabled => performance != null && isActiveAndEnabled;
+        internal bool ShortWindow => performance?.FramesPath != null;
         private PerformanceRun performance;
         private EpisodeLog episode;
         private GestureInput source;
@@ -84,11 +88,23 @@ namespace Blackheads.Gestures
 
         private void OnEnable() => BeginMeasurement();
 
+        internal void MeasureWindow()
+        {
+            if (!isActiveAndEnabled || performance == null) return;
+            // One clock and frame-rate owner. A short sample explicitly replaces
+            // the ten-minute run and can never produce a complete long report.
+            performance.Stop();
+            performance = PerformanceRun.Start(session, PerformanceConfig, Application.persistentDataPath, shortWindow:true);
+        }
+
         private void BeginMeasurement()
         {
             // Re-enabling diagnostics must not record a second run on the old counters.
-            if (session.Score == 0)
-                performance ??= PerformanceRun.Start(session, PerformanceConfig, Application.persistentDataPath);
+            if (session.Score != 0 || performance != null) return;
+            performance = PerformanceRun.Start(session, PerformanceConfig, Application.persistentDataPath);
+            if (performance != null)
+                Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, this,
+                    "[V4] run={0} targets={1}", session.Current.Run, session.InitialCount);
         }
 
         private void OnApplicationPause(bool paused)

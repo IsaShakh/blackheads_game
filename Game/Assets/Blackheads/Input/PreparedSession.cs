@@ -65,6 +65,7 @@ namespace Blackheads.Gestures
     public interface IFaceSessionScene : IPreparedSessionScene
     {
         bool Owns(MeshCollider surface, CharacterSession current, Camera view);
+        ExampleLayouts Examples(ToolDriver driver, CharacterProfile profile);
         bool TryCreateGeometry(MeshCollider surface, TextAsset export, Placement[] sites, SkinSettings settings,
             Camera camera, out IFaceTrial trial, out int failedId, out string reason);
     }

@@ -27,6 +27,7 @@ namespace Blackheads.Gestures
         ToolDriver driver;
         LoopSession loop;
         RectTransform open, shade, card, details, footer;
+        RectTransform measurements;
         Choice start;
         Text openLabel, forecast, advanced, sound, haptics, status;
         readonly Slider[] sliders = new Slider[7];
@@ -127,6 +128,9 @@ namespace Blackheads.Gestures
             if (!shade) Build();
             shade.SetAsLastSibling();
             shade.gameObject.SetActive(true);
+            bool measuring = MeasurementPanel();
+            if (measuring && !measurements) BuildMeasurements();
+            if (measurements) measurements.gameObject.SetActive(measuring);
             SetExpanded(false);
             float[] fields = {draft.Density,draft.Size,draft.Depth,draft.Hardness,draft.Elasticity,draft.Oil,draft.Tone};
             for (int i = 0; i < fields.Length; ++i) sliders[i].SetValueWithoutNotify(fields[i]);
@@ -191,7 +195,8 @@ namespace Blackheads.Gestures
             details.gameObject.SetActive(expanded);
             advanced.text = expanded ? "Скрыть дополнительные настройки" : "Расширенные настройки";
             float extra = expanded ? 6 * 44 : 0;
-            card.sizeDelta = new Vector2(358, 314 + extra);
+            float controls = measurements && measurements.gameObject.activeSelf ? measurements.rect.height : 0;
+            card.sizeDelta = new Vector2(358, 314 + extra + controls);
             footer.anchoredPosition = new Vector2(0, -166 - extra);
             Fit();
         }
@@ -251,6 +256,57 @@ namespace Blackheads.Gestures
             Action(footer, "Back", "Назад", -110, 108, 106, Close);
             start = Action(footer, "Start Session", "Начать сеанс", 57, 108, 212, StartSession);
             start.image.color = Teal;
+        }
+
+        // Only a performance export of Nose offers these explicit fixtures. Opening
+        // settings alone must never replace a run or populate the stage 7 profile.
+        LoopDiagnostics MeasurementPanel()
+        {
+            var diagnostics = input.SafeAreaPanel.GetComponentInChildren<LoopDiagnostics>();
+            return diagnostics && diagnostics.PerformanceEnabled && diagnostics.Session == loop &&
+                driver && driver.FaceScene != null ? diagnostics : null;
+        }
+
+        void BuildMeasurements()
+        {
+            measurements = Box(footer, "Device Layouts", 0, 148, 358, 282);
+            measurements.pivot = new Vector2(.5f, 1);
+            Label(measurements, "V4 · начать с настройками примера", 0, 12, 326, 16).color = Mint;
+            void Example(string name, string title, float x, float y) =>
+                Action(measurements, "V4 " + name, title, x, y, 158, () => StartExample(name));
+            Example("v4-jaw", "Челюсть", -84, 52);
+            Example("v4-vacuum", "Вакуум", 84, 52);
+            Example("v4-face", "01 · все зоны", -84, 101);
+            Example("v4-needle", "02 · все зоны", 84, 101);
+            Example("strip", "Полоска", -84, 150);
+            Example("01", "Одна цель", 84, 150);
+            Action(measurements, "V4 empty", "Пустая сцена", 0, 199, 326, () => StartExample("empty"));
+            Action(measurements, "V4 Window", "Вместо 10 мин · замер 90 + 240", 0, 248, 326, () =>
+            {
+                var diagnostics = MeasurementPanel();
+                if (!diagnostics) return;
+                Close();
+                diagnostics.MeasureWindow();
+            });
+        }
+
+        void StartExample(string name)
+        {
+            if (!MeasurementPanel()) return;
+            var scene = driver.FaceScene;
+            shade.gameObject.SetActive(false);
+            bool applied = false;
+            try
+            {
+                var result = scene.Examples(driver,driver.Character.Template.Profile).Open(name);
+                applied = result.Valid;
+                if (!applied)
+                {
+                    status.text = $"V4 · пример недоступен · цель {result.Id}";
+                    Debug.LogWarning($"V4 {name} #{result.Id} {result.Reason}");
+                }
+            }
+            finally { if (!applied && shade) shade.gameObject.SetActive(true); }
         }
 
         void Field(RectTransform parent, int i, string name, string title, float y)

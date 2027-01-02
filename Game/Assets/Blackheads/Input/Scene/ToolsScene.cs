@@ -13,6 +13,9 @@ namespace Blackheads.Gestures
         public Shape[] ReadShapes(TextAsset export, string meshVersion, Mesh mesh) =>
             new SkinCatalog(export,meshVersion,mesh).Shapes();
 
+        public ExampleLayouts Examples(ToolDriver driver, CharacterProfile profile) =>
+            new ExampleLayouts(driver,profile,driver.Rest.GetComponentInParent<LoopView>().ShapesExport);
+
         public Action RestartFor(MeshCollider surface, CharacterSession current)
         {
             var view = surface.GetComponentInParent<LoopView>();

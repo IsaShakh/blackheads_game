@@ -20,9 +20,62 @@ namespace Blackheads.Tests
         public void Cleanup()
         {
             run?.Stop();
+            if (File.Exists(run?.FramesPath)) File.Delete(run.FramesPath);
             if (File.Exists(run?.IntervalsPath)) File.Delete(run.IntervalsPath);
             if (File.Exists(run?.FilePath)) File.Delete(run.FilePath);
             Application.targetFrameRate = previous;
+        }
+
+        [Test]
+        public void DeviceFramesKeepFastContactAndIdleInOrder()
+        {
+            run = PerformanceRun.Start(session,Config,Application.temporaryCachePath,shortWindow:true);
+            var contact = new PerformanceRun.Marker("contact","jaw",ToolKind.Vacuum,PhaseKind.Neck);
+            var idle = new PerformanceRun.Marker("idle","nose",ToolKind.Loop,null);
+            for (int n=0;n<=330;n++) run.Sample(n*.01,120,marker:n==90 ? contact : idle);
+            var path = Path.Combine(Application.temporaryCachePath,Path.GetFileName(run.FilePath).Replace("window-","frames-"));
+            Assert.IsTrue(File.Exists(path));
+            var rows = File.ReadAllLines(path);
+            Assert.AreEqual(241,rows.Length);
+            StringAssert.Contains(",90,900000000,10000000,0,0,\"contact\",\"jaw\",Vacuum,Neck,",rows[1]);
+            StringAssert.Contains(",91,910000000,10000000,0,0,\"idle\",\"nose\",Loop,NA,",rows[2]);
+            Assert.AreEqual(1,File.ReadAllLines(run.IntervalsPath).Length);
+        }
+
+        [Test]
+        public void DeviceWindowSkipsWarmupAndReportsExactly240Intervals()
+        {
+            run = PerformanceRun.Start(session,Config,Application.temporaryCachePath,shortWindow:true);
+            run.Sample(0,100);
+            for (int n=1;n<=90;n++) run.Sample(n,150);
+            double now = 90;
+            for (int n=1;n<=239;n++) run.Sample(now+=n*.001,200);
+            Assert.IsFalse(File.Exists(run.FilePath));
+            Assert.IsFalse(File.Exists(run.IntervalsPath));
+            run.Sample(now+.240,220);
+            Assert.That(Path.GetFileName(run.FilePath),Does.StartWith("window-"));
+            string[] rows = File.ReadAllLines(run.FilePath);
+            Assert.AreEqual(2,rows.Length);
+            StringAssert.StartsWith("sample,240,8.299,228.000,215,240.000,NA,NA,",rows[1]);
+            StringAssert.EndsWith(",warmup_frames,p50_ms,p99_ms,over_budget",rows[0]);
+            StringAssert.EndsWith(",90,120.000,238.000,224",rows[1]);
+            var slow = File.ReadAllLines(run.IntervalsPath);
+            Assert.AreEqual(225,slow.Length);
+            StringAssert.Contains(",106,90136000000,17000000,1,0,",slow[1]);
+            Assert.AreEqual(previous,Application.targetFrameRate);
+        }
+
+        [Test]
+        public void DeviceWindowDoesNotProduceResultsWhenInterrupted()
+        {
+            run = PerformanceRun.Start(session,Config,Application.temporaryCachePath,shortWindow:true);
+            for (int i=0;i<330;i++) run.Sample(i*.02,100);
+            run.Stop();
+            run.Sample(600,150);
+            Assert.IsFalse(File.Exists(run.FramesPath));
+            Assert.IsFalse(File.Exists(run.FilePath));
+            Assert.IsFalse(File.Exists(run.IntervalsPath));
+            Assert.AreEqual(previous,Application.targetFrameRate);
         }
 
         [Test]
@@ -40,6 +93,8 @@ namespace Blackheads.Tests
             var rows=File.ReadAllLines(run.FilePath);
             Assert.That(rows[1],Does.StartWith("first,2,").And.EndWith(",2"));
             Assert.That(rows[2],Does.StartWith("last,2,").And.EndWith(",2"));
+            StringAssert.EndsWith(",0,30.000,59990.000,2",rows[1]);
+            StringAssert.EndsWith(",0,20.000,59980.000,2",rows[2]);
             var intervals=File.ReadAllLines(run.IntervalsPath);
             Assert.AreEqual(6,intervals.Length,"Also retain slow intervals between the windows");
             StringAssert.EndsWith(",1,59990000000,30000000,1,1,\"contact\",\"cheek\",Tweezers,Neck,4,NA",intervals[2]);

@@ -510,6 +510,46 @@ namespace Blackheads.Tests
         }
 
         [UnityTest]
+        public IEnumerator DeviceLayoutRequiresACompleteTapAndCanReturnToEmpty()
+        {
+            SetLaunch(true);
+            yield return EditorSceneManager.LoadSceneAsyncInPlayMode("Assets/Blackheads/Scenes/Nose.unity",
+                new LoadSceneParameters(LoadSceneMode.Single));
+            yield return null;
+            var driver = Object.FindFirstObjectByType<ToolDriver>();
+            var diagnostics = driver.GetComponentInChildren<LoopDiagnostics>();
+            folder = Path.Combine(Application.temporaryCachePath, Guid.NewGuid().ToString("N"));
+            driver.GetComponent<SessionSettingsView>().StorageDirectory = folder;
+            diagnostics.enabled = false;
+            diagnostics.PerformanceConfig = "{\"targetFps\":60}";
+            diagnostics.enabled = true;
+            try
+            {
+                yield return TapButton(1,"Session Settings");
+                var point = ButtonCenter("V4 v4-jaw");
+                Send(3,Phase.Began,point);
+                yield return null;
+                Send(3,Phase.Canceled,point);
+                yield return null;
+                Assert.IsEmpty(driver.Current.Parts);
+                yield return TapButton(4,"V4 v4-jaw");
+                Assert.AreEqual("v4-jaw",driver.Prepared?.CaseId);
+                yield return TapButton(5,"Session Settings");
+                yield return TapButton(6,"V4 empty");
+                Assert.AreEqual("empty",driver.Prepared?.CaseId);
+                Assert.IsEmpty(driver.Current.Parts);
+                yield return TapButton(7,"Session Settings");
+                Assert.IsFalse(diagnostics.ShortWindow);
+                yield return TapButton(8,"V4 Window");
+                Assert.IsTrue(diagnostics.ShortWindow);
+                Assert.IsNull(GameObject.Find("V4 Window"));
+                Assert.IsEmpty(driver.Current.Parts);
+            }
+            finally { diagnostics.enabled = false; }
+        }
+
+        [UnityTest]
+
         public IEnumerator StageSevenUsesTheSameRunAndRequiresAnIntentionalTap()
         {
             // Calibration is not a ToolsV2 profile.

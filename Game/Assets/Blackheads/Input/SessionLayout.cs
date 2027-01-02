@@ -10,6 +10,7 @@ namespace Blackheads.Gestures
     internal sealed class SessionLayout
     {
         readonly CharacterProfile profile;
+        internal CharacterProfile Profile => profile;
         readonly Placement[] sites;
         readonly Vector3[] positions;
         readonly ScrapeLimits limits;
